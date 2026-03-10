@@ -1,7 +1,7 @@
 # Trade Winds Dashboard — Build Progress Log
 
 > **Living document.** Every session should read this first and update it last.
-> Last updated: 2026-03-08
+> Last updated: 2026-03-09
 
 ---
 
@@ -120,14 +120,17 @@ Tasks:
 
 ---
 
-### Phase 3 — Moves & Money Tab (AYRL Tool)
+### Phase 3 — Moves & Money Tab (AYRL Tool) (COMPLETE ✓)
 **Goal:** Port CBS scraper + spreadsheet generator into dashboard.
 
 Tasks:
-- [ ] `ayrl_tab.py` — credentials entry, date range, run button, output log
-- [ ] Download/save spreadsheet button
-- [ ] Wire to `ayrl_tool/scraper.py`, `fee_calculator.py`, `spreadsheet.py`
-- [ ] Retire standalone `ayrl_tool/app.py` (keep as fallback, dashboard is primary)
+- [x] `ayrl_tab.py` — 4 sub-tabs: Generate Report, Deposit Payments, Team Balances, Settings
+- [x] Dark Treeview via `ttk.Style("AyrlDark.Treeview")` (CTk has no native Treeview)
+- [x] `CTkScrollableFrame` for Team Balances (replaces Canvas+Frame+Scrollbar)
+- [x] CBS login, preview, generate all wired via background threads
+- [x] Auto-connect on startup if saved credentials exist
+- [x] Config shared with `ayrl_tool/` at `~/.ayrl_tool_config.json`
+- [x] Smoke-tested: app navigates to tab and closes cleanly — CONFIRMED
 
 **Note:** `Trade_Winds_Scrape/2024.csv` is historical transaction data from an old R
 prototype. It is NOT a live scrape source. The live source is `ayrl_tool/scraper.py`.
@@ -269,3 +272,4 @@ To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_hist
 | 2026-03-08 | Bug fixes (standings_context, data_fetcher); rate baseline cache wiring; Phase 4B (Roster Audit tab); dashboard plan established; PROGRESS.md created |
 | 2026-03-08 | Phase 1 complete: CustomTkinter shell with sidebar, logo, theme system, placeholder tabs, clean launch confirmed |
 | 2026-03-09 | git repo initialized; John Blakeslee git identity set; Phase 2 complete: Move Evaluator tab with Pickup/Drop + Trade sub-tabs wired to evaluator.py |
+| 2026-03-09 | Phase 3 complete: Moves & Money tab (ayrl_tab.py) — 4 sub-tabs, dark Treeview, CBS scraper wired, smoke test passed |
