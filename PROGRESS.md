@@ -150,31 +150,26 @@ Tasks:
 
 ---
 
-### Phase 5 — Draft Tool Tab
+### Phase 5 — Draft Tool Tab (COMPLETE ✓)
 **Goal:** Pre-draft player rankings list for Ken to use at the auction.
 
-Features:
-- Sorted player list with blended projected unit value (from `move_evaluator/projections.py`)
-- Filter by position (C / 1B / 2B / 3B / SS / OF / SP / RP)
-- Sort by: Unit Value (default), HR, RBI, AVG, ERA, WHIP, K, SV
-- Search bar (filter by player name)
-- Mark player as "Drafted" (removes from active list, moves to drafted pane)
-- **Bid Recorder:** Ken enters winning team + bid amount for each drafted player
-  - Saved to `data/draft_log/draft_{year}.json`
-  - Running tally: each team's units spent + units remaining
-  - End of draft: export to CSV for bid model training
-
 Tasks:
-- [ ] `draft_tab.py` — rankings view + bid recorder side panel
-- [ ] Load blended projections on open, compute unit value via SGP engine
-- [ ] Position filter row + sort controls
-- [ ] Search bar
-- [ ] Draft/undraft toggle per player
-- [ ] Bid entry form (player, team, bid amount)
-- [ ] Budget tracker: 12-team grid showing units spent/remaining
-- [ ] Export bid log to CSV
+- [x] `draft_tab.py` — player rankings Treeview (all players, sorted by UV by default)
+- [x] Position filter chips: ALL C 1B 2B 3B SS OF SP RP (active chip highlighted in blue)
+- [x] Sort selector: Unit Value, HR, RBI, R, SB, AVG, ERA, WHIP, W, K, SV
+- [x] Live search bar (filters as you type)
+- [x] Batters: HR/RBI/R/SB/AVG columns; Pitchers: ERA/WHIP/W/K/SV columns (others show —)
+- [x] Top UV players (≥20) highlighted in gold; pitchers in blue tint
+- [x] Bid Recorder card: click player to select, enter team + bid, "Draft Player" button
+- [x] Draft action: removes player from list, saves pick to `data/draft_log/draft_{year}.json`
+- [x] Budget Tracker card: 13-team grid (spent / left / picks), Trade Winds highlighted in gold
+- [x] Drafted players strip: compact table showing pick#, player, team, bid, UV, +/- diff
+- [x] Undo Last Pick button
+- [x] Export CSV button (bid log → CSV for bid model training)
+- [x] Existing draft log loaded on startup (resumes mid-draft)
+- [x] Smoke-tested: navigates cleanly, clean exit — CONFIRMED
 
-**Data output:** `data/draft_log/draft_2026.json` — feeds bid model next year.
+**Data output:** `move_evaluator/data/draft_log/draft_2026.json` — feeds bid model next year.
 
 ---
 
@@ -276,3 +271,4 @@ To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_hist
 | 2026-03-09 | git repo initialized; John Blakeslee git identity set; Phase 2 complete: Move Evaluator tab with Pickup/Drop + Trade sub-tabs wired to evaluator.py |
 | 2026-03-09 | Phase 3 complete: Moves & Money tab (ayrl_tab.py) — 4 sub-tabs, dark Treeview, CBS scraper wired, smoke test passed |
 | 2026-03-09 | Phase 4 complete: Roster Audit tab (audit_tab.py) — category standings + hitter/pitcher treeviews, lazy import wiring, smoke test passed |
+| 2026-03-09 | Phase 5 complete: Draft Tool tab (draft_tab.py) — rankings + position filters + search + bid recorder + budget tracker + drafted panel + export CSV |
