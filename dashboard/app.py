@@ -45,11 +45,12 @@ from dashboard.theme import (
     SIDEBAR_WIDTH, NAV_BTN_HEIGHT, LOGO_HEIGHT,
     WINDOW_W, WINDOW_H, WINDOW_MIN_W, WINDOW_MIN_H,
 )
-from dashboard.tabs.moves_tab  import MovesTab
-from dashboard.tabs.ayrl_tab   import AyrlTab
-from dashboard.tabs.audit_tab  import AuditTab
-from dashboard.tabs.draft_tab  import DraftTab
-from dashboard.tabs.data_tab   import DataTab
+from dashboard.tabs.moves_tab    import MovesTab
+from dashboard.tabs.ayrl_tab     import AyrlTab
+from dashboard.tabs.audit_tab    import AuditTab
+from dashboard.tabs.draft_tab    import DraftTab
+from dashboard.tabs.data_tab     import DataTab
+from dashboard.tabs.forecast_tab import ForecastTab
 
 
 # ---------------------------------------------------------------------------
@@ -57,11 +58,12 @@ from dashboard.tabs.data_tab   import DataTab
 # ---------------------------------------------------------------------------
 
 _NAV_ITEMS = [
-    ("move_evaluator", "⚾  Move Evaluator",  MovesTab),
-    ("ayrl",           "📋  Moves & Money",   AyrlTab),
-    ("audit",          "🔍  Roster Audit",    AuditTab),
-    ("draft",          "🏆  Draft Tool",      DraftTab),
-    ("data",           "🔄  Data Refresh",    DataTab),
+    ("move_evaluator", "⚾  Move Evaluator",    MovesTab),
+    ("ayrl",           "📋  Moves & Money",     AyrlTab),
+    ("audit",          "🔍  Roster Audit",      AuditTab),
+    ("draft",          "🏆  Draft Tool",        DraftTab),
+    ("forecast",       "📈  Season Forecast",   ForecastTab),
+    ("data",           "🔄  Data Refresh",      DataTab),
 ]
 
 _DEFERRED_ITEMS = [

@@ -28,14 +28,15 @@ import requests
 # Paths
 # ---------------------------------------------------------------------------
 
-BASE_DIR   = Path(__file__).parent
-DATA_DIR   = BASE_DIR / "data"
-PROJ_DIR   = DATA_DIR / "projections"
+BASE_DIR     = Path(__file__).parent
+DATA_DIR     = BASE_DIR / "data"
+PROJ_DIR     = DATA_DIR / "projections"
 STATCAST_DIR = DATA_DIR / "statcast"
-IL_DIR     = DATA_DIR / "il_history"
-NFBC_DIR   = DATA_DIR / "nfbc_adp"
+IL_DIR       = DATA_DIR / "il_history"
+NFBC_DIR     = DATA_DIR / "nfbc_adp"
+ACTUALS_DIR  = DATA_DIR / "actuals"       # real-world season stat lines (Fangraphs via pybaseball)
 
-for _d in (PROJ_DIR, STATCAST_DIR, IL_DIR, NFBC_DIR):
+for _d in (PROJ_DIR, STATCAST_DIR, IL_DIR, NFBC_DIR, ACTUALS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
@@ -392,6 +393,166 @@ def compute_il_summary(df_il: pd.DataFrame) -> pd.DataFrame:
     )
 
     return summary
+
+
+# ---------------------------------------------------------------------------
+# 3b. Fangraphs actual season stats via pybaseball
+# ---------------------------------------------------------------------------
+# These are real-world stats for calibrating projection weights after a season
+# and for mid-season "actual YTD + ROS" blending.
+# pybaseball.batting_stats(year) / pitching_stats(year) pull from Fangraphs
+# leaderboards (free endpoint, no auth). Works for both in-progress and
+# completed seasons; in-progress returns stats through yesterday.
+
+_BATTING_ACTUALS_ALIASES = {
+    "player_name": ["Name", "name"],
+    "player_id":   ["playerid", "PlayerId"],
+    "team":        ["Team", "team"],
+    "pa":          ["PA", "pa"],
+    "ab":          ["AB", "ab"],
+    "hr":          ["HR", "hr"],
+    "rbi":         ["RBI", "rbi"],
+    "r":           ["R", "r"],
+    "sb":          ["SB", "sb"],
+    "avg":         ["AVG", "avg", "BA"],
+    "h":           ["H", "h"],
+    "bb":          ["BB", "bb"],
+    "so":          ["SO", "K"],
+}
+
+_PITCHING_ACTUALS_ALIASES = {
+    "player_name": ["Name", "name"],
+    "player_id":   ["playerid", "PlayerId"],
+    "team":        ["Team", "team"],
+    "ip":          ["IP", "ip"],
+    "era":         ["ERA", "era"],
+    "whip":        ["WHIP", "whip"],
+    "w":           ["W", "w"],
+    "k":           ["SO", "K"],
+    "sv":          ["SV", "sv"],
+    "er":          ["ER", "er"],
+    "bb":          ["BB", "bb"],
+    "g":           ["G", "g"],
+    "gs":          ["GS", "gs"],
+}
+
+
+def _normalize_actuals_cols(
+    df: pd.DataFrame, aliases: dict[str, list[str]]
+) -> pd.DataFrame:
+    rename: dict[str, str] = {}
+    for canonical, variants in aliases.items():
+        for v in variants:
+            if v in df.columns and canonical not in df.columns:
+                rename[v] = canonical
+                break
+    return df.rename(columns=rename)
+
+
+def fetch_fangraphs_batting_actuals(
+    year: int = 2025,
+    min_pa: int = 50,
+    force: bool = False,
+) -> pd.DataFrame:
+    """
+    Fetch Fangraphs batting stats for a full season (or YTD for the current year).
+
+    Uses pybaseball.batting_stats(year, qual=min_pa). Results cached at
+    data/actuals/batting_{year}.csv.
+
+    Args:
+        year:   season year (e.g. 2025)
+        min_pa: minimum PA qualifier to include (default 50 — keeps part-timers
+                for better calibration coverage)
+        force:  re-download even if cache exists
+
+    Returns:
+        Normalized DataFrame with canonical column names.
+    """
+    cache_path = ACTUALS_DIR / f"batting_{year}.csv"
+
+    if cache_path.exists() and not force:
+        print(f"[actuals] Loading cached batting actuals: {cache_path}")
+        df = pd.read_csv(cache_path)
+        return _normalize_actuals_cols(df, _BATTING_ACTUALS_ALIASES)
+
+    try:
+        import pybaseball
+        pybaseball.cache.enable()
+    except ImportError:
+        raise ImportError("pybaseball is not installed. Run: pip install pybaseball")
+
+    print(f"[actuals] Fetching {year} Fangraphs batting stats (min PA={min_pa})...")
+    try:
+        df = pybaseball.batting_stats(year, qual=min_pa)
+    except Exception as exc:
+        warnings.warn(f"[actuals] batting_stats({year}) failed: {exc}", stacklevel=2)
+        return pd.DataFrame()
+
+    if df is None or df.empty:
+        warnings.warn(
+            f"[actuals] No batting data returned for {year}. "
+            "Season may not have started yet.",
+            stacklevel=2,
+        )
+        return pd.DataFrame()
+
+    df["_year"] = year
+    df.to_csv(cache_path, index=False)
+    print(f"[actuals] Saved {len(df)} batters to {cache_path}")
+    return _normalize_actuals_cols(df, _BATTING_ACTUALS_ALIASES)
+
+
+def fetch_fangraphs_pitching_actuals(
+    year: int = 2025,
+    min_ip: float = 10.0,
+    force: bool = False,
+) -> pd.DataFrame:
+    """
+    Fetch Fangraphs pitching stats for a full season (or YTD for the current year).
+
+    Uses pybaseball.pitching_stats(year, qual=min_ip). Results cached at
+    data/actuals/pitching_{year}.csv.
+
+    Args:
+        year:   season year
+        min_ip: minimum IP qualifier (default 10 — keeps relievers)
+        force:  re-download even if cache exists
+
+    Returns:
+        Normalized DataFrame with canonical column names.
+    """
+    cache_path = ACTUALS_DIR / f"pitching_{year}.csv"
+
+    if cache_path.exists() and not force:
+        print(f"[actuals] Loading cached pitching actuals: {cache_path}")
+        df = pd.read_csv(cache_path)
+        return _normalize_actuals_cols(df, _PITCHING_ACTUALS_ALIASES)
+
+    try:
+        import pybaseball
+        pybaseball.cache.enable()
+    except ImportError:
+        raise ImportError("pybaseball is not installed. Run: pip install pybaseball")
+
+    print(f"[actuals] Fetching {year} Fangraphs pitching stats (min IP={min_ip})...")
+    try:
+        df = pybaseball.pitching_stats(year, qual=min_ip)
+    except Exception as exc:
+        warnings.warn(f"[actuals] pitching_stats({year}) failed: {exc}", stacklevel=2)
+        return pd.DataFrame()
+
+    if df is None or df.empty:
+        warnings.warn(
+            f"[actuals] No pitching data returned for {year}.",
+            stacklevel=2,
+        )
+        return pd.DataFrame()
+
+    df["_year"] = year
+    df.to_csv(cache_path, index=False)
+    print(f"[actuals] Saved {len(df)} pitchers to {cache_path}")
+    return _normalize_actuals_cols(df, _PITCHING_ACTUALS_ALIASES)
 
 
 # ---------------------------------------------------------------------------

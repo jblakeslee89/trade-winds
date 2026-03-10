@@ -19,6 +19,7 @@ across different projection system CSV exports.
 
 from __future__ import annotations
 
+import json
 import warnings
 from pathlib import Path
 from typing import Optional
@@ -28,15 +29,57 @@ import pandas as pd
 
 from data_fetcher import load_projection_csv, load_ros_projection_csv
 
+_CALIBRATION_DIR = Path(__file__).parent / "data" / "calibration"
+
 # ---------------------------------------------------------------------------
 # Blend weights
 # ---------------------------------------------------------------------------
 
+# Default pre-season weights (FantasyPros multi-year accuracy study baseline).
+# These are overridden at runtime by load_calibrated_weights() if a calibration
+# file exists in data/calibration/weights_{year}.json.
 BLEND_WEIGHTS: dict[str, float] = {
     "atc":     0.45,
     "steamer": 0.35,
     "zips":    0.20,
 }
+
+
+def load_calibrated_weights(year: Optional[int] = None) -> dict[str, float]:
+    """
+    Load calibrated blend weights from data/calibration/weights_{year}.json.
+
+    Falls back gracefully to BLEND_WEIGHTS if no calibration file exists.
+    When year is None, loads the most recent calibration file available.
+
+    Weights are validated and renormalized before returning; missing systems
+    in the calibration file receive zero weight (they are excluded from the blend).
+    """
+    if year is not None:
+        candidates = [_CALIBRATION_DIR / f"weights_{year}.json"]
+    else:
+        candidates = sorted(
+            _CALIBRATION_DIR.glob("weights_*.json"), reverse=True
+        )
+
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            doc  = json.loads(path.read_text())
+            wts  = doc.get("weights", {})
+            # Only keep systems that appear in BLEND_WEIGHTS (guards against
+            # stale calibration files referencing systems we no longer use)
+            valid = {s: float(w) for s, w in wts.items() if s in BLEND_WEIGHTS and w > 0}
+            if not valid:
+                continue
+            total = sum(valid.values())
+            norm  = {s: round(w / total, 4) for s, w in valid.items()}
+            return norm
+        except Exception:
+            continue
+
+    return BLEND_WEIGHTS.copy()
 
 # Minimum weight threshold — if a system is missing, redistribute its weight
 # proportionally among the remaining systems rather than crashing.
@@ -931,6 +974,236 @@ def get_player_projection(
                 return df[mask].iloc[0].to_dict()
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# Mid-season blending: actual YTD stats + ROS projected remaining stats
+# ---------------------------------------------------------------------------
+#
+# The conceptually correct way to project a player's final season line
+# once the season has started is:
+#
+#   projected_season_total = actual_ytd_stats + ros_projected_remaining_stats
+#
+# This is cleaner than a fraction-weighted blend because:
+#   - Different players have different sample sizes; we don't need a global
+#     "season fraction" — the ROS projection already accounts for remaining games.
+#   - Rate stats (ERA, WHIP, AVG) are re-derived from their components after
+#     combining actual and projected counting totals.
+#
+# Usage example (mid-season):
+#   from data_fetcher import fetch_fangraphs_batting_actuals
+#   from projections import get_season_batting_blend
+#
+#   ytd_batting = fetch_fangraphs_batting_actuals(year=2026)
+#   ros_batting = get_blended_batting_ros()
+#   season_proj = get_season_batting_blend(ytd_batting, ros_batting)
+#
+# The result is a player-level DataFrame of projected FULL SEASON totals,
+# ready to pass into the SGP engine for standings forecasting.
+
+
+def _col_to_float(df: pd.DataFrame, col: str) -> pd.Series:
+    if col in df.columns:
+        return pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+    return pd.Series(0.0, index=df.index)
+
+
+def get_season_batting_blend(
+    actual_batting: Optional[pd.DataFrame],
+    ros_batting: Optional[pd.DataFrame],
+) -> pd.DataFrame:
+    """
+    Combine YTD actual batting stats with ROS projected stats to get a
+    projected full-season line for each player.
+
+    Logic:
+      - For counting stats: season_total = actual_ytd + ros_projected
+      - For AVG: recomputed from (actual_H + ros_H) / (actual_AB + ros_AB)
+      - Players in actuals but not ROS: use actuals only (season mostly done)
+      - Players in ROS but not actuals: use ROS only (hasn't played yet)
+
+    Args:
+        actual_batting:  YTD Fangraphs batting stats (from fetch_fangraphs_batting_actuals)
+        ros_batting:     ROS blended batting projections (from get_blended_batting_ros)
+
+    Returns:
+        DataFrame with projected season totals; columns include player_name,
+        team, position, pa, hr, rbi, r, sb, avg, h, ab.
+    """
+    if actual_batting is None or actual_batting.empty:
+        return ros_batting if ros_batting is not None else pd.DataFrame()
+    if ros_batting is None or ros_batting.empty:
+        return actual_batting
+
+    join_key = "player_name"
+    act  = actual_batting.copy()
+    ros  = ros_batting.copy()
+
+    # Normalize name for join
+    act["_key"] = _clean_name(act[join_key]) if join_key in act.columns else act.index.astype(str)
+    ros["_key"] = _clean_name(ros[join_key]) if join_key in ros.columns else ros.index.astype(str)
+
+    # Outer merge: keep all players from either source
+    merged = act.merge(ros, on="_key", how="outer", suffixes=("_act", "_ros"))
+
+    count_cols = ["hr", "rbi", "r", "sb", "h", "ab", "pa", "bb", "so"]
+    blended = pd.DataFrame()
+    blended["_key"] = merged["_key"]
+
+    # Player name and metadata — prefer actual, fall back to ROS
+    for meta in ("player_name", "team", "position"):
+        act_col = f"{meta}_act"
+        ros_col = f"{meta}_ros"
+        if act_col in merged.columns and ros_col in merged.columns:
+            blended[meta] = merged[act_col].combine_first(merged[ros_col])
+        elif act_col in merged.columns:
+            blended[meta] = merged[act_col]
+        elif ros_col in merged.columns:
+            blended[meta] = merged[ros_col]
+
+    # Sum counting stats
+    for col in count_cols:
+        act_vals = _col_to_float(merged, f"{col}_act")
+        ros_vals = _col_to_float(merged, f"{col}_ros")
+        blended[col] = (act_vals + ros_vals).round(0).astype("Int64")
+
+    # Recompute AVG from combined H / AB
+    h_total  = _col_to_float(merged, "h_act")  + _col_to_float(merged, "h_ros")
+    ab_total = _col_to_float(merged, "ab_act") + _col_to_float(merged, "ab_ros")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        blended["avg"] = np.where(ab_total > 0, (h_total / ab_total).round(3), np.nan)
+
+    blended["_source"] = "actual+ros"
+    return blended.drop(columns=["_key"])
+
+
+def get_season_pitching_blend(
+    actual_pitching: Optional[pd.DataFrame],
+    ros_pitching: Optional[pd.DataFrame],
+) -> pd.DataFrame:
+    """
+    Combine YTD actual pitching stats with ROS projected stats to get a
+    projected full-season line for each pitcher.
+
+    Logic:
+      - Counting stats: season_total = actual_ytd + ros_projected
+      - ERA:  recomputed from (actual_ER + ros_ER) / (actual_IP + ros_IP) * 9
+      - WHIP: recomputed from ((actual_H+BB) + (ros_H+BB)) / (actual_IP + ros_IP)
+              (approximated using projected WHIP * projected IP for ros component)
+
+    Args:
+        actual_pitching: YTD Fangraphs pitching stats
+        ros_pitching:    ROS blended pitching projections
+
+    Returns:
+        DataFrame with projected season totals; includes ip, w, k, sv, era, whip.
+    """
+    if actual_pitching is None or actual_pitching.empty:
+        return ros_pitching if ros_pitching is not None else pd.DataFrame()
+    if ros_pitching is None or ros_pitching.empty:
+        return actual_pitching
+
+    join_key = "player_name"
+    act  = actual_pitching.copy()
+    ros  = ros_pitching.copy()
+
+    act["_key"] = _clean_name(act[join_key]) if join_key in act.columns else act.index.astype(str)
+    ros["_key"] = _clean_name(ros[join_key]) if join_key in ros.columns else ros.index.astype(str)
+
+    merged = act.merge(ros, on="_key", how="outer", suffixes=("_act", "_ros"))
+
+    blended = pd.DataFrame()
+    blended["_key"] = merged["_key"]
+
+    for meta in ("player_name", "team", "position"):
+        act_col, ros_col = f"{meta}_act", f"{meta}_ros"
+        if act_col in merged.columns and ros_col in merged.columns:
+            blended[meta] = merged[act_col].combine_first(merged[ros_col])
+        elif act_col in merged.columns:
+            blended[meta] = merged[act_col]
+        elif ros_col in merged.columns:
+            blended[meta] = merged[ros_col]
+
+    # Counting stats
+    count_cols = ["ip", "w", "k", "sv", "bb", "er", "g", "gs"]
+    for col in count_cols:
+        act_vals = _col_to_float(merged, f"{col}_act")
+        ros_vals = _col_to_float(merged, f"{col}_ros")
+        blended[col] = (act_vals + ros_vals).round(1)
+
+    # ERA: sum ER / sum IP * 9
+    er_total  = _col_to_float(merged, "er_act") + _col_to_float(merged, "er_ros")
+    ip_total  = _col_to_float(merged, "ip_act") + _col_to_float(merged, "ip_ros")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        blended["era"] = np.where(ip_total > 0, (er_total / ip_total * 9).round(2), np.nan)
+
+    # WHIP: approximate from actual WHIP*IP + projected WHIP*IP
+    act_ip   = _col_to_float(merged, "ip_act")
+    ros_ip   = _col_to_float(merged, "ip_ros")
+    act_whip = _col_to_float(merged, "whip_act") if "whip_act" in merged.columns else pd.Series(0.0, index=merged.index)
+    ros_whip = _col_to_float(merged, "whip_ros") if "whip_ros" in merged.columns else pd.Series(0.0, index=merged.index)
+    whip_num = act_whip * act_ip + ros_whip * ros_ip
+    with np.errstate(divide="ignore", invalid="ignore"):
+        blended["whip"] = np.where(ip_total > 0, (whip_num / ip_total).round(3), np.nan)
+
+    blended["_source"] = "actual+ros"
+    return blended.drop(columns=["_key"])
+
+
+def get_season_blended_batting(year: Optional[int] = None, force_actuals: bool = False) -> pd.DataFrame:
+    """
+    High-level entry point for mid-season batting projections.
+
+    Fetches YTD actuals (if the season has started) and ROS projections,
+    then blends them into projected season totals. Falls back to pre-season
+    projections if no actuals exist.
+
+    Args:
+        year:           season year (defaults to current year from data files)
+        force_actuals:  re-download YTD stats even if cached
+    """
+    from data_fetcher import fetch_fangraphs_batting_actuals
+    import datetime as _dt
+    yr = year or _dt.date.today().year
+
+    actuals = fetch_fangraphs_batting_actuals(year=yr, force=force_actuals)
+    ros     = get_blended_batting_ros()
+
+    if actuals.empty:
+        # Pre-season or fetch failed — use pre-season projections
+        warnings.warn(
+            f"[projections] No {yr} batting actuals available; "
+            "using pre-season projections.",
+            stacklevel=2,
+        )
+        return get_blended_batting()
+
+    return get_season_batting_blend(actuals, ros)
+
+
+def get_season_blended_pitching(year: Optional[int] = None, force_actuals: bool = False) -> pd.DataFrame:
+    """
+    High-level entry point for mid-season pitching projections.
+
+    Fetches YTD actuals and ROS projections, blends into projected season totals.
+    """
+    from data_fetcher import fetch_fangraphs_pitching_actuals
+    import datetime as _dt
+    yr = year or _dt.date.today().year
+
+    actuals = fetch_fangraphs_pitching_actuals(year=yr, force=force_actuals)
+    ros     = get_blended_pitching_ros()
+
+    if actuals.empty:
+        warnings.warn(
+            f"[projections] No {yr} pitching actuals available; "
+            "using pre-season projections.",
+            stacklevel=2,
+        )
+        return get_blended_pitching()
+
+    return get_season_pitching_blend(actuals, ros)
 
 
 # ---------------------------------------------------------------------------
