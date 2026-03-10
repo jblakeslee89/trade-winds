@@ -87,6 +87,32 @@ _FALLBACK_SGP_DENOMINATORS: dict[str, float] = {
     "sv":   5.0,      # ~5 saves
 }
 
+# Generic market SGP denominators for a standard competitive 12-team 5x5 roto league.
+# These represent the "market" calibration used by most commercial tools and the
+# broader fantasy baseball community (Patton SGP methodology, community consensus).
+# They differ from AYRL's denominators in ways that reveal structural league-specific
+# edges: where AYRL's competitive environment undervalues or overvalues a player
+# relative to the generic market.
+#
+# Source: community-consensus 12-team mixed roto benchmarks (Patton 1989 updated
+# through modern analyses; Schwartz/Benson et al. SGP calibrations).
+# Counting stat denominators tend higher than AYRL's, reflecting deeper typical
+# player pools; ERA/WHIP denominators larger than AYRL's tight pitching standings.
+GENERIC_MARKET_DENOMINATORS: dict[str, float] = {
+    # Batting — generic 12-team competitive mixed league
+    "avg":  0.0025,  # 2.5 points AVG (similar to AYRL)
+    "hr":   13.0,    # 13 HR per rank step (market pools larger than AYRL's)
+    "rbi":  22.0,    # 22 RBI
+    "r":    20.0,    # 20 R
+    "sb":   11.0,    # 11 SB (speed more diluted in deeper-pool leagues)
+    # Pitching — generic 12-team competitive mixed league
+    "era":  0.15,    # 0.15 ERA (AYRL pitching standings are tighter than typical)
+    "whip": 0.025,   # 0.025 WHIP (same — AYRL gap is only 0.018)
+    "w":    3.0,     # 3 wins (similar to AYRL)
+    "k":    40.0,    # 40 K
+    "sv":   7.5,     # 7.5 saves
+}
+
 # Map CBS Sports category abbreviations -> internal engine names
 _CBS_CAT_MAP: dict[str, str] = {
     "BA": "avg", "HR": "hr", "R": "r", "RBI": "rbi", "SB": "sb",

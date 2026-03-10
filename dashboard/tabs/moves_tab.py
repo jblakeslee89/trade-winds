@@ -77,10 +77,15 @@ def _player_phase2_line(p) -> str:
     return "    " + "  |  ".join(parts) if parts else ""
 
 
-def _trade_result_to_text(trade: dict, drop_results=None, add_results=None) -> str:
+def _trade_result_to_text(
+    trade: dict,
+    drop_results=None,
+    add_results=None,
+    activate_results=None,
+) -> str:
     """
     Format a trade evaluation dict as plain text for the trade output box.
-    Optionally includes chained drop/add results after the trade block.
+    Optionally includes chained drop/add/activate results after the trade block.
     """
     lines = ["You send:"]
     for p in trade["your_side"]:
@@ -154,13 +159,24 @@ def _trade_result_to_text(trade: dict, drop_results=None, add_results=None) -> s
             name  = ar.player_in.name if ar.player_in else "?"
             delta = ar.sgp_delta
             sign  = "+" if delta >= 0 else ""
-            lines.append(f"  ADD   {name:24s} SGP: {sign}{delta:.2f}")
+            lines.append(f"  ADD      {name:22s} SGP: {sign}{delta:.2f}")
+
+    # ── Activations from bench / IR ───────────────────────────────────
+    if activate_results:
+        lines.append("")
+        lines.append("  ── Activate from bench/IR ──")
+        for ar in activate_results:
+            name  = ar.player_in.name if ar.player_in else "?"
+            delta = ar.sgp_delta
+            sign  = "+" if delta >= 0 else ""
+            lines.append(f"  ACTIVATE {name:22s} SGP: {sign}{delta:.2f}")
 
     # ── Combined verdict (if any follow-on moves) ─────────────────────
-    if drop_results or add_results:
-        drop_sgp  = sum(r.sgp_delta for r in (drop_results or []))
-        add_sgp   = sum(r.sgp_delta for r in (add_results  or []))
-        combined  = trade["sgp_delta"] + drop_sgp + add_sgp
+    if drop_results or add_results or activate_results:
+        drop_sgp  = sum(r.sgp_delta for r in (drop_results     or []))
+        add_sgp   = sum(r.sgp_delta for r in (add_results      or []))
+        act_sgp   = sum(r.sgp_delta for r in (activate_results or []))
+        combined  = trade["sgp_delta"] + drop_sgp + add_sgp + act_sgp
         csign     = "+" if combined >= 0 else ""
         lines.append("")
         lines.append("  ── Combined transaction chain ──")
@@ -172,6 +188,9 @@ def _trade_result_to_text(trade: dict, drop_results=None, add_results=None) -> s
         if add_results:
             asign = "+" if add_sgp >= 0 else ""
             lines.append(f"  FAAB adds:      {asign}{add_sgp:.2f} SGP")
+        if activate_results:
+            xsign = "+" if act_sgp >= 0 else ""
+            lines.append(f"  Activations:    {xsign}{act_sgp:.2f} SGP")
         lines.append(f"  ─────────────────────────────")
         lines.append(f"  Net total:      {csign}{combined:.2f} SGP")
         combined_verdict = (
@@ -501,7 +520,7 @@ class MovesTab(ctk.CTkFrame):
         self._entry_also_drop.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
         row_add = ctk.CTkFrame(inputs, fg_color="transparent")
-        row_add.pack(fill="x", pady=(0, 4))
+        row_add.pack(fill="x", pady=(0, 6))
         row_add.columnconfigure(1, weight=1)
         ctk.CTkLabel(
             row_add, text="Also ADD (FAAB):", font=FONT_BODY,
@@ -513,6 +532,26 @@ class MovesTab(ctk.CTkFrame):
             placeholder_text="comma-separated player names",
         )
         self._entry_also_add.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        # ── Also ACTIVATE from bench / IR ─────────────────────────────
+        row_act = ctk.CTkFrame(inputs, fg_color="transparent")
+        row_act.pack(fill="x", pady=(0, 4))
+        row_act.columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            row_act, text="Also ACTIVATE:", font=FONT_BODY,
+            text_color=FG_DIM, width=130, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        self._entry_also_activate = ctk.CTkEntry(
+            row_act, font=FONT_BODY, fg_color=BG_INPUT,
+            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+            placeholder_text="bench/IR player(s) you will restore to active roster",
+        )
+        self._entry_also_activate.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        ctk.CTkLabel(
+            row_act,
+            text="(bench/IR — models their SGP contribution coming off inactive roster)",
+            font=FONT_SMALL, text_color=FG_DIM,
+        ).grid(row=1, column=1, sticky="w", padx=(4, 0))
 
         # ── Year | Evaluate ───────────────────────────────────────────
         row3 = ctk.CTkFrame(inputs, fg_color="transparent")
@@ -567,6 +606,7 @@ class MovesTab(ctk.CTkFrame):
         other_team   = self._trade_with_var.get().strip() or None
         drop_str     = self._entry_also_drop.get().strip()
         add_str      = self._entry_also_add.get().strip()
+        activate_str = self._entry_also_activate.get().strip()
 
         if not out_str and not in_str:
             self._set_output(self._output_trade, "Enter players for at least one side of the trade.")
@@ -578,10 +618,11 @@ class MovesTab(ctk.CTkFrame):
             self._set_output(self._output_trade, "Year must be an integer.")
             return
 
-        your_out   = [n.strip() for n in out_str.split(",")  if n.strip()]
-        their_in   = [n.strip() for n in in_str.split(",")   if n.strip()]
-        also_drops = [n.strip() for n in drop_str.split(",") if n.strip()]
-        also_adds  = [n.strip() for n in add_str.split(",")  if n.strip()]
+        your_out       = [n.strip() for n in out_str.split(",")      if n.strip()]
+        their_in       = [n.strip() for n in in_str.split(",")       if n.strip()]
+        also_drops     = [n.strip() for n in drop_str.split(",")     if n.strip()]
+        also_adds      = [n.strip() for n in add_str.split(",")      if n.strip()]
+        also_activates = [n.strip() for n in activate_str.split(",") if n.strip()]
 
         self._trade_verdict_label.configure(text="Evaluating...", text_color=FG_DIM)
         self._set_output(self._output_trade, "Running trade evaluation...")
@@ -622,14 +663,33 @@ class MovesTab(ctk.CTkFrame):
                     except Exception:
                         pass
 
-                text = _trade_result_to_text(result, drop_results or None, add_results or None)
+                # Chained activate-from-bench/IR evaluations
+                # Functionally identical to a player_in_name add but labeled "ACTIVATE"
+                activate_results = []
+                for act_name in also_activates:
+                    try:
+                        ar = evaluate_move(
+                            player_in_name=act_name,
+                            move_type="pickup", year=year, use_ros=use_ros,
+                        )
+                        activate_results.append(ar)
+                    except Exception:
+                        pass
+
+                text = _trade_result_to_text(
+                    result,
+                    drop_results     or None,
+                    add_results      or None,
+                    activate_results or None,
+                )
 
                 # Verdict: use combined SGP if chained moves present
-                if drop_results or add_results:
+                if drop_results or add_results or activate_results:
                     combined = (
                         result["sgp_delta"]
                         + sum(r.sgp_delta for r in drop_results)
                         + sum(r.sgp_delta for r in add_results)
+                        + sum(r.sgp_delta for r in activate_results)
                     )
                     if combined > 0.5:
                         verdict = "Chain Win (net positive)"

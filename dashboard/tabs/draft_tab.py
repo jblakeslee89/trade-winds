@@ -224,7 +224,8 @@ class DraftTab(ctk.CTkFrame):
 
         main_cols = (
             "rank", "name", "pos", "team",
-            "uv", "hr", "rbi", "r", "sb", "avg",
+            "uv", "mkt_uv", "gap",
+            "hr", "rbi", "r", "sb", "avg",
             "era", "whip", "w", "k", "sv",
         )
         self._main_tree = ttk.Treeview(
@@ -232,23 +233,29 @@ class DraftTab(ctk.CTkFrame):
             selectmode="browse", style="Draft.Treeview",
         )
         main_hdrs = [
-            ("rank", "#",       30, "center"),
-            ("name", "Player", 170, "w"),
-            ("pos",  "Pos",     44, "center"),
-            ("team", "Team",    50, "center"),
-            ("uv",   "UV",      46, "center"),
-            ("hr",   "HR",      40, "center"),
-            ("rbi",  "RBI",     42, "center"),
-            ("r",    "R",       38, "center"),
-            ("sb",   "SB",      40, "center"),
-            ("avg",  "AVG",     54, "center"),
-            ("era",  "ERA",     50, "center"),
-            ("whip", "WHIP",    56, "center"),
-            ("w",    "W",       36, "center"),
-            ("k",    "K",       42, "center"),
-            ("sv",   "SV",      40, "center"),
+            ("rank",   "#",       30, "center"),
+            ("name",   "Player", 165, "w"),
+            ("pos",    "Pos",     42, "center"),
+            ("team",   "Team",    48, "center"),
+            ("uv",     "UV",      44, "center"),
+            ("mkt_uv", "Mkt",     44, "center"),
+            ("gap",    "vs Mkt",  54, "center"),
+            ("hr",     "HR",      38, "center"),
+            ("rbi",    "RBI",     40, "center"),
+            ("r",      "R",       36, "center"),
+            ("sb",     "SB",      38, "center"),
+            ("avg",    "AVG",     52, "center"),
+            ("era",    "ERA",     48, "center"),
+            ("whip",   "WHIP",    54, "center"),
+            ("w",      "W",       34, "center"),
+            ("k",      "K",       40, "center"),
+            ("sv",     "SV",      38, "center"),
         ]
-        _sortable_cols = {"uv", "hr", "rbi", "r", "sb", "avg", "era", "whip", "w", "k", "sv"}
+        _sortable_cols = {
+            "uv", "mkt_uv", "gap",
+            "hr", "rbi", "r", "sb", "avg",
+            "era", "whip", "w", "k", "sv",
+        }
         for c, h, w, anc in main_hdrs:
             if c in _sortable_cols:
                 self._main_tree.heading(
@@ -424,7 +431,10 @@ class DraftTab(ctk.CTkFrame):
         def worker():
             try:
                 from projections import get_blended_batting, get_blended_pitching
-                from sgp_engine import compute_all_unit_values, load_or_compute_denominators
+                from sgp_engine import (
+                    compute_all_unit_values, load_or_compute_denominators,
+                    GENERIC_MARKET_DENOMINATORS,
+                )
 
                 batting  = get_blended_batting()
                 pitching = get_blended_pitching()
@@ -434,8 +444,15 @@ class DraftTab(ctk.CTkFrame):
                     ))
                     return
 
+                # AYRL-calibrated unit values
                 denoms = load_or_compute_denominators()
                 uv_df  = compute_all_unit_values(batting, pitching, denoms, year=year)
+
+                # Generic market unit values (same projections, different denominators)
+                mkt_df = compute_all_unit_values(batting, pitching, GENERIC_MARKET_DENOMINATORS, year=year)
+                mkt_uv_lookup: dict[str, float] = {}
+                for _, row in mkt_df.iterrows():
+                    mkt_uv_lookup[str(row.get("player_name", ""))] = round(float(row.get("unit_value", 0.0)), 1)
 
                 # Build per-player stat lookup from original projections
                 bat_stats: dict[str, dict] = {}
@@ -455,21 +472,25 @@ class DraftTab(ctk.CTkFrame):
                 # Combine uv_df rows with stat lines
                 players = []
                 for _, row in uv_df.iterrows():
-                    name = row.get("player_name", "?")
-                    side = row.get("side", "batting")
-                    uv   = row.get("unit_value", 0.0)
-                    sgp  = row.get("total_sgp",  0.0)
+                    name     = row.get("player_name", "?")
+                    side     = row.get("side", "batting")
+                    uv       = row.get("unit_value", 0.0)
+                    sgp      = row.get("total_sgp",  0.0)
+                    mkt_uv   = mkt_uv_lookup.get(name, 0.0)
 
                     stats = bat_stats.get(name, {}) if side == "batting" else pit_stats.get(name, {})
                     pos   = str(stats.get("position", ""))
                     team  = str(stats.get("team", ""))
 
+                    ayrl_uv = round(float(uv), 1)
                     p: dict = {
                         "player_name": name,
                         "side":        side,
                         "pos":         pos,
                         "team":        team,
-                        "uv":          round(float(uv), 1),
+                        "uv":          ayrl_uv,
+                        "mkt_uv":      mkt_uv,
+                        "gap":         round(ayrl_uv - mkt_uv, 1),
                         "total_sgp":   round(float(sgp), 2),
                     }
                     if side == "batting":
@@ -531,7 +552,7 @@ class DraftTab(ctk.CTkFrame):
 
     def _col_sort(self, col: str):
         """Called when a sortable column heading is clicked."""
-        _asc_defaults = {"era", "whip"}   # lower is better for these
+        _asc_defaults = {"era", "whip"}   # lower is better for these; all others default high→low
         if col == self._sort_col:
             self._sort_asc = not self._sort_asc
         else:
@@ -543,7 +564,8 @@ class DraftTab(ctk.CTkFrame):
     def _update_sort_headings(self):
         """Refresh column heading text to show ▲/▼ on the active sort column."""
         _col_labels = {
-            "uv": "UV", "hr": "HR", "rbi": "RBI", "r": "R", "sb": "SB",
+            "uv": "UV", "mkt_uv": "Mkt", "gap": "vs Mkt",
+            "hr": "HR", "rbi": "RBI", "r": "R", "sb": "SB",
             "avg": "AVG", "era": "ERA", "whip": "WHIP", "w": "W", "k": "K", "sv": "SV",
         }
         for col, label in _col_labels.items():
@@ -598,10 +620,21 @@ class DraftTab(ctk.CTkFrame):
             except Exception:
                 return str(v)
 
+        def _fmt_gap(v):
+            """Format gap with sign prefix: +4.1, -2.3, or — for missing."""
+            if v is None:
+                return "—"
+            try:
+                return f"{float(v):+.1f}"
+            except (TypeError, ValueError):
+                return "—"
+
         for i, p in enumerate(self._visible, 1):
-            side = p.get("side", "batting")
-            uv   = p.get("uv", 0)
-            tag  = "topvalue" if uv >= 20 else ("pit" if side == "pitching" else "bat")
+            side   = p.get("side", "batting")
+            uv     = p.get("uv", 0)
+            mkt_uv = p.get("mkt_uv")
+            gap    = p.get("gap")
+            tag    = "topvalue" if uv >= 20 else ("pit" if side == "pitching" else "bat")
 
             if side == "batting":
                 vals = (
@@ -610,6 +643,8 @@ class DraftTab(ctk.CTkFrame):
                     p.get("pos", ""),
                     p.get("team", ""),
                     _fmt(uv),
+                    _fmt(mkt_uv),
+                    _fmt_gap(gap),
                     _fmt(p.get("hr")),
                     _fmt(p.get("rbi")),
                     _fmt(p.get("r")),
@@ -624,6 +659,8 @@ class DraftTab(ctk.CTkFrame):
                     p.get("pos", ""),
                     p.get("team", ""),
                     _fmt(uv),
+                    _fmt(mkt_uv),
+                    _fmt_gap(gap),
                     "—", "—", "—", "—", "—",
                     _fmt(p.get("era"),  "{:.2f}"),
                     _fmt(p.get("whip"), "{:.2f}"),
