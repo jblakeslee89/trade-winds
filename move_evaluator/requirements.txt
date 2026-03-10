@@ -1,0 +1,16 @@
+# Core data
+pybaseball>=2.2.7
+pandas>=2.0.0
+numpy>=1.25.0
+requests>=2.31.0
+
+# ML models (Phase 2+)
+xgboost>=2.0.0
+scikit-learn>=1.3.0
+joblib>=1.3.0
+
+# Spreadsheet / export
+openpyxl>=3.1.0
+
+# UI
+# tkinter is included with the macOS system Python — no pip install needed

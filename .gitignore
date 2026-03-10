@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Trained ML models (large binary files, regenerated on first run)
+move_evaluator/models/*.pkl
+
+# Fangraphs projection CSVs (downloaded fresh each season, not source code)
+move_evaluator/data/*.csv
+
+# Cached roster and profile JSON (fetched live from CBS)
+move_evaluator/data/rosters/
+move_evaluator/data/profiles/
+
+# Credentials and config
+.ayrl_tool_config.json
+~/.ayrl_tool_config.json
+*.env
+.env
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+.Spotlight-V100
+.Trashes
+
+# R project junk (old prototype, not needed in git)
+Trade_Winds_Scrape/.Rproj.user/
+Trade_Winds_Scrape/.RData
+Trade_Winds_Scrape/.Rhistory
+
+# Logs and temp files
+*.log
+/tmp/
+
+# Excel output files (generated artifacts)
+*.xlsx
+
+# App bundle (built artifact, not source)
+*.app/

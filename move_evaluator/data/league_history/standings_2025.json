@@ -1,0 +1,31 @@
+{
+  "year": 2025,
+  "num_teams": 13,
+  "standings": [
+    {"rank": "1",  "team": "Lancers",        "batting_pts": 65.0,  "pitching_pts": 41.0,  "total_pts": 106.0},
+    {"rank": "2",  "team": "Bombers",        "batting_pts": 42.5,  "pitching_pts": 43.5,  "total_pts": 86.0},
+    {"rank": "3",  "team": "Stompers",       "batting_pts": 40.0,  "pitching_pts": 43.0,  "total_pts": 83.0},
+    {"rank": "4",  "team": "Trade Winds",    "batting_pts": 43.0,  "pitching_pts": 36.0,  "total_pts": 79.0},
+    {"rank": "5",  "team": "Boulders",       "batting_pts": 43.0,  "pitching_pts": 32.5,  "total_pts": 75.5},
+    {"rank": "6",  "team": "Hanover Shoes",  "batting_pts": 27.0,  "pitching_pts": 47.0,  "total_pts": 74.0},
+    {"rank": "7",  "team": "White Knights",  "batting_pts": 37.5,  "pitching_pts": 36.0,  "total_pts": 73.5},
+    {"rank": "8",  "team": "Legacy",         "batting_pts": 44.0,  "pitching_pts": 28.0,  "total_pts": 72.0},
+    {"rank": "9",  "team": "Gems",           "batting_pts": 24.5,  "pitching_pts": 42.0,  "total_pts": 66.5},
+    {"rank": "10", "team": "Yankees",        "batting_pts": 24.5,  "pitching_pts": 31.0,  "total_pts": 55.5},
+    {"rank": "11", "team": "Globetrotters",  "batting_pts": 12.0,  "pitching_pts": 39.0,  "total_pts": 51.0},
+    {"rank": "12", "team": "OGs",            "batting_pts": 33.0,  "pitching_pts": 17.0,  "total_pts": 50.0},
+    {"rank": "13", "team": "Big Reds Roids", "batting_pts": 19.0,  "pitching_pts": 19.0,  "total_pts": 38.0}
+  ],
+  "categories": {
+    "BA":   [["Lancers",0.2608],["Legacy",0.2599],["Hanover Shoes",0.2588],["Boulders",0.2574],["White Knights",0.2537],["Yankees",0.2534],["Stompers",0.253],["Bombers",0.2513],["OGs",0.2488],["Big Reds Roids",0.2485],["Globetrotters",0.2484],["Trade Winds",0.2462],["Gems",0.2387]],
+    "HR":   [["Lancers",325],["Trade Winds",300],["OGs",293],["Boulders",291],["Bombers",279],["Yankees",279],["Stompers",277],["White Knights",264],["Gems",264],["Legacy",251],["Hanover Shoes",249],["Globetrotters",225],["Big Reds Roids",212]],
+    "R":    [["Lancers",1131],["Legacy",1058],["Bombers",1004],["Stompers",990],["Boulders",981],["Trade Winds",973],["OGs",967],["White Knights",940],["Yankees",939],["Big Reds Roids",920],["Hanover Shoes",913],["Gems",894],["Globetrotters",821]],
+    "RBI":  [["Lancers",1067],["Stompers",1038],["Bombers",1034],["Trade Winds",973],["Hanover Shoes",962],["White Knights",949],["Boulders",943],["Gems",922],["OGs",899],["Legacy",886],["Globetrotters",874],["Big Reds Roids",864],["Yankees",852]],
+    "SB":   [["Lancers",253],["Legacy",201],["Trade Winds",197],["Gems",174],["White Knights",172],["Big Reds Roids",171],["Boulders",160],["Bombers",141],["OGs",130],["Stompers",127],["Globetrotters",125],["Yankees",122],["Hanover Shoes",102]],
+    "ERA":  [["Stompers",3.289],["Yankees",3.525],["Globetrotters",3.557],["White Knights",3.679],["Hanover Shoes",3.719],["Lancers",3.761],["Bombers",3.761],["Boulders",3.792],["OGs",3.798],["Trade Winds",3.833],["Gems",3.835],["Legacy",3.959],["Big Reds Roids",4.208]],
+    "WHIP": [["Yankees",1.123],["Stompers",1.1648],["Hanover Shoes",1.1763],["Globetrotters",1.184],["Gems",1.1895],["Lancers",1.1932],["Bombers",1.1962],["Big Reds Roids",1.1976],["White Knights",1.2015],["Legacy",1.214],["Trade Winds",1.2214],["OGs",1.2256],["Boulders",1.2376]],
+    "K":    [["Gems",1493],["Trade Winds",1481],["Bombers",1422],["OGs",1400],["Stompers",1393],["White Knights",1354],["Legacy",1346],["Boulders",1305],["Lancers",1284],["Big Reds Roids",1271],["Yankees",1107],["Hanover Shoes",1028],["Globetrotters",1001]],
+    "S":    [["Stompers",95],["Globetrotters",88],["Boulders",74],["Hanover Shoes",74],["Bombers",62],["Lancers",50],["Trade Winds",47],["Gems",42],["Legacy",35],["Yankees",26],["OGs",23],["Big Reds Roids",20],["White Knights",18]],
+    "W":    [["White Knights",95],["Bombers",94],["Gems",92],["Trade Winds",87],["Boulders",84],["Lancers",82],["Hanover Shoes",82],["Legacy",80],["Big Reds Roids",78],["OGs",76],["Stompers",75],["Globetrotters",68],["Yankees",65]]
+  }
+}

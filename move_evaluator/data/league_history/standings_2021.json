@@ -1,0 +1,33 @@
+{
+  "year": 2021,
+  "num_teams": 15,
+  "standings": [
+    {"rank": "1",  "team": "Lancers",           "batting_pts": 49.5, "pitching_pts": 66.0,  "total_pts": 115.5},
+    {"rank": "2",  "team": "Big Reds Roids",    "batting_pts": 50.5, "pitching_pts": 53.0,  "total_pts": 103.5},
+    {"rank": "3",  "team": "Trade Winds",       "batting_pts": 50.0, "pitching_pts": 52.5,  "total_pts": 102.5},
+    {"rank": "4",  "team": "Budacious Midgets", "batting_pts": 70.0, "pitching_pts": 28.0,  "total_pts": 98.0},
+    {"rank": "5",  "team": "White Knights",     "batting_pts": 70.0, "pitching_pts": 25.0,  "total_pts": 95.0},
+    {"rank": "6",  "team": "Rehab",             "batting_pts": 33.0, "pitching_pts": 58.0,  "total_pts": 91.0},
+    {"rank": "7",  "team": "Hanover Shoes",     "batting_pts": 35.0, "pitching_pts": 45.0,  "total_pts": 80.0},
+    {"rank": "8",  "team": "Globetrotters",     "batting_pts": 34.0, "pitching_pts": 45.0,  "total_pts": 79.0},
+    {"rank": "9",  "team": "Gems",              "batting_pts": 34.5, "pitching_pts": 40.0,  "total_pts": 74.5},
+    {"rank": "10", "team": "Bombers",           "batting_pts": 29.0, "pitching_pts": 41.0,  "total_pts": 70.0},
+    {"rank": "11", "team": "Legacy",            "batting_pts": 52.0, "pitching_pts": 17.0,  "total_pts": 69.0},
+    {"rank": "12", "team": "Stompers",          "batting_pts": 46.0, "pitching_pts": 21.5,  "total_pts": 67.5},
+    {"rank": "13", "team": "Boulders",          "batting_pts": 16.5, "pitching_pts": 48.0,  "total_pts": 64.5},
+    {"rank": "14", "team": "Yankees",           "batting_pts": 11.0, "pitching_pts": 43.0,  "total_pts": 54.0},
+    {"rank": "15", "team": "Staleys",           "batting_pts": 19.0, "pitching_pts": 17.0,  "total_pts": 36.0}
+  ],
+  "categories": {
+    "BA":   [["White Knights",0.2654],["Big Reds Roids",0.262],["Stompers",0.2598],["Budacious Midgets",0.2588],["Lancers",0.2585],["Rehab",0.2583],["Hanover Shoes",0.2583],["Globetrotters",0.2568],["Staleys",0.2546],["Legacy",0.2525],["Gems",0.2523],["Yankees",0.2481],["Trade Winds",0.2477],["Bombers",0.2471],["Boulders",0.2423]],
+    "HR":   [["Budacious Midgets",349],["White Knights",319],["Legacy",292],["Lancers",278],["Big Reds Roids",278],["Bombers",277],["Trade Winds",272],["Stompers",260],["Gems",258],["Rehab",257],["Globetrotters",252],["Boulders",252],["Hanover Shoes",249],["Yankees",221],["Staleys",190]],
+    "R":    [["White Knights",1077],["Budacious Midgets",1070],["Stompers",1021],["Legacy",998],["Lancers",986],["Trade Winds",983],["Big Reds Roids",961],["Gems",952],["Rehab",947],["Globetrotters",939],["Bombers",937],["Hanover Shoes",919],["Boulders",880],["Staleys",850],["Yankees",752]],
+    "RBI":  [["Budacious Midgets",1123],["White Knights",1028],["Trade Winds",981],["Legacy",978],["Bombers",960],["Lancers",952],["Stompers",927],["Big Reds Roids",910],["Gems",901],["Globetrotters",882],["Hanover Shoes",871],["Rehab",868],["Boulders",844],["Yankees",810],["Staleys",741]],
+    "SB":   [["Trade Winds",130],["Big Reds Roids",128],["White Knights",121],["Rehab",118],["Legacy",115],["Globetrotters",114],["Budacious Midgets",110],["Staleys",107],["Gems",103],["Stompers",97],["Lancers",92],["Bombers",90],["Hanover Shoes",83],["Yankees",78],["Boulders",62]],
+    "ERA":  [["Lancers",3.37],["Boulders",3.523],["Trade Winds",3.702],["Hanover Shoes",3.738],["Big Reds Roids",3.86],["Rehab",3.869],["Globetrotters",3.939],["Yankees",3.994],["Bombers",4.006],["Budacious Midgets",4.04],["Gems",4.204],["Legacy",4.402],["White Knights",4.516],["Stompers",4.584],["Staleys",4.72]],
+    "WHIP": [["Lancers",1.1153],["Boulders",1.1384],["Rehab",1.1752],["Big Reds Roids",1.1794],["Hanover Shoes",1.1959],["Yankees",1.2071],["Globetrotters",1.2144],["White Knights",1.2318],["Trade Winds",1.2363],["Gems",1.2367],["Bombers",1.2375],["Budacious Midgets",1.2483],["Staleys",1.2714],["Stompers",1.3293],["Legacy",1.3782]],
+    "K":    [["Big Reds Roids",1535],["Lancers",1475],["Trade Winds",1459],["Rehab",1442],["Bombers",1401],["Gems",1383],["Globetrotters",1337],["Stompers",1300],["Boulders",1281],["Yankees",1204],["Staleys",1070],["Legacy",1039],["Hanover Shoes",994],["Budacious Midgets",990],["White Knights",982]],
+    "S":    [["Hanover Shoes",117],["Budacious Midgets",76],["Yankees",72],["Lancers",71],["Boulders",70],["Rehab",68],["Big Reds Roids",61],["Trade Winds",59],["Globetrotters",57],["Gems",50],["Bombers",48],["Legacy",40],["White Knights",37],["Stompers",34],["Staleys",19]],
+    "W":    [["Lancers",108],["Big Reds Roids",102],["Rehab",101],["Trade Winds",100],["Boulders",97],["Globetrotters",96],["Stompers",93],["Gems",90],["Budacious Midgets",88],["Bombers",87],["Yankees",84],["White Knights",82],["Hanover Shoes",79],["Legacy",75],["Staleys",55]]
+  }
+}

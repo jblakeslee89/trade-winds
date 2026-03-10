@@ -1,0 +1,195 @@
+"""
+CBS Sports AYRL Standings Scraper
+Fetches historical standings (2021-2025) and saves per-year JSON files
+to data/league_history/standings_{year}.json.
+
+Usage:
+    python3 scrape_standings.py
+
+The CBS Sports AYRL standings pages are accessible without authentication.
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import requests
+from bs4 import BeautifulSoup
+
+BASE_URL = "https://ayrl.baseball.cbssports.com"
+LEAGUE_HISTORY_DIR = Path(__file__).parent / "data" / "league_history"
+CATEGORIES = ["BA", "HR", "R", "RBI", "SB", "ERA", "WHIP", "K", "S", "W"]
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": BASE_URL,
+}
+
+
+def parse_standings_page(html: str, year: int) -> dict:
+    """Parse the /standings/overall/{year} HTML page."""
+    soup = BeautifulSoup(html, "html.parser")
+    tables = soup.find_all("table")
+
+    if len(tables) < 4:
+        raise ValueError(f"Expected at least 4 tables, got {len(tables)}")
+
+    # --- Overall standings: table[1] ---
+    overall_table = tables[1]
+    standings = []
+    rows = overall_table.find_all("tr")
+    for row in rows[1:]:  # skip header
+        cells = [td.get_text(strip=True) for td in row.find_all(["th", "td"])]
+        if len(cells) >= 5:
+            try:
+                standings.append({
+                    "rank": int(cells[0]) if cells[0].isdigit() else cells[0],
+                    "team": cells[1],
+                    "batting_pts": float(cells[2]),
+                    "pitching_pts": float(cells[3]),
+                    "total_pts": float(cells[4]),
+                })
+            except (ValueError, IndexError):
+                continue
+
+    # --- Category breakdown: inner tables inside tables[3] ---
+    big_table = tables[3]
+    inner_tables = big_table.find_all("table")
+    categories = {}
+
+    for inner in inner_tables[1:]:  # skip index 0 (outer wrapper)
+        inner_rows = inner.find_all("tr")
+        header_idx = -1
+        cat_name = None
+
+        for ri, row in enumerate(inner_rows):
+            cells = [c.get_text(strip=True) for c in row.find_all(["th", "td"])]
+            if "Pts" in cells and "Dif" in cells:
+                header_idx = ri
+                # Category name is the 2nd cell after "Team"
+                cat_name = cells[1] if len(cells) > 1 else None
+                break
+
+        if header_idx == -1 or not cat_name:
+            continue
+
+        cat_rows = []
+        for row in inner_rows[header_idx + 1:]:
+            cells = [c.get_text(strip=True) for c in row.find_all(["th", "td"])]
+            if len(cells) >= 3:
+                try:
+                    cat_rows.append({
+                        "team": cells[0],
+                        "value": float(cells[1]),
+                        "pts": float(cells[2]),
+                    })
+                except (ValueError, IndexError):
+                    continue
+
+        if cat_rows:
+            categories[cat_name] = cat_rows
+
+    return {
+        "year": year,
+        "num_teams": len(standings),
+        "standings": standings,
+        "categories": categories,
+    }
+
+
+def fetch_year(session: requests.Session, year: int) -> dict:
+    url = f"{BASE_URL}/standings/overall/{year}"
+    print(f"  Fetching {url} ...", end=" ", flush=True)
+    resp = session.get(url, headers=HEADERS, timeout=15)
+    resp.raise_for_status()
+    data = parse_standings_page(resp.text, year)
+    print(f"OK ({data['num_teams']} teams, winner: {data['standings'][0]['team']} "
+          f"{data['standings'][0]['total_pts']}pts)")
+    return data
+
+
+def compute_sgp_denominators(all_years: dict) -> dict:
+    """
+    DEPRECATED -- do not use to write sgp_denominators.json.
+
+    This function uses a cruder method (first-to-last spread / n-1) and is
+    kept only for reference. Use sgp_engine.calibrate_sgp_denominators() and
+    sgp_engine.load_or_compute_denominators() instead -- they compute the
+    average of ALL adjacent-pair differences, which is more robust.
+
+    The current data/league_history/sgp_denominators.json was produced by
+    sgp_engine.calibrate_sgp_denominators() and must not be overwritten by
+    this function.
+    """
+    cat_spreads = {cat: [] for cat in CATEGORIES}
+
+    for year, data in all_years.items():
+        cats = data["categories"]
+        for cat in CATEGORIES:
+            if cat not in cats:
+                continue
+            rows = cats[cat]
+            if len(rows) < 2:
+                continue
+            values = [r["value"] for r in rows]
+            # For ERA and WHIP: lower is better (rows already sorted best-first)
+            if cat in ("ERA", "WHIP"):
+                spread = values[-1] - values[0]  # positive: last minus first
+            else:
+                spread = values[0] - values[-1]  # positive: first minus last
+            n = len(rows)
+            per_place = spread / (n - 1)
+            cat_spreads[cat].append(per_place)
+
+    denominators = {}
+    for cat, spreads in cat_spreads.items():
+        if spreads:
+            denominators[cat] = round(sum(spreads) / len(spreads), 4)
+        else:
+            denominators[cat] = None
+
+    return denominators
+
+
+def main():
+    years = [2021, 2022, 2023, 2024, 2025]
+    LEAGUE_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+
+    session = requests.Session()
+    all_years = {}
+
+    print("Scraping AYRL historical standings from CBS Sports...")
+    for year in years:
+        try:
+            data = fetch_year(session, year)
+            all_years[year] = data
+
+            out_path = LEAGUE_HISTORY_DIR / f"standings_{year}.json"
+            with open(out_path, "w") as f:
+                json.dump(data, f, indent=2)
+            print(f"  Saved -> {out_path}")
+
+            time.sleep(0.4)  # be polite
+        except Exception as e:
+            print(f"  ERROR fetching {year}: {e}")
+
+    # SGP denominators are intentionally NOT recomputed here.
+    # This script's compute_sgp_denominators() uses a cruder first-to-last spread
+    # method and would overwrite the better calibration in sgp_denominators.json.
+    #
+    # To recalibrate SGP denominators from the standings data just saved, run:
+    #   python3 sgp_engine.py
+    # or call sgp_engine.load_or_compute_denominators(cache=False) from Python.
+    # That uses the average of ALL adjacent-pair differences (more robust).
+
+
+if __name__ == "__main__":
+    main()

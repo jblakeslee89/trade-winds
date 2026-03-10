@@ -1,0 +1,268 @@
+# Trade Winds Dashboard — Build Progress Log
+
+> **Living document.** Every session should read this first and update it last.
+> Last updated: 2026-03-08
+
+---
+
+## 1. Project Vision
+
+A unified macOS desktop app called **Trade Winds Dashboard** that combines all existing tools
+into one place for the commissioner (Ken) and team owner (John). Built in CustomTkinter for a
+modern Mac look and feel.
+
+### Tabs (left sidebar navigation)
+
+| Tab | Purpose | Backend source |
+|-----|---------|----------------|
+| Move Evaluator | Pickup / Drop / Trade analysis with SGP delta + unit EV | `move_evaluator/` |
+| Moves & Money | Weekly CBS scrape → Excel spreadsheet generator | `ayrl_tool/` |
+| Roster Audit | Team category strengths/weaknesses + Trade Winds roster | `move_evaluator/` |
+| Draft Tool | Pre-draft player rankings list; live bid recorder for auction | New (`dashboard/tabs/draft_tab.py`) |
+| Data Refresh | Fangraphs imports, roster refresh, model retraining | `move_evaluator/` |
+| Ask Claude | Chat with Sonnet to explain model output (DEFERRED) | Anthropic API |
+
+---
+
+## 2. Design System (from Trade Winds logo)
+
+**Logo description:** Ship's wheel with crossed baseball bats, flowing banner reading
+"TRADE WINDS", baseball stitching chevrons. Bold sports-team aesthetic.
+
+```python
+# theme.py constants
+NAVY      = "#1B2A5E"   # deep navy (wheel border/outline)
+BLUE      = "#1E6FD9"   # royal blue (banner, spokes) — primary accent
+GOLD      = "#F5A623"   # amber/gold (center medallion) — highlight/active
+RED       = "#CC2936"   # red (baseball stitching) — warnings, negative values
+WHITE     = "#FFFFFF"   # text on banner
+
+# App surface colors
+BG_MAIN   = "#0E1421"   # very dark navy — main content background
+BG_PANEL  = "#1A2540"   # slightly lighter navy — card/panel background
+BG_SIDE   = "#111D38"   # darkest navy — sidebar background
+BG_HOVER  = "#1E3060"   # sidebar item hover state
+FG_DIM    = "#8899BB"   # muted foreground for secondary text
+```
+
+**Logo asset:** Save to `dashboard/assets/logo.png` (user to copy file).
+Target display size in sidebar: 140 × 120 px.
+
+**Framework:** CustomTkinter (`pip install customtkinter Pillow`)
+Pillow needed for logo image rendering in CTk.
+
+---
+
+## 3. Directory Structure (target)
+
+```
+Trade Winds/
+├── dashboard/                  # NEW — unified desktop app
+│   ├── main.py                 # Entry point: python3 dashboard/main.py
+│   ├── app.py                  # Main CTkApp + sidebar + routing
+│   ├── theme.py                # Color constants, font sizes, CTk config
+│   ├── tabs/
+│   │   ├── __init__.py
+│   │   ├── moves_tab.py        # Move Evaluator (pickup/drop/trade)
+│   │   ├── ayrl_tab.py         # Moves & Money spreadsheet generator
+│   │   ├── audit_tab.py        # Roster Audit
+│   │   ├── draft_tab.py        # Draft Tool
+│   │   └── data_tab.py         # Data Refresh
+│   └── assets/
+│       └── logo.png            # Trade Winds logo (user saves here)
+├── move_evaluator/             # EXISTING — backend unchanged
+├── ayrl_tool/                  # EXISTING — backend unchanged
+├── Trade_Winds_Scrape/         # OLD R prototype (archived)
+│   └── 2024.csv                # Historical 2024 transactions (useful for bid model)
+├── PROGRESS.md                 # This file
+└── ayrl_bylaws_2026.md
+```
+
+**Architecture principle:** `dashboard/` is a thin UI shell.
+All business logic lives in `move_evaluator/` and `ayrl_tool/` unchanged.
+Dashboard tabs import from those packages — nothing is copied or duplicated.
+
+---
+
+## 4. Build Phases
+
+### Phase 1 — Dashboard Shell (COMPLETE ✓)
+**Goal:** Working app skeleton with sidebar, logo, and tab routing. No logic yet.
+
+Tasks:
+- [x] Create `dashboard/` directory tree
+- [x] `pip install customtkinter Pillow` (customtkinter 5.2.2, Pillow 11.1.0)
+- [x] `theme.py` — color constants, font sizes, `configure_theme()` function
+- [x] `app.py` — CTkApp main window (1100×740, dark mode, title "Trade Winds Dashboard")
+- [x] Sidebar: logo at top, nav buttons (Move Evaluator / Moves & Money / Roster Audit / Draft Tool / Data Refresh)
+- [x] Content area: placeholder frames for each tab, routing on nav click
+- [x] Active nav item highlighted in GOLD; Ask Claude shown as disabled (deferred)
+- [x] `main.py` — entry point (`python3 dashboard/main.py` from project root)
+- [x] Test: app launches and closes cleanly — CONFIRMED
+
+**Logo:** Copied from Desktop → `dashboard/assets/logo.jpg` (ship's wheel + bats + banner)
+
+---
+
+### Phase 2 — Move Evaluator Tab
+**Goal:** Port existing Pickup/Drop + Trade functionality into dashboard.
+
+Tasks:
+- [ ] `moves_tab.py` — inner tab bar (Pickup/Drop | Trade)
+- [ ] Pickup/Drop form: add/drop player entries, evaluate button, output panel
+- [ ] Trade form: both sides, evaluate button, output panel
+- [ ] Wire to `move_evaluator/evaluator.py` evaluate functions
+- [ ] Match existing output format (roto delta, unit value, opponent impact, etc.)
+
+**Backend:** `move_evaluator/evaluator.py` — no changes
+
+---
+
+### Phase 3 — Moves & Money Tab (AYRL Tool)
+**Goal:** Port CBS scraper + spreadsheet generator into dashboard.
+
+Tasks:
+- [ ] `ayrl_tab.py` — credentials entry, date range, run button, output log
+- [ ] Download/save spreadsheet button
+- [ ] Wire to `ayrl_tool/scraper.py`, `fee_calculator.py`, `spreadsheet.py`
+- [ ] Retire standalone `ayrl_tool/app.py` (keep as fallback, dashboard is primary)
+
+**Note:** `Trade_Winds_Scrape/2024.csv` is historical transaction data from an old R
+prototype. It is NOT a live scrape source. The live source is `ayrl_tool/scraper.py`.
+
+---
+
+### Phase 4 — Roster Audit Tab
+**Goal:** Port existing audit tab from `move_evaluator/app_eval.py`.
+
+Tasks:
+- [ ] `audit_tab.py` — category standings treeview (weak/strong), hitter/pitcher treeviews
+- [ ] Wire to `move_evaluator/roster.py`, `team_profile.py`
+- [ ] Refresh button triggers roster scrape + profile rebuild
+- [ ] Already fully built in `app_eval.py` — this is migration only
+
+---
+
+### Phase 5 — Draft Tool Tab
+**Goal:** Pre-draft player rankings list for Ken to use at the auction.
+
+Features:
+- Sorted player list with blended projected unit value (from `move_evaluator/projections.py`)
+- Filter by position (C / 1B / 2B / 3B / SS / OF / SP / RP)
+- Sort by: Unit Value (default), HR, RBI, AVG, ERA, WHIP, K, SV
+- Search bar (filter by player name)
+- Mark player as "Drafted" (removes from active list, moves to drafted pane)
+- **Bid Recorder:** Ken enters winning team + bid amount for each drafted player
+  - Saved to `data/draft_log/draft_{year}.json`
+  - Running tally: each team's units spent + units remaining
+  - End of draft: export to CSV for bid model training
+
+Tasks:
+- [ ] `draft_tab.py` — rankings view + bid recorder side panel
+- [ ] Load blended projections on open, compute unit value via SGP engine
+- [ ] Position filter row + sort controls
+- [ ] Search bar
+- [ ] Draft/undraft toggle per player
+- [ ] Bid entry form (player, team, bid amount)
+- [ ] Budget tracker: 12-team grid showing units spent/remaining
+- [ ] Export bid log to CSV
+
+**Data output:** `data/draft_log/draft_2026.json` — feeds bid model next year.
+
+---
+
+### Phase 6 — Data Refresh Tab
+**Goal:** Port existing Data Refresh tab from `move_evaluator/app_eval.py`.
+
+Tasks:
+- [ ] `data_tab.py` — Fangraphs import, roster refresh, model retraining buttons
+- [ ] Wire to `move_evaluator/data_fetcher.py`, `fangraphs_importer.py`, `roster.py`
+- [ ] Migration only (logic unchanged)
+
+---
+
+### Phase 7 — Ask Claude (DEFERRED)
+**Goal:** Chat panel where Ken can ask "why is Player X valued at Y units?"
+
+Requirements:
+- Anthropic API key (user to obtain at console.anthropic.com)
+- Context injection: current player eval output → system prompt
+- Model: claude-sonnet-4-5 (or latest Sonnet)
+- Simple chat UI: input box + scrolling response area
+
+**Blocked on:** User obtaining API key.
+
+---
+
+### Phase 8 — Methodology Paper (LAST)
+**Goal:** Accessible written explanation of all models and statistical techniques for Ken and John.
+
+Topics:
+- Projection blending (ATC/Steamer/ZiPS weights and rationale)
+- SGP engine (what standings gain points measure, how denominators are calculated)
+- Injury risk model (features, GradientBoosting, label tiers)
+- PA/IP confidence scoring
+- Opponent bid prediction (bid model, heuristic fallback)
+- Roster weakness profiling (CategoryStrength, team profiles)
+- Draft tool methodology (how unit values are computed pre-draft)
+
+Format: Markdown → PDF via pandoc, or Word-compatible .docx
+
+---
+
+## 5. Completed Work (pre-dashboard)
+
+### move_evaluator/ — COMPLETE
+- Phase 1: Projection blending, SGP engine, basic evaluator UI
+- Phase 2: Injury risk model (GradientBoosting), PA/IP confidence scoring
+- Phase 3: Opponent bid prediction (bid model built; needs transaction JSON data to train)
+- Phase 4A: Roster audit tab, CBS roster scraper, team category profiling
+
+### ayrl_tool/ — COMPLETE
+- CBS Sports login + transaction scraper
+- Fee calculator (AYRL move cost rules)
+- Excel spreadsheet generator ("Moves & Money")
+
+### Recent bug fixes (2026-03-08 session)
+- `standings_context.py`: rank fallbacks → `len(rows) + 1` sentinel
+- `data_fetcher.py`: Statcast comment fixed; NFBC table column validation added
+- `app_eval.py`: `invalidate_rate_baseline_cache()` wired into both FG import handlers
+- `app_eval.py`: Roster Audit tab built (Phase 4B complete)
+
+---
+
+## 6. Data Inventory
+
+| File | Location | Status |
+|------|----------|--------|
+| Fangraphs projection CSVs (8 files) | `move_evaluator/data/` | Current |
+| Standings 2021-2025 | `move_evaluator/data/league_history/` | Current |
+| SGP denominators | `move_evaluator/data/league_history/sgp_denominators.json` | Current |
+| Roster cache | `move_evaluator/data/rosters/` | Empty (needs live scrape) |
+| Team profiles | `move_evaluator/data/profiles/` | Empty (needs roster scrape first) |
+| Transaction JSONs (bid model training) | `move_evaluator/data/league_history/` | Empty — critical gap |
+| 2024 transaction CSV (R prototype) | `Trade_Winds_Scrape/2024.csv` | Historical reference only |
+| Draft log 2026 | `move_evaluator/data/draft_log/` | Not yet created |
+
+**Critical gap:** No transaction JSONs → bid model uses heuristic fallback (40% of unit value).
+To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_history.save_transactions()`.
+
+---
+
+## 7. Key Technical Decisions
+
+- **Framework:** CustomTkinter (modern Mac look, minimal rewrite of existing Tkinter code)
+- **Architecture:** Dashboard = thin UI shell; all logic stays in existing packages
+- **Logo placement:** Sidebar top, 140×120px, file at `dashboard/assets/logo.png`
+- **No Electron, no web server** — pure Python desktop app
+- **Packaging (future):** py2app or briefcase to create a `.app` bundle for Ken
+
+---
+
+## 8. Session Log
+
+| Date | What was done |
+|------|--------------|
+| Pre-2026-03-08 | Phases 1-4A of move_evaluator; ayrl_tool complete |
+| 2026-03-08 | Bug fixes (standings_context, data_fetcher); rate baseline cache wiring; Phase 4B (Roster Audit tab); dashboard plan established; PROGRESS.md created |
+| 2026-03-08 | Phase 1 complete: CustomTkinter shell with sidebar, logo, theme system, placeholder tabs, clean launch confirmed |

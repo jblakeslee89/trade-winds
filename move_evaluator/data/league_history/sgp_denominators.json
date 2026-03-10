@@ -1,0 +1,23 @@
+{
+  "denominators": {
+    "avg": 0.0021,
+    "hr": 9.8852,
+    "rbi": 19.1515,
+    "r": 19.6154,
+    "sb": 8.6825,
+    "era": 0.0801,
+    "whip": 0.0182,
+    "w": 3.5167,
+    "k": 42.0909,
+    "sv": 6.1719
+  },
+  "source_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+  ],
+  "method": "avg_adjacent_pair_diff",
+  "notes": "SGP denominator = mean absolute stat diff between adjacent standings positions across all years. Computed from AYRL CBS Sports historical standings 2021-2025."
+}

@@ -1,0 +1,31 @@
+{
+  "year": 2024,
+  "num_teams": 13,
+  "standings": [
+    {"rank": "1",  "team": "Boulders",       "batting_pts": 43.5, "pitching_pts": 56.5, "total_pts": 100.0},
+    {"rank": "2",  "team": "Hitsville",      "batting_pts": 58.5, "pitching_pts": 39.5, "total_pts": 98.0},
+    {"rank": "3",  "team": "Bombers",        "batting_pts": 42.5, "pitching_pts": 48.5, "total_pts": 91.0},
+    {"rank": "4",  "team": "Big Reds Roids", "batting_pts": 38.0, "pitching_pts": 50.0, "total_pts": 88.0},
+    {"rank": "5",  "team": "Gems",           "batting_pts": 50.0, "pitching_pts": 26.0, "total_pts": 76.0},
+    {"rank": "6",  "team": "White Knights",  "batting_pts": 39.0, "pitching_pts": 28.5, "total_pts": 67.5},
+    {"rank": "7",  "team": "Trade Winds",    "batting_pts": 30.0, "pitching_pts": 37.0, "total_pts": 67.0},
+    {"rank": "7",  "team": "Lancers",        "batting_pts": 32.0, "pitching_pts": 35.0, "total_pts": 67.0},
+    {"rank": "9",  "team": "Stompers",       "batting_pts": 26.0, "pitching_pts": 32.5, "total_pts": 58.5},
+    {"rank": "10", "team": "Rehab",          "batting_pts": 34.0, "pitching_pts": 17.5, "total_pts": 51.5},
+    {"rank": "11", "team": "Globetrotters",  "batting_pts": 18.5, "pitching_pts": 32.0, "total_pts": 50.5},
+    {"rank": "12", "team": "Hanover Shoes",  "batting_pts": 28.0, "pitching_pts": 22.0, "total_pts": 50.0},
+    {"rank": "13", "team": "Legacy",         "batting_pts": 15.0, "pitching_pts": 30.0, "total_pts": 45.0}
+  ],
+  "categories": {
+    "BA":   [["Hitsville",0.2704],["Gems",0.267],["Bombers",0.2658],["Big Reds Roids",0.2638],["White Knights",0.2624],["Rehab",0.2613],["Boulders",0.2581],["Stompers",0.2572],["Trade Winds",0.2564],["Lancers",0.255],["Globetrotters",0.254],["Hanover Shoes",0.2529],["Legacy",0.2546]],
+    "HR":   [["Hitsville",295],["Boulders",280],["Gems",272],["Bombers",265],["Big Reds Roids",261],["White Knights",258],["Lancers",245],["Trade Winds",244],["Stompers",237],["Legacy",234],["Hanover Shoes",233],["Globetrotters",230],["Rehab",180]],
+    "R":    [["Hitsville",1050],["Gems",1024],["Bombers",1014],["Boulders",993],["Big Reds Roids",961],["White Knights",957],["Hanover Shoes",948],["Lancers",941],["Rehab",935],["Trade Winds",934],["Stompers",906],["Legacy",903],["Globetrotters",884]],
+    "RBI":  [["Hitsville",1050],["Bombers",1005],["Gems",988],["Boulders",971],["White Knights",968],["Trade Winds",919],["Rehab",917],["Stompers",910],["Big Reds Roids",909],["Lancers",884],["Globetrotters",858],["Hanover Shoes",839],["Legacy",835]],
+    "SB":   [["Gems",210],["Hitsville",184],["Trade Winds",184],["Lancers",182],["Big Reds Roids",179],["Legacy",178],["Globetrotters",169],["Hanover Shoes",168],["Rehab",164],["White Knights",146],["Stompers",126],["Bombers",122],["Boulders",115]],
+    "ERA":  [["Boulders",3.507],["Big Reds Roids",3.587],["Bombers",3.674],["Lancers",3.703],["Globetrotters",3.752],["Stompers",3.775],["Trade Winds",3.801],["Legacy",3.861],["White Knights",3.902],["Rehab",3.951],["Hanover Shoes",4.242],["Gems",4.335],["Hitsville",4.398]],
+    "WHIP": [["Boulders",1.1579],["Big Reds Roids",1.1895],["Bombers",1.2015],["Lancers",1.2073],["Globetrotters",1.2112],["Stompers",1.2134],["Legacy",1.2179],["Trade Winds",1.2282],["White Knights",1.2294],["Rehab",1.242],["Hanover Shoes",1.2435],["Gems",1.3038],["Hitsville",1.3398]],
+    "K":    [["Hitsville",1410],["Bombers",1398],["Gems",1396],["Boulders",1353],["Big Reds Roids",1350],["Stompers",1347],["Trade Winds",1344],["Lancers",1256],["White Knights",1243],["Globetrotters",1235],["Rehab",1145],["Legacy",1113],["Hanover Shoes",920]],
+    "S":    [["Boulders",91],["White Knights",84],["Hanover Shoes",82],["Globetrotters",75],["Bombers",68],["Trade Winds",65],["Lancers",54],["Legacy",46],["Stompers",38],["Big Reds Roids",28],["Gems",24],["Rehab",20],["Hitsville",18]],
+    "W":    [["Big Reds Roids",97],["Hitsville",91],["Bombers",91],["Gems",89],["Globetrotters",86],["Boulders",85],["Stompers",85],["White Knights",84],["Rehab",84],["Legacy",82],["Lancers",80],["Trade Winds",72],["Hanover Shoes",66]]
+  }
+}

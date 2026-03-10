@@ -1,0 +1,1171 @@
+"""
+evaluator.py — Core move evaluation engine for Trade Winds Move Evaluator.
+
+The primary public function is evaluate_move(), which accepts a proposed
+roster move and returns a layered EvalResult with:
+  - Roto SGP delta (per category + total)
+  - Unit value of the player being acquired
+  - EV verdict (unit value vs. bid cost)
+  - Opponent impact (who else in AYRL wanted this player)
+  - Injury risk score (Phase 2 GradientBoosting model via injury_model.py)
+  - Playing time confidence (Phase 2 pa_confidence.py: PA/IP discount + tier)
+  - NFBC ADP context (where the market prices this player)
+
+Move types supported:
+  - pickup:  add player_in, drop player_out (standard FAAB add/drop)
+  - drop:    drop only (no acquisition)
+  - trade:   multi-player side-by-side comparison
+
+Opponent impact uses NFBC ownership % and the AYRL team unit balances
+(from the existing ayrl_tool config) to estimate which AYRL teams would
+most likely have bid on the player being acquired.
+"""
+
+from __future__ import annotations
+
+import json
+import warnings
+from dataclasses import dataclass, field
+from datetime import date as _date
+from pathlib import Path
+from typing import Optional
+
+import pandas as pd
+
+from data_fetcher import fetch_nfbc_adp, NFBC_DIR, STATCAST_DIR, IL_DIR
+from projections import (
+    get_blended_batting, get_blended_pitching, get_player_projection,
+    get_blended_batting_ros, get_blended_pitching_ros,
+)
+from sgp_engine import (
+    compute_player_sgp,
+    compute_batting_sgp_delta,
+    compute_pitching_sgp_delta,
+    compute_all_unit_values,
+    load_or_compute_denominators,
+    BATTING_CATS,
+    PITCHING_CATS,
+)
+
+# Phase 2 models (lazy-loaded on first use)
+_injury_model_cache: Optional[object] = None
+
+def _get_injury_model():
+    """Lazy-load the Phase 2 InjuryRiskModel (trains from scratch if .pkl missing)."""
+    global _injury_model_cache
+    if _injury_model_cache is None:
+        try:
+            from injury_model import InjuryRiskModel
+            _injury_model_cache = InjuryRiskModel.load()
+        except Exception:
+            _injury_model_cache = None
+    return _injury_model_cache
+
+BASE_DIR  = Path(__file__).parent
+DATA_DIR  = BASE_DIR / "data"
+
+# Path to ayrl_tool config (shares credentials + team balances)
+AYRL_CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
+
+# ---------------------------------------------------------------------------
+# Data classes
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PlayerEval:
+    """Evaluation result for a single player."""
+    name:                str
+    side:                str              # 'batting' or 'pitching'
+    total_sgp:           float
+    unit_value:          float
+    sgp_by_cat:          dict[str, float] = field(default_factory=dict)
+    projected_pa:        Optional[int]   = None
+    projected_ip:        Optional[float] = None
+    adjusted_pa:         Optional[int]   = None   # Phase 2: after injury discount
+    adjusted_ip:         Optional[float] = None   # Phase 2: after injury discount
+    avg_bat_order:       Optional[float] = None
+    injury_risk_score:   Optional[float] = None   # 0-10 (Phase 2 GBM model)
+    injury_risk_label:   str             = ""     # "Low"/"Moderate"/"Elevated"/"High"/"Severe"
+    pt_confidence:       Optional[float] = None   # 0-100 playing time confidence score
+    pt_confidence_tier:  str             = ""     # "High"/"Moderate"/"Low"/"Speculative"
+    pt_factors:          list[str]       = field(default_factory=list)
+    il_stints:           int             = 0
+    nfbc_adp:            Optional[float] = None
+    nfbc_ownership:      Optional[float] = None  # percent
+    prospect_fv:         Optional[int]   = None  # 20-80 FV grade, if minor leaguer
+    is_prospect:         bool            = False
+    raw_projection:      dict            = field(default_factory=dict)
+
+
+@dataclass
+class OpponentImpact:
+    """Estimated impact on a specific AYRL opponent."""
+    team_name:      str
+    units_remaining: Optional[int]
+    roster_need:    str    # e.g., "weak in SB, needs OF"
+    likely_to_bid:  bool
+    estimated_bid:  Optional[int] = None   # Phase 3 model
+
+
+@dataclass
+class EvalResult:
+    """Full layered result from evaluate_move()."""
+    move_type:          str   # 'pickup', 'drop', 'trade'
+    player_in:          Optional[PlayerEval]
+    player_out:         Optional[PlayerEval]
+    sgp_delta:          dict[str, float]    # per-category + total_sgp_delta
+    bid_cost:           Optional[int]       # AYRL units you're bidding
+    unit_value_in:      float               # what player_in is worth
+    ev_units:           Optional[float]     # unit_value_in - bid_cost
+    ev_verdict:         str                 # "Positive EV", "Negative EV", "Fair value", "N/A"
+    opponent_impacts:   list[OpponentImpact] = field(default_factory=list)
+    standings_context:  Optional[object]    = None  # StandingsContext if available
+    projection_mode:    str                 = "full_season"  # "full_season" or "ros"
+    summary_lines:      list[str]           = field(default_factory=list)
+    warnings:           list[str]           = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+def _load_ayrl_team_balances() -> dict[str, dict]:
+    """Load team unit balances from the ayrl_tool config file."""
+    if AYRL_CONFIG_PATH.exists():
+        try:
+            with open(AYRL_CONFIG_PATH) as f:
+                config = json.load(f)
+            return config.get("team_balances", {})
+        except Exception:
+            pass
+    return {}
+
+
+def _load_nfbc_adp_cache() -> pd.DataFrame:
+    """Load the most recent NFBC ADP snapshot."""
+    files = sorted(NFBC_DIR.glob("nfbc_adp_*.csv"), reverse=True)
+    if not files:
+        return pd.DataFrame()
+    try:
+        return pd.read_csv(files[0])
+    except Exception:
+        return pd.DataFrame()
+
+
+def _lookup_nfbc(player_name: str, adp_df: pd.DataFrame) -> tuple[Optional[float], Optional[float]]:
+    """
+    Look up a player's NFBC ADP and ownership %.
+
+    Returns (adp, ownership_pct) or (None, None) if not found.
+    """
+    if adp_df.empty:
+        return None, None
+
+    name_lower = player_name.lower().strip()
+    name_col = next(
+        (c for c in adp_df.columns if "name" in c.lower() or "player" in c.lower()),
+        None,
+    )
+    if name_col is None:
+        return None, None
+
+    match = adp_df[adp_df[name_col].astype(str).str.lower().str.strip() == name_lower]
+    if match.empty:
+        # Partial match fallback
+        match = adp_df[adp_df[name_col].astype(str).str.lower().str.contains(name_lower, na=False)]
+    if match.empty:
+        return None, None
+
+    row = match.iloc[0]
+
+    adp_col = next((c for c in adp_df.columns if "adp" in c.lower()), None)
+    own_col = next((c for c in adp_df.columns if "own" in c.lower() or "%" in c.lower()), None)
+
+    adp = float(row[adp_col]) if adp_col and pd.notna(row.get(adp_col)) else None
+    own = float(str(row[own_col]).replace("%", "")) if own_col and pd.notna(row.get(own_col)) else None
+    return adp, own
+
+
+def _load_batting_order_data(year: int = 2025) -> pd.DataFrame:
+    """Load cached batting order history."""
+    path = STATCAST_DIR / f"batting_order_{year}.csv"
+    if path.exists():
+        return pd.read_csv(path)
+    return pd.DataFrame()
+
+
+def _load_il_summary(year: int = 2025) -> pd.DataFrame:
+    """Load cached IL history and return per-player summary."""
+    from data_fetcher import compute_il_summary
+    path = IL_DIR / f"il_{year}.csv"
+    if not path.exists():
+        return pd.DataFrame()
+    df = pd.read_csv(path)
+    return compute_il_summary(df)
+
+
+def _injury_risk_score_phase2(
+    player_name:  str,
+    il_summary:   pd.DataFrame,
+    position:     Optional[str] = None,
+    projected_pa: Optional[int] = None,
+    projected_ip: Optional[float] = None,
+    age:          Optional[int] = None,
+) -> tuple[float, str, int]:
+    """
+    Phase 2 injury risk scoring via the GradientBoosting model in injury_model.py.
+
+    Features used: IL stints, days since last IL, position, projected PA/IP, age.
+    Falls back to simple rule-based scoring if the model fails to load.
+
+    Returns (risk_score, risk_label, il_stints).
+    """
+    model = _get_injury_model()
+    if model is not None:
+        try:
+            from injury_model import score_from_il_summary
+            return score_from_il_summary(
+                model        = model,
+                player_name  = player_name,
+                il_summary   = il_summary,
+                position     = position,
+                projected_pa = projected_pa,
+                projected_ip = projected_ip,
+                age          = age,
+            )
+        except Exception as e:
+            warnings.warn(
+                f"[injury_model] Phase 2 model failed for '{player_name}': {e}. "
+                "Falling back to rule-based scoring.",
+                stacklevel=3,
+            )
+
+    # Fallback: simple rule-based (used when Phase 2 model fails to load)
+    if il_summary is None or il_summary.empty:
+        return 3.0, "Moderate", 0
+    match = il_summary[
+        il_summary["player_name"].astype(str).str.lower().str.strip()
+        == player_name.lower().strip()
+    ]
+    if match.empty:
+        return 2.0, "Low", 0
+    stints = int(match.iloc[0].get("il_stints", 0))
+    score_map = {0: 1.0, 1: 3.0, 2: 5.5, 3: 7.5}
+    score = score_map.get(min(stints, 3), 8.5)
+    # Use same label thresholds as injury_model.py to stay consistent
+    if score < 2.5:
+        label = "Low"
+    elif score < 4.5:
+        label = "Moderate"
+    elif score < 6.5:
+        label = "Elevated"
+    elif score < 9.0:
+        label = "High"
+    else:
+        label = "Severe"
+    return score, label, stints
+
+
+def _scale_projection_to_adjusted_pt(
+    proj: dict,
+    adjusted_pa: Optional[int],
+    adjusted_ip: Optional[float],
+    side: str,
+) -> dict:
+    """
+    Return a copy of a projection dict with counting stats scaled to the
+    Phase 2 adjusted PA/IP (after injury discount).
+
+    Rate stats (AVG, ERA, WHIP) are not scaled; they represent per-PA/IP rates
+    and don't change when playing time changes. Only counting stats scale.
+
+    Batting counting stats: HR, RBI, R, SB, H, BB, SO
+    Pitching counting stats: W, K, SV, HLD, BB, ER
+
+    If no adjusted value is available (player not found in Phase 2 model, or
+    adjusted == raw), returns the original dict unchanged.
+    """
+    proj = dict(proj)  # shallow copy so we don't mutate the original
+
+    if side == "batting":
+        raw_pa = float(proj.get("pa", 0) or 0)
+        adj_pa = float(adjusted_pa) if adjusted_pa is not None else raw_pa
+        if raw_pa > 0 and adj_pa != raw_pa:
+            scale = adj_pa / raw_pa
+            for col in ("hr", "rbi", "r", "sb", "h", "bb", "so"):
+                if col in proj and proj[col] is not None:
+                    try:
+                        proj[col] = float(proj[col]) * scale
+                    except (TypeError, ValueError):
+                        pass
+            proj["pa"] = adj_pa
+
+    elif side == "pitching":
+        raw_ip = float(proj.get("ip", 0) or 0)
+        adj_ip = float(adjusted_ip) if adjusted_ip is not None else raw_ip
+        if raw_ip > 0 and adj_ip != raw_ip:
+            scale = adj_ip / raw_ip
+            for col in ("w", "k", "sv", "hld", "bb", "er"):
+                if col in proj and proj[col] is not None:
+                    try:
+                        proj[col] = float(proj[col]) * scale
+                    except (TypeError, ValueError):
+                        pass
+            proj["ip"] = adj_ip
+
+    return proj
+
+
+def _ev_verdict(ev_units: Optional[float]) -> str:
+    if ev_units is None:
+        return "N/A"
+    if ev_units > 3:
+        return "Positive EV"
+    if ev_units < -3:
+        return "Negative EV"
+    return "Fair value"
+
+
+# ---------------------------------------------------------------------------
+# Player evaluation
+# ---------------------------------------------------------------------------
+
+def evaluate_player(
+    player_name: str,
+    all_unit_values: Optional[pd.DataFrame] = None,
+    nfbc_df: Optional[pd.DataFrame] = None,
+    bo_df: Optional[pd.DataFrame] = None,
+    il_summary: Optional[pd.DataFrame] = None,
+    denominators: Optional[dict] = None,
+    use_ros: bool = False,
+) -> Optional[PlayerEval]:
+    """
+    Build a full PlayerEval for one player.
+
+    Loads shared data lazily if not passed in (pass it in when evaluating
+    multiple players to avoid redundant I/O).
+    """
+    proj = get_player_projection(player_name, use_ros=use_ros)
+    if proj is None:
+        return None
+
+    if denominators is None:
+        denominators = load_or_compute_denominators()
+
+    side = "pitching" if proj.get("_side") == "pitching" or (
+        "era" in proj and "hr" not in proj
+    ) else "batting"
+
+    sgp = compute_player_sgp(proj, denominators, side=side)
+
+    # Unit value from precomputed table or compute fresh
+    unit_value = 0.0
+    if all_unit_values is not None and not all_unit_values.empty:
+        pn_col = "player_name"
+        if pn_col in all_unit_values.columns:
+            row = all_unit_values[
+                all_unit_values[pn_col].astype(str).str.lower().str.strip()
+                == player_name.lower().strip()
+            ]
+            if not row.empty:
+                unit_value = float(row.iloc[0].get("unit_value", 0.0))
+
+    # NFBC ADP
+    if nfbc_df is None:
+        nfbc_df = _load_nfbc_adp_cache()
+    nfbc_adp, nfbc_own = _lookup_nfbc(player_name, nfbc_df)
+
+    # Batting order
+    avg_bat_order = None
+    if bo_df is None:
+        bo_df = _load_batting_order_data()
+    # Batting order data uses batter ID; full join requires a player ID
+    # crosswalk (MLBAM ID). Stubbed — data is loaded but match deferred.
+    # avg_bat_order = _match_batting_order(player_name, bo_df)
+
+    # Playing time
+    pa  = int(proj.get("pa",  0) or 0)
+    ip  = float(proj.get("ip", 0) or 0)
+    gs  = int(proj.get("gs",  0) or 0)
+    g   = int(proj.get("g",   0) or 0)
+    # Extract position only from the "position" column; never fall back to team.
+    # Team abbreviations (LAD, NYY) look like positions to injury_model.py but
+    # are not in POSITION_RISK and would silently receive the default risk tier.
+    _KNOWN_POSITIONS = {
+        "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF", "IF",
+        "DH", "UT", "SP", "RP", "CL", "P",
+    }
+    pos_raw = str(proj.get("position", "") or "").strip().upper()
+    # Some Fangraphs CSVs use slash-separated multi-position strings (e.g. "SS/2B")
+    pos_parts = [p.strip() for p in pos_raw.replace("-", "/").split("/")]
+    valid_parts = [p for p in pos_parts if p in _KNOWN_POSITIONS]
+    pos = valid_parts[0] if valid_parts else None
+
+    # Injury risk (Phase 2 GradientBoosting model)
+    if il_summary is None:
+        il_summary = _load_il_summary()
+    risk_score, risk_label, il_stints = _injury_risk_score_phase2(
+        player_name  = player_name,
+        il_summary   = il_summary,
+        position     = pos,
+        projected_pa = pa if pa > 0 else None,
+        projected_ip = ip if ip > 0 else None,
+        age          = None,  # age crosswalk not yet available; model handles None
+    )
+
+    # Playing time confidence (Phase 2 pa_confidence.py)
+    try:
+        from pa_confidence import assess_playing_time
+        pt_conf = assess_playing_time(
+            side              = side,
+            projected_pa      = pa if pa > 0 else None,
+            projected_ip      = ip if ip > 0 else None,
+            avg_bat_order     = avg_bat_order,
+            gs                = gs if gs > 0 else None,
+            g                 = g  if g  > 0 else None,
+            injury_risk_score = risk_score,
+            position          = pos,
+        )
+        adj_pa  = pt_conf.adjusted_pa
+        adj_ip  = pt_conf.adjusted_ip
+        pt_tier = pt_conf.confidence_tier
+        pt_score = pt_conf.confidence_score
+        pt_factors = pt_conf.factors
+    except Exception:
+        adj_pa   = pa  if pa > 0 else None
+        adj_ip   = ip  if ip > 0 else None
+        pt_tier  = ""
+        pt_score = None
+        pt_factors = []
+
+    cats = BATTING_CATS if side == "batting" else PITCHING_CATS
+    sgp_by_cat = {c: sgp.get(c, 0.0) for c in cats}
+
+    return PlayerEval(
+        name                = player_name,
+        side                = side,
+        total_sgp           = sgp["total_sgp"],
+        unit_value          = unit_value,
+        sgp_by_cat          = sgp_by_cat,
+        projected_pa        = pa if pa > 0 else None,
+        projected_ip        = ip if ip > 0 else None,
+        adjusted_pa         = adj_pa,
+        adjusted_ip         = adj_ip,
+        avg_bat_order       = avg_bat_order,
+        injury_risk_score   = risk_score,
+        injury_risk_label   = risk_label,
+        pt_confidence       = pt_score,
+        pt_confidence_tier  = pt_tier,
+        pt_factors          = pt_factors,
+        il_stints           = il_stints,
+        nfbc_adp            = nfbc_adp,
+        nfbc_ownership      = nfbc_own,
+        raw_projection      = {k: v for k, v in proj.items() if not k.startswith("_")},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Roster need helper (Phase 4A)
+# ---------------------------------------------------------------------------
+
+# Cache: year -> dict[team_name, TeamProfile]  (avoids reloading on every call)
+_profile_cache: dict[int, Optional[dict]] = {}
+
+
+def _roster_need_for_team(team: str, player_side: str, year: int) -> str:
+    """
+    Return a human-readable roster need string for an opponent team,
+    sourced from the cached TeamProfile built by team_profile.py.
+
+    Falls back to the generic position-depth string when:
+      - No roster data has been scraped yet for this year
+      - The team is not found in the profiles
+      - team_profile.py raises any exception (graceful degradation)
+    """
+    global _profile_cache
+
+    if year not in _profile_cache:
+        try:
+            from team_profile import get_or_build_profiles
+            _profile_cache[year] = get_or_build_profiles(year)
+        except Exception:
+            _profile_cache[year] = None
+
+    profiles = _profile_cache.get(year)
+    if not profiles:
+        # No profiles available yet; use generic fallback
+        return f"{'OF/1B' if player_side == 'batting' else 'SP/RP'} depth"
+
+    team_lower = team.lower().strip()
+    profile = next(
+        (p for n, p in profiles.items() if n.lower().strip() == team_lower),
+        None,
+    )
+
+    try:
+        from team_profile import roster_need_str
+        return roster_need_str(profile, player_side)
+    except Exception:
+        return f"{'OF/1B' if player_side == 'batting' else 'SP/RP'} depth"
+
+
+def invalidate_roster_profile_cache() -> None:
+    """
+    Clear the in-process roster profile cache.
+    Call this after a successful roster refresh so the next evaluation
+    picks up the newly built profiles.
+    """
+    global _profile_cache
+    _profile_cache.clear()
+
+
+# ---------------------------------------------------------------------------
+# Opponent impact
+# ---------------------------------------------------------------------------
+
+def assess_opponent_impact(
+    player_in: PlayerEval,
+    team_balances: Optional[dict] = None,
+    nfbc_df: Optional[pd.DataFrame] = None,
+    active_teams: Optional[list[str]] = None,
+) -> list[OpponentImpact]:
+    """
+    Estimate which AYRL teams would most likely have bid on player_in,
+    and how much they would bid (Phase 3: GBM bid prediction model).
+
+    Logic:
+      - Run bid_model.predict_all_teams() for every opponent team.
+      - A team is flagged likely_to_bid if predicted_bid >= 3 units AND
+        they have enough units remaining.
+      - Falls back to a rule-based heuristic when the model has no data.
+    """
+    if team_balances is None:
+        team_balances = _load_ayrl_team_balances()
+
+    if active_teams is None:
+        active_teams = list(team_balances.keys())
+
+    # --- Phase 3: gather per-team context for bid model ---
+    today = _date.today()
+    month = today.month
+    from bid_history import week_of_season as _week_of_season, _position_tier as _pos_tier, _is_closer as _is_cl
+    week = _week_of_season(today.month, today.day, year=today.year)
+    pos_raw = ""
+    if player_in.raw_projection:
+        pos_raw = str(player_in.raw_projection.get("position", "") or "")
+
+    player_features = {
+        "nfbc_adp":           player_in.nfbc_adp,
+        "nfbc_ownership":     player_in.nfbc_ownership,
+        "position_tier":      _pos_tier(pos_raw),
+        "is_closer":          _is_cl(pos_raw),
+        "month":              month,
+        "week":               week,
+        "unit_value_estimate": player_in.unit_value,
+    }
+
+    # Per-team budget context
+    teams_features = []
+    for team in active_teams:
+        bal = team_balances.get(team, {})
+        units_left = bal.get("units", None)
+        teams_features.append({
+            "team":            team,
+            "units_remaining": int(units_left) if units_left is not None else None,
+        })
+
+    # Run bid model (lazy-loaded; heuristic fallback if no training data)
+    bid_predictions: dict[str, float] = {}
+    try:
+        from bid_model import get_bid_model
+        bm = get_bid_model()
+        bid_predictions = bm.predict_all_teams(teams_features, player_features)
+    except Exception as e:
+        warnings.warn(f"[bid_model] predict_all_teams failed: {e}. Using heuristic bids.")
+        # Heuristic: 40% of unit value for anyone with enough units
+        heuristic = max(1.0, player_in.unit_value * 0.40)
+        bid_predictions = {tf["team"]: heuristic for tf in teams_features}
+
+    impacts = []
+    for tf in teams_features:
+        team       = tf["team"]
+        units_left = tf["units_remaining"]
+        pred_bid   = bid_predictions.get(team, 1.0)
+
+        # Likely to bid: predicted bid >= 3 units AND team has a meaningful
+        # remaining budget (>= 5 units).  The pred_bid is already capped at
+        # units_remaining by the model, so a team with 3 units gets a capped
+        # bid of 3; requiring units_remaining >= 5 screens them out naturally.
+        if units_left is not None:
+            likely = pred_bid >= 3.0 and units_left >= 5
+        else:
+            likely = pred_bid >= 3.0
+
+        # Phase 4A: look up the team's real categorical weakness from
+        # the cached team profiles (built by team_profile.py from CBS rosters).
+        # Falls back to the generic position-depth string when no profile exists.
+        need = _roster_need_for_team(team, player_in.side, today.year)
+
+        impacts.append(OpponentImpact(
+            team_name        = team,
+            units_remaining  = units_left,
+            roster_need      = need,
+            likely_to_bid    = likely,
+            estimated_bid    = round(pred_bid) if pred_bid is not None else None,
+        ))
+
+    # Sort: highest predicted bid first (most competitive threats at top)
+    impacts.sort(key=lambda x: -(x.estimated_bid or 0))
+    return impacts
+
+
+# ---------------------------------------------------------------------------
+# Summary text builder
+# ---------------------------------------------------------------------------
+
+def _format_sgp_line(delta: dict, side: str) -> str:
+    cats = BATTING_CATS if side == "batting" else PITCHING_CATS
+    parts = []
+    for cat in cats:
+        val = delta.get(cat, 0.0)
+        sign = "+" if val >= 0 else ""
+        parts.append(f"{cat.upper()}: {sign}{val:.2f}")
+    total = delta.get("total_sgp_delta", 0.0)
+    sign  = "+" if total >= 0 else ""
+    return "  " + "  ".join(parts) + f"  |  Net: {sign}{total:.2f} SGP pts"
+
+
+def _append_player_detail_lines(lines: list[str], p: "PlayerEval") -> None:
+    """Append Phase 2 player detail lines (PA/IP, injury risk, PT confidence, ADP)."""
+    # Projected vs. adjusted PA/IP
+    if p.projected_pa:
+        adj_str = (
+            f" -> {p.adjusted_pa} adj."
+            if p.adjusted_pa is not None and p.adjusted_pa != p.projected_pa
+            else ""
+        )
+        lines.append(f"  Projected PA:  {p.projected_pa}{adj_str}")
+    if p.projected_ip:
+        adj_str = (
+            f" -> {p.adjusted_ip:.1f} adj."
+            if p.adjusted_ip is not None and abs(p.adjusted_ip - p.projected_ip) > 0.5
+            else ""
+        )
+        lines.append(f"  Projected IP:  {p.projected_ip:.1f}{adj_str}")
+
+    if p.avg_bat_order:
+        lines.append(f"  Avg bat order: {p.avg_bat_order:.1f}")
+
+    # Injury risk (Phase 2)
+    if p.injury_risk_score is not None:
+        label_str = f"  [{p.injury_risk_label}]" if p.injury_risk_label else ""
+        stints_str = f"  ({p.il_stints} IL stint{'s' if p.il_stints != 1 else ''})" if p.il_stints else ""
+        lines.append(f"  Injury risk:   {p.injury_risk_score:.1f}/10{label_str}{stints_str}")
+
+    # Playing time confidence (Phase 2)
+    if p.pt_confidence_tier:
+        lines.append(f"  PT confidence: {p.pt_confidence_tier}  ({p.pt_confidence:.0f}/100)")
+        for factor in p.pt_factors[:3]:  # show up to 3 factors
+            lines.append(f"    - {factor}")
+
+    if p.nfbc_adp:
+        own_str = f"  /  {p.nfbc_ownership:.0f}% owned" if p.nfbc_ownership else ""
+        lines.append(f"  NFBC ADP:      {p.nfbc_adp:.1f}{own_str}")
+
+
+def _build_summary(result: EvalResult) -> list[str]:
+    lines = []
+
+    if result.player_in:
+        p = result.player_in
+        lines.append(f"Player In:  {p.name}")
+        _append_player_detail_lines(lines, p)
+
+    if result.player_out:
+        p = result.player_out
+        lines.append(f"Player Out: {p.name}")
+
+    lines.append("")
+    side = (result.player_in or result.player_out).side
+    lines.append("Roto SGP delta (pts gained / lost):")
+    lines.append(_format_sgp_line(result.sgp_delta, side))
+
+    lines.append("")
+    if result.player_in:
+        lines.append(f"Unit value (what {result.player_in.name} is worth):  {result.unit_value_in:.1f} units")
+    if result.bid_cost is not None:
+        lines.append(f"Your bid:                                    {result.bid_cost} units")
+    if result.ev_units is not None:
+        sign = "+" if result.ev_units >= 0 else ""
+        lines.append(f"EV:                                          {sign}{result.ev_units:.1f} units  [{result.ev_verdict}]")
+
+    bidders = [o for o in result.opponent_impacts if o.likely_to_bid]
+    if bidders:
+        lines.append("")
+        lines.append(f"Likely competing bidders ({len(bidders)} team{'s' if len(bidders) != 1 else ''}):")
+        for opp in bidders[:4]:
+            unit_str = f"  ({opp.units_remaining} units left)" if opp.units_remaining is not None else ""
+            bid_str  = f"  ~{opp.estimated_bid} unit bid" if opp.estimated_bid is not None else ""
+            lines.append(f"  {opp.team_name}{unit_str}{bid_str}")
+
+    # Standings context
+    if result.standings_context is not None:
+        try:
+            from standings_context import format_standings_context
+            ctx_lines = format_standings_context(result.standings_context)
+            lines.extend(ctx_lines)
+        except Exception:
+            pass
+
+    if result.projection_mode == "ros":
+        lines.append("")
+        lines.append("  [Projection mode: ROS (Rest of Season)]")
+
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# Main entry points
+# ---------------------------------------------------------------------------
+
+def evaluate_move(
+    player_in_name:  Optional[str] = None,
+    player_out_name: Optional[str] = None,
+    bid_cost:        Optional[int] = None,
+    move_type:       str = "pickup",
+    active_teams:    Optional[list[str]] = None,
+    year:            int = 2025,
+    use_ros:         bool = False,
+) -> EvalResult:
+    """
+    Evaluate a single AYRL roster move.
+
+    Args:
+        player_in_name:  name of player being added (None for drop-only)
+        player_out_name: name of player being dropped (None for add-only)
+        bid_cost:        AYRL units you're bidding (for pickups)
+        move_type:       'pickup', 'drop', or 'trade'
+        active_teams:    list of active AYRL team names (auto-detected if None)
+        year:            season year for data lookups
+        use_ros:         if True, use ROS projections instead of full-season
+
+    Returns:
+        EvalResult with full layered evaluation.
+    """
+    warns: list[str] = []
+    proj_mode = "ros" if use_ros else "full_season"
+
+    # Load shared data once
+    denominators   = load_or_compute_denominators()
+    nfbc_df        = _load_nfbc_adp_cache()
+    il_summary     = _load_il_summary(year)
+    team_balances  = _load_ayrl_team_balances()
+
+    # Load unit value table (using appropriate projection set)
+    batting_df  = get_blended_batting_ros()  if use_ros else get_blended_batting()
+    pitching_df = get_blended_pitching_ros() if use_ros else get_blended_pitching()
+    if not batting_df.empty and not pitching_df.empty:
+        unit_table = compute_all_unit_values(batting_df, pitching_df, denominators)
+    else:
+        unit_table = pd.DataFrame()
+        warns.append("Projection data missing. Import Fangraphs CSVs for accurate unit values.")
+
+    # Evaluate player_in
+    p_in = None
+    if player_in_name:
+        p_in = evaluate_player(
+            player_in_name,
+            all_unit_values=unit_table,
+            nfbc_df=nfbc_df,
+            il_summary=il_summary,
+            denominators=denominators,
+            use_ros=use_ros,
+        )
+        if p_in is None:
+            warns.append(
+                f"'{player_in_name}' not found in projection data. "
+                "Check spelling or import updated Fangraphs CSVs."
+            )
+
+    # Evaluate player_out
+    p_out = None
+    if player_out_name:
+        p_out = evaluate_player(
+            player_out_name,
+            all_unit_values=unit_table,
+            nfbc_df=nfbc_df,
+            il_summary=il_summary,
+            denominators=denominators,
+            use_ros=use_ros,
+        )
+        if p_out is None:
+            warns.append(
+                f"'{player_out_name}' not found in projection data. "
+                "SGP delta may be inaccurate."
+            )
+
+    # SGP delta — use Phase 2 injury-adjusted projections so that a player
+    # with High injury risk doesn't show full-season SGP from 600 raw PA when
+    # they're realistically expected to play only ~470 adjusted PA.
+    sgp_delta: dict[str, float] = {}
+    if p_in and p_out:
+        in_proj  = _scale_projection_to_adjusted_pt(
+            p_in.raw_projection, p_in.adjusted_pa, p_in.adjusted_ip, p_in.side
+        )
+        out_proj = _scale_projection_to_adjusted_pt(
+            p_out.raw_projection, p_out.adjusted_pa, p_out.adjusted_ip, p_out.side
+        )
+        if p_in.side == "batting":
+            sgp_delta = compute_batting_sgp_delta(in_proj, out_proj, denominators)
+        else:
+            sgp_delta = compute_pitching_sgp_delta(in_proj, out_proj, denominators)
+    elif p_in:
+        in_proj = _scale_projection_to_adjusted_pt(
+            p_in.raw_projection, p_in.adjusted_pa, p_in.adjusted_ip, p_in.side
+        )
+        sgp = compute_player_sgp(in_proj, denominators, side=p_in.side)
+        cats = BATTING_CATS if p_in.side == "batting" else PITCHING_CATS
+        sgp_delta = {c: sgp.get(c, 0.0) for c in cats}
+        sgp_delta["total_sgp_delta"] = sgp["total_sgp"]
+    elif p_out:
+        out_proj = _scale_projection_to_adjusted_pt(
+            p_out.raw_projection, p_out.adjusted_pa, p_out.adjusted_ip, p_out.side
+        )
+        sgp = compute_player_sgp(out_proj, denominators, side=p_out.side)
+        cats = BATTING_CATS if p_out.side == "batting" else PITCHING_CATS
+        # Dropping a player is negative
+        sgp_delta = {c: -sgp.get(c, 0.0) for c in cats}
+        sgp_delta["total_sgp_delta"] = -sgp["total_sgp"]
+
+    # Unit value and EV
+    unit_value_in = p_in.unit_value if p_in else 0.0
+    ev_units = None
+    if bid_cost is not None and p_in is not None:
+        ev_units = unit_value_in - bid_cost
+
+    # Opponent impact
+    opponent_impacts: list[OpponentImpact] = []
+    if p_in:
+        if active_teams is None:
+            active_teams = [t for t in team_balances if t.lower() != "trade winds"]
+        opponent_impacts = assess_opponent_impact(
+            p_in, team_balances=team_balances, nfbc_df=nfbc_df, active_teams=active_teams
+        )
+
+    # Standings context
+    standings_ctx = None
+    try:
+        from standings_context import (
+            load_current_standings, compute_position_changes, MY_TEAM,
+        )
+        snap = load_current_standings(year)
+        if snap is not None:
+            # Build stat deltas from the raw projections (not SGP)
+            stat_deltas: dict[str, float] = {}
+            active_player = p_in or p_out
+            sign = 1.0 if p_in else -1.0
+
+            if active_player:
+                cats = BATTING_CATS if active_player.side == "batting" else PITCHING_CATS
+                proj = active_player.raw_projection
+                is_drop_only = (p_in is None and p_out is not None)
+
+                for cat in cats:
+                    val = float(proj.get(cat, 0) or 0)
+                    if val == 0:
+                        continue
+                    # For a drop-only move, rate stats (avg, era, whip) are
+                    # meaningless as standings shifts: removing one hitter's
+                    # PA barely moves team AVG, and we have no replacement
+                    # player to anchor the rate. Skip them; only counting stat
+                    # losses (HR, R, RBI, SB, W, K, SV) are shown.
+                    if is_drop_only and cat in ("avg", "era", "whip"):
+                        continue
+                    stat_deltas[cat] = val * sign
+
+                # Carry PA/IP for rate stat estimation (pickup side only)
+                if not is_drop_only:
+                    if active_player.side == "batting":
+                        pa = float(proj.get("pa", 0) or 0)
+                        if pa > 0:
+                            stat_deltas["_avg_pa"] = pa  # always positive; sign already in avg delta
+                    else:
+                        ip = float(proj.get("ip", 0) or 0)
+                        if ip > 0:
+                            stat_deltas["_era_ip"]  = ip
+                            stat_deltas["_whip_ip"] = ip
+
+            if stat_deltas:
+                standings_ctx = compute_position_changes(
+                    MY_TEAM, stat_deltas, snap,
+                    projection_mode=proj_mode,
+                )
+    except Exception:
+        pass
+
+    result = EvalResult(
+        move_type        = move_type,
+        player_in        = p_in,
+        player_out       = p_out,
+        sgp_delta        = sgp_delta,
+        bid_cost         = bid_cost,
+        unit_value_in    = unit_value_in,
+        ev_units         = ev_units,
+        ev_verdict       = _ev_verdict(ev_units),
+        opponent_impacts = opponent_impacts,
+        standings_context = standings_ctx,
+        projection_mode  = proj_mode,
+        warnings         = warns,
+    )
+
+    result.summary_lines = _build_summary(result)
+    return result
+
+
+def evaluate_trade(
+    your_players_out: list[str],
+    their_players_in:  list[str],
+    year: int = 2025,
+    use_ros: bool = False,
+) -> dict:
+    """
+    Evaluate a trade: compare the SGP/unit value of players going out vs. coming in.
+
+    Returns a dict with:
+      - your_side:  list of PlayerEval for players you send
+      - their_side: list of PlayerEval for players you receive
+      - your_total_sgp:  total SGP you're giving up
+      - their_total_sgp: total SGP you're receiving
+      - sgp_delta:       net SGP change for your team (positive = win the trade)
+      - your_unit_value:  total unit value you send
+      - their_unit_value: total unit value you receive
+      - unit_value_delta: net unit value change
+      - verdict: "Win", "Loss", "Fair"
+      - standings_context: StandingsContext or None
+    """
+    proj_mode    = "ros" if use_ros else "full_season"
+    denominators = load_or_compute_denominators()
+    nfbc_df      = _load_nfbc_adp_cache()
+    il_summary   = _load_il_summary(year)
+
+    batting_df  = get_blended_batting_ros()  if use_ros else get_blended_batting()
+    pitching_df = get_blended_pitching_ros() if use_ros else get_blended_pitching()
+    unit_table  = (
+        compute_all_unit_values(batting_df, pitching_df, denominators)
+        if not batting_df.empty and not pitching_df.empty
+        else pd.DataFrame()
+    )
+
+    your_evals  = []
+    their_evals = []
+    warns       = []
+
+    for name in your_players_out:
+        p = evaluate_player(name, unit_table, nfbc_df, None, il_summary, denominators, use_ros=use_ros)
+        if p:
+            your_evals.append(p)
+        else:
+            warns.append(f"'{name}' not found in projections.")
+
+    for name in their_players_in:
+        p = evaluate_player(name, unit_table, nfbc_df, None, il_summary, denominators, use_ros=use_ros)
+        if p:
+            their_evals.append(p)
+        else:
+            warns.append(f"'{name}' not found in projections.")
+
+    your_sgp   = sum(p.total_sgp for p in your_evals)
+    their_sgp  = sum(p.total_sgp for p in their_evals)
+    your_val   = sum(p.unit_value for p in your_evals)
+    their_val  = sum(p.unit_value for p in their_evals)
+    delta_sgp  = round(their_sgp - your_sgp, 3)
+    delta_val  = round(their_val - your_val, 1)
+
+    if delta_sgp > 1.5:
+        verdict = "Win (you gain SGP)"
+    elif delta_sgp < -1.5:
+        verdict = "Loss (you give up SGP)"
+    else:
+        verdict = "Fair trade"
+
+    # Standings context
+    standings_ctx = None
+    try:
+        from standings_context import (
+            load_current_standings, summarize_trade_context, MY_TEAM,
+        )
+        snap = load_current_standings(year)
+        if snap is not None:
+            # Build outgoing and incoming stat dicts from raw projections.
+            # For counting stats, sum across all players on that side.
+            # For rate stats (AVG, ERA, WHIP), compute a PA/IP-weighted average
+            # across all batters / pitchers on that side so the rate and the
+            # helper PA/IP key are consistent with each other.
+            def _proj_to_stat_deltas(evals: list) -> dict[str, float]:
+                totals: dict[str, float] = {}
+
+                # Accumulators for weighted rate stat averaging
+                total_hits   = 0.0   # for AVG
+                total_bat_pa = 0.0
+                total_era_er = 0.0   # ERA: earned-run equivalent (era * ip / 9)
+                total_pit_ip = 0.0
+                total_whip_br = 0.0  # WHIP: baserunner equivalent (whip * ip)
+
+                for p in evals:
+                    proj = p.raw_projection
+                    cats = BATTING_CATS if p.side == "batting" else PITCHING_CATS
+                    for cat in cats:
+                        val = float(proj.get(cat, 0) or 0)
+                        # Don't accumulate rate stats as raw sums; handle below
+                        if cat in ("avg", "era", "whip"):
+                            continue
+                        totals[cat] = totals.get(cat, 0.0) + val
+
+                    if p.side == "batting":
+                        pa  = float(proj.get("pa",  0) or 0)
+                        avg = float(proj.get("avg", 0) or 0)
+                        if pa > 0 and avg > 0:
+                            total_hits   += avg * pa
+                            total_bat_pa += pa
+                    else:
+                        ip   = float(proj.get("ip",   0) or 0)
+                        era  = float(proj.get("era",  0) or 0)
+                        whip = float(proj.get("whip", 0) or 0)
+                        if ip > 0:
+                            if era  > 0: total_era_er  += era  * ip
+                            if whip > 0: total_whip_br += whip * ip
+                            total_pit_ip += ip
+
+                # Resolve weighted rate stats
+                if total_bat_pa > 0 and total_hits > 0:
+                    totals["avg"]     = total_hits / total_bat_pa
+                    totals["_avg_pa"] = total_bat_pa
+                if total_pit_ip > 0:
+                    if total_era_er  > 0:
+                        totals["era"]      = total_era_er  / total_pit_ip
+                        totals["_era_ip"]  = total_pit_ip
+                    if total_whip_br > 0:
+                        totals["whip"]     = total_whip_br / total_pit_ip
+                        totals["_whip_ip"] = total_pit_ip
+
+                return totals
+
+            out_deltas = _proj_to_stat_deltas(your_evals)
+            in_deltas  = _proj_to_stat_deltas(their_evals)
+
+            standings_ctx = summarize_trade_context(
+                MY_TEAM, out_deltas, in_deltas, snap,
+                projection_mode=proj_mode,
+            )
+    except Exception:
+        pass
+
+    return {
+        "your_side":          your_evals,
+        "their_side":         their_evals,
+        "your_total_sgp":     round(your_sgp, 3),
+        "their_total_sgp":    round(their_sgp, 3),
+        "sgp_delta":          delta_sgp,
+        "your_unit_value":    your_val,
+        "their_unit_value":   their_val,
+        "unit_value_delta":   delta_val,
+        "verdict":            verdict,
+        "warnings":           warns,
+        "standings_context":  standings_ctx,
+        "projection_mode":    proj_mode,
+    }
+
+
+def print_result(result: EvalResult) -> None:
+    """Pretty-print an EvalResult to stdout."""
+    print()
+    print("=" * 60)
+    print(f"  MOVE EVALUATION: {result.move_type.upper()}")
+    print("=" * 60)
+    for line in result.summary_lines:
+        print(line)
+    if result.warnings:
+        print()
+        for w in result.warnings:
+            print(f"  [!] {w}")
+    print()
+
+
+def print_trade_result(trade: dict) -> None:
+    """Pretty-print a trade evaluation result to stdout."""
+    print()
+    print("=" * 60)
+    print("  TRADE EVALUATION")
+    print("=" * 60)
+
+    print("\nYou send:")
+    for p in trade["your_side"]:
+        print(f"  {p.name:25s}  SGP: {p.total_sgp:+.2f}  Value: {p.unit_value:.1f} units")
+    print(f"  {'TOTAL':25s}  SGP: {trade['your_total_sgp']:+.2f}  Value: {trade['your_unit_value']:.1f} units")
+
+    print("\nYou receive:")
+    for p in trade["their_side"]:
+        print(f"  {p.name:25s}  SGP: {p.total_sgp:+.2f}  Value: {p.unit_value:.1f} units")
+    print(f"  {'TOTAL':25s}  SGP: {trade['their_total_sgp']:+.2f}  Value: {trade['their_unit_value']:.1f} units")
+
+    print()
+    sign = "+" if trade["sgp_delta"] >= 0 else ""
+    print(f"  Net SGP delta:   {sign}{trade['sgp_delta']:.2f} pts")
+    sign = "+" if trade["unit_value_delta"] >= 0 else ""
+    print(f"  Net unit delta:  {sign}{trade['unit_value_delta']:.1f} units")
+    print(f"  Verdict:         {trade['verdict']}")
+
+    ctx = trade.get("standings_context")
+    if ctx is not None:
+        try:
+            from standings_context import format_standings_context
+            ctx_lines = format_standings_context(ctx)
+            for line in ctx_lines:
+                print(line)
+        except Exception:
+            pass
+
+    if trade.get("projection_mode") == "ros":
+        print()
+        print("  [Projection mode: ROS (Rest of Season)]")
+
+    if trade["warnings"]:
+        print()
+        for w in trade["warnings"]:
+            print(f"  [!] {w}")
+    print()
+
+
+# ---------------------------------------------------------------------------
+# CLI entry point
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    import sys
+
+    args = sys.argv[1:]
+
+    if "--trade" in args:
+        # Usage: python evaluator.py --trade "Player A,Player B" "Player C,Player D"
+        idx = args.index("--trade")
+        if len(args) > idx + 2:
+            out_names = [n.strip() for n in args[idx + 1].split(",")]
+            in_names  = [n.strip() for n in args[idx + 2].split(",")]
+            result = evaluate_trade(out_names, in_names)
+            print_trade_result(result)
+        else:
+            print('Usage: python evaluator.py --trade "Out Player1,Out Player2" "In Player1,In Player2"')
+
+    elif len(args) >= 1:
+        # Usage: python evaluator.py "Player In" ["Player Out"] [bid_units]
+        player_in  = args[0]
+        player_out = args[1] if len(args) > 1 else None
+        bid        = int(args[2]) if len(args) > 2 else None
+        result     = evaluate_move(player_in, player_out, bid)
+        print_result(result)
+
+    else:
+        print("Trade Winds Move Evaluator\n")
+        print("Usage:")
+        print('  python evaluator.py "Corbin Carroll" "Tyler O\'Neill" 18')
+        print('  python evaluator.py --trade "Player A,Player B" "Player C,Player D"')
