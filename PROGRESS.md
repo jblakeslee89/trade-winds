@@ -137,14 +137,16 @@ prototype. It is NOT a live scrape source. The live source is `ayrl_tool/scraper
 
 ---
 
-### Phase 4 — Roster Audit Tab
+### Phase 4 — Roster Audit Tab (COMPLETE ✓)
 **Goal:** Port existing audit tab from `move_evaluator/app_eval.py`.
 
 Tasks:
-- [ ] `audit_tab.py` — category standings treeview (weak/strong), hitter/pitcher treeviews
-- [ ] Wire to `move_evaluator/roster.py`, `team_profile.py`
-- [ ] Refresh button triggers roster scrape + profile rebuild
-- [ ] Already fully built in `app_eval.py` — this is migration only
+- [x] `audit_tab.py` — category standings Treeview (WEAK=red/STRONG=green), Hitters + Pitchers Treeviews
+- [x] Wire to `move_evaluator/roster.py`, `team_profile.py` (lazy imports in worker thread)
+- [x] Season year entry + Load Audit button + status label
+- [x] IL players highlighted in GOLD; active players sorted above IL players
+- [x] Log strip at bottom for messages
+- [x] Smoke-tested: navigates cleanly, clean exit — CONFIRMED
 
 ---
 
@@ -273,3 +275,4 @@ To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_hist
 | 2026-03-08 | Phase 1 complete: CustomTkinter shell with sidebar, logo, theme system, placeholder tabs, clean launch confirmed |
 | 2026-03-09 | git repo initialized; John Blakeslee git identity set; Phase 2 complete: Move Evaluator tab with Pickup/Drop + Trade sub-tabs wired to evaluator.py |
 | 2026-03-09 | Phase 3 complete: Moves & Money tab (ayrl_tab.py) — 4 sub-tabs, dark Treeview, CBS scraper wired, smoke test passed |
+| 2026-03-09 | Phase 4 complete: Roster Audit tab (audit_tab.py) — category standings + hitter/pitcher treeviews, lazy import wiring, smoke test passed |
