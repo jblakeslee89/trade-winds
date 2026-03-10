@@ -278,3 +278,4 @@ To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_hist
 | 2026-03-09 | Phase 4 complete: Roster Audit tab (audit_tab.py) — category standings + hitter/pitcher treeviews, lazy import wiring, smoke test passed |
 | 2026-03-09 | Phase 5 complete: Draft Tool tab (draft_tab.py) — rankings + position filters + search + bid recorder + budget tracker + drafted panel + export CSV |
 | 2026-03-10 | Phase 6 complete: Data Refresh tab (data_tab.py) — Fangraphs full/ROS import, CBS history fetch + bid model retrain, roster scrape + team profiles |
+| 2026-03-10 | Draft Tool polish: clickable column headers (▲/▼ toggle), correct high→low default for positive stats, ERA/WHIP default low→high, removed sort combobox; UV explanation label added; "Undo Selected" replaces "Undo Last" (click any drafted row to remove that pick) |

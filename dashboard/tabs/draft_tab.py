@@ -58,10 +58,6 @@ UNITS_PER_TEAM = 100
 _POS_FILTERS = ["ALL", "C", "1B", "2B", "3B", "SS", "OF", "SP", "RP"]
 _PIT_POSITIONS = {"SP", "RP", "P"}
 
-_SORT_OPTIONS = [
-    "Unit Value", "HR", "RBI", "R", "SB", "AVG", "ERA", "WHIP", "W", "K", "SV",
-]
-
 # ── Treeview style ────────────────────────────────────────────────────────────
 
 def _style_draft_treeview(style: ttk.Style):
@@ -137,7 +133,8 @@ class DraftTab(ctk.CTkFrame):
         self._log: dict = {}                   # draft_YYYY.json in memory
         self._selected_player: Optional[dict] = None
         self._pos_filter: str = "ALL"
-        self._sort_key: str = "Unit Value"
+        self._sort_col: str = "uv"    # active sort column key
+        self._sort_asc: bool = False   # False = high→low (default for most stats)
         self._search_str: str = ""
         self._build()
 
@@ -179,7 +176,19 @@ class DraftTab(ctk.CTkFrame):
         ctk.CTkLabel(
             self, textvariable=self._status_var,
             font=FONT_SMALL, text_color=FG_DIM, anchor="w",
-        ).pack(anchor="w", padx=30, pady=(4, 6))
+        ).pack(anchor="w", padx=30, pady=(4, 2))
+
+        # ── UV explanation ────────────────────────────────────────────────
+        ctk.CTkLabel(
+            self,
+            text=(
+                "UV (Unit Value) = what a player is projected to be worth at auction, "
+                "out of each team's 100-unit draft budget.  "
+                "Separate from in-season FAAB (also 100 units/team) "
+                "and transaction deposit fees ($25 adds, $5 IL, etc.)."
+            ),
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w", wraplength=900,
+        ).pack(anchor="w", padx=30, pady=(0, 6))
 
         # ── Filter / sort / search bar ────────────────────────────────────
         filter_bar = ctk.CTkFrame(self, fg_color="transparent")
@@ -199,17 +208,7 @@ class DraftTab(ctk.CTkFrame):
             btn.pack(side="left", padx=(0, 4))
             self._pos_btns[pos] = btn
 
-        ctk.CTkLabel(filter_bar, text="Sort:", font=FONT_SMALL, text_color=FG_DIM).pack(side="left", padx=(16, 6))
-        self._sort_var = ctk.StringVar(value="Unit Value")
-        ctk.CTkComboBox(
-            filter_bar, variable=self._sort_var,
-            values=_SORT_OPTIONS, width=130, font=FONT_SMALL,
-            fg_color=BG_INPUT, border_color=BG_HOVER, text_color=FG_PRIMARY,
-            button_color=BG_HOVER, dropdown_fg_color=BG_PANEL, dropdown_text_color=FG_PRIMARY,
-            command=lambda _v: self._apply_filter(),
-        ).pack(side="left", padx=(0, 16))
-
-        ctk.CTkLabel(filter_bar, text="Search:", font=FONT_SMALL, text_color=FG_DIM).pack(side="left", padx=(0, 6))
+        ctk.CTkLabel(filter_bar, text="Search:", font=FONT_SMALL, text_color=FG_DIM).pack(side="left", padx=(16, 6))
         self._search_var = ctk.StringVar()
         self._search_var.trace_add("write", lambda *_: self._apply_filter())
         ctk.CTkEntry(
@@ -249,9 +248,18 @@ class DraftTab(ctk.CTkFrame):
             ("k",    "K",       42, "center"),
             ("sv",   "SV",      40, "center"),
         ]
+        _sortable_cols = {"uv", "hr", "rbi", "r", "sb", "avg", "era", "whip", "w", "k", "sv"}
         for c, h, w, anc in main_hdrs:
-            self._main_tree.heading(c, text=h, anchor="w" if c == "name" else "center")
+            if c in _sortable_cols:
+                self._main_tree.heading(
+                    c, text=h,
+                    anchor="w" if c == "name" else "center",
+                    command=lambda col=c: self._col_sort(col),
+                )
+            else:
+                self._main_tree.heading(c, text=h, anchor="w" if c == "name" else "center")
             self._main_tree.column(c, width=w, anchor=anc, stretch=(c == "name"))
+        self._update_sort_headings()  # show initial ▼ on UV
 
         self._main_tree.tag_configure("bat",      foreground=FG_PRIMARY)
         self._main_tree.tag_configure("pit",      foreground="#A8C4FF")
@@ -373,16 +381,16 @@ class DraftTab(ctk.CTkFrame):
         ).pack(side="right")
 
         ctk.CTkButton(
-            hdr_row, text="Undo Last",
-            width=90, height=24, font=FONT_SMALL,
+            hdr_row, text="Undo Selected",
+            width=110, height=24, font=FONT_SMALL,
             fg_color=BG_HOVER, hover_color=BG_PANEL, text_color=FG_DIM,
-            command=self._undo_last,
+            command=self._undo_selected,
         ).pack(side="right", padx=(0, 6))
 
         dcols = ("pick", "name", "pos", "by", "bid", "uv", "diff")
         self._drafted_tree = ttk.Treeview(
             dp, columns=dcols, show="headings",
-            height=5, selectmode="none", style="Draft.Treeview",
+            height=5, selectmode="browse", style="Draft.Treeview",
         )
         drafted_hdrs = [
             ("pick", "#",          32, "center"),
@@ -521,9 +529,32 @@ class DraftTab(ctk.CTkFrame):
             btn.configure(fg_color=BLUE if p == pos else BG_PANEL)
         self._apply_filter()
 
+    def _col_sort(self, col: str):
+        """Called when a sortable column heading is clicked."""
+        _asc_defaults = {"era", "whip"}   # lower is better for these
+        if col == self._sort_col:
+            self._sort_asc = not self._sort_asc
+        else:
+            self._sort_col = col
+            self._sort_asc = col in _asc_defaults
+        self._update_sort_headings()
+        self._apply_filter()
+
+    def _update_sort_headings(self):
+        """Refresh column heading text to show ▲/▼ on the active sort column."""
+        _col_labels = {
+            "uv": "UV", "hr": "HR", "rbi": "RBI", "r": "R", "sb": "SB",
+            "avg": "AVG", "era": "ERA", "whip": "WHIP", "w": "W", "k": "K", "sv": "SV",
+        }
+        for col, label in _col_labels.items():
+            if col == self._sort_col:
+                arrow = "▲" if self._sort_asc else "▼"
+                self._main_tree.heading(col, text=f"{label}{arrow}")
+            else:
+                self._main_tree.heading(col, text=label)
+
     def _apply_filter(self):
         pos_filt = self._pos_filter
-        sort_key = self._sort_var.get()
         search   = self._search_var.get().strip().lower()
 
         players = self._all_players
@@ -536,27 +567,20 @@ class DraftTab(ctk.CTkFrame):
         if search:
             players = [p for p in players if search in p.get("player_name", "").lower()]
 
-        # Sort
-        key_map = {
-            "Unit Value": ("uv",   False),
-            "HR":         ("hr",   False),
-            "RBI":        ("rbi",  False),
-            "R":          ("r",    False),
-            "SB":         ("sb",   False),
-            "AVG":        ("avg",  False),
-            "ERA":        ("era",  True),
-            "WHIP":       ("whip", True),
-            "W":          ("w",    False),
-            "K":          ("k",    False),
-            "SV":         ("sv",   False),
-        }
-        if sort_key in key_map:
-            col, asc = key_map[sort_key]
-            players = sorted(
-                players,
-                key=lambda p: (p.get(col) is None, p.get(col) or 0),
-                reverse=not asc,
-            )
+        # Sort — None/missing values always go to the end
+        col = self._sort_col
+        asc = self._sort_asc
+
+        def _sort_key(p):
+            v = p.get(col)
+            if v is None:
+                return (1, 0.0)
+            try:
+                return (0, float(v))
+            except (TypeError, ValueError):
+                return (1, 0.0)
+
+        players = sorted(players, key=_sort_key, reverse=not asc)
 
         self._visible = players
         self._refresh_main_tree()
@@ -721,23 +745,39 @@ class DraftTab(ctk.CTkFrame):
 
     # ── Undo ─────────────────────────────────────────────────────────────────
 
-    def _undo_last(self):
+    def _undo_selected(self):
+        """Remove the selected pick from the drafted panel (or last pick if none selected)."""
         picks = self._log.get("picks", [])
         if not picks:
             return
-        last = picks.pop()
+
+        # Figure out which pick to remove
+        sel = self._drafted_tree.selection()
+        if sel:
+            children = list(self._drafted_tree.get_children())
+            idx = children.index(sel[0])
+        else:
+            idx = len(picks) - 1  # fallback: last pick
+
+        if idx < 0 or idx >= len(picks):
+            return
+
+        removed = picks.pop(idx)
         _save_draft_log(self._year, self._log)
 
-        children = self._drafted_tree.get_children()
-        if children:
-            self._drafted_tree.delete(children[-1])
+        # Rebuild the entire drafted tree (row numbers shift after mid-list removal)
+        for row in self._drafted_tree.get_children():
+            self._drafted_tree.delete(row)
+        for i, pick in enumerate(picks, 1):
+            self._insert_drafted_row(i, pick)
 
         self._refresh_budget_from_log()
         pick_num = len(picks)
         self._drafted_label.configure(text=f"DRAFTED  ({pick_num} picks)")
         self._status_var.set(
-            f"Undid: {last['player_name']} (drafted by {last['team_name']} "
-            f"for {last['bid']} units). Reload rankings to restore player to available list."
+            f"Removed pick: {removed['player_name']} "
+            f"(drafted by {removed['team_name']} for {removed['bid']} units). "
+            f"Reload Rankings to restore player to available list."
         )
 
     # ── Export ────────────────────────────────────────────────────────────────
