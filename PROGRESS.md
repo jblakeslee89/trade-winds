@@ -104,15 +104,17 @@ Tasks:
 
 ---
 
-### Phase 2 — Move Evaluator Tab
+### Phase 2 — Move Evaluator Tab (COMPLETE ✓)
 **Goal:** Port existing Pickup/Drop + Trade functionality into dashboard.
 
 Tasks:
-- [ ] `moves_tab.py` — inner tab bar (Pickup/Drop | Trade)
-- [ ] Pickup/Drop form: add/drop player entries, evaluate button, output panel
-- [ ] Trade form: both sides, evaluate button, output panel
-- [ ] Wire to `move_evaluator/evaluator.py` evaluate functions
-- [ ] Match existing output format (roto delta, unit value, opponent impact, etc.)
+- [x] `moves_tab.py` — CTkTabview inner bar (Pickup/Drop | Trade)
+- [x] Pickup/Drop form: Player In, Player Out, Bid, Year, ROS toggle, Evaluate button, verdict banner, output textbox
+- [x] Trade form: You SEND / You RECEIVE entries, Year, Evaluate Trade button, verdict banner, output textbox
+- [x] Wire to `move_evaluator/evaluator.py` (lazy import inside worker thread for fast startup)
+- [x] Full output format preserved: SGP delta, unit value, Phase 2 annotations, standings context, warnings
+- [x] Enter key bound on all entry fields
+- [x] Smoke-tested: app navigates to tab and closes cleanly — CONFIRMED
 
 **Backend:** `move_evaluator/evaluator.py` — no changes
 
@@ -266,3 +268,4 @@ To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_hist
 | Pre-2026-03-08 | Phases 1-4A of move_evaluator; ayrl_tool complete |
 | 2026-03-08 | Bug fixes (standings_context, data_fetcher); rate baseline cache wiring; Phase 4B (Roster Audit tab); dashboard plan established; PROGRESS.md created |
 | 2026-03-08 | Phase 1 complete: CustomTkinter shell with sidebar, logo, theme system, placeholder tabs, clean launch confirmed |
+| 2026-03-09 | git repo initialized; John Blakeslee git identity set; Phase 2 complete: Move Evaluator tab with Pickup/Drop + Trade sub-tabs wired to evaluator.py |
