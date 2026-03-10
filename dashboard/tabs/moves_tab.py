@@ -77,8 +77,11 @@ def _player_phase2_line(p) -> str:
     return "    " + "  |  ".join(parts) if parts else ""
 
 
-def _trade_result_to_text(trade: dict) -> str:
-    """Format a trade evaluation dict as plain text for the trade output box."""
+def _trade_result_to_text(trade: dict, drop_results=None, add_results=None) -> str:
+    """
+    Format a trade evaluation dict as plain text for the trade output box.
+    Optionally includes chained drop/add results after the trade block.
+    """
     lines = ["You send:"]
     for p in trade["your_side"]:
         lines.append(f"  {p.name:26s} SGP: {p.total_sgp:+.2f}  Value: {p.unit_value:.1f} units")
@@ -101,13 +104,15 @@ def _trade_result_to_text(trade: dict) -> str:
         f"  Value: {trade['their_unit_value']:.1f} units"
     )
     lines.append("")
+
+    # ── Trade-level verdict ───────────────────────────────────────────
     sign = "+" if trade["sgp_delta"] >= 0 else ""
     lines.append(f"Net SGP delta:   {sign}{trade['sgp_delta']:.2f} pts")
     sign = "+" if trade["unit_value_delta"] >= 0 else ""
     lines.append(f"Net unit delta:  {sign}{trade['unit_value_delta']:.1f} units")
     lines.append(f"Verdict:         {trade['verdict']}")
 
-    # Standings context block (Phase 2+)
+    # ── Your standings context ────────────────────────────────────────
     ctx = trade.get("standings_context")
     if ctx is not None:
         try:
@@ -116,6 +121,65 @@ def _trade_result_to_text(trade: dict) -> str:
             lines.extend(format_standings_context(ctx))
         except Exception:
             pass
+
+    # ── Other team's standings context (ripple effect) ────────────────
+    other_ctx   = trade.get("other_standings_context")
+    other_team  = trade.get("other_team")
+    if other_ctx is not None and other_team:
+        try:
+            _ensure_move_eval_path()
+            from standings_context import format_standings_context
+            lines.append("")
+            lines.append(f"  ── {other_team} standings impact ──")
+            for line in format_standings_context(other_ctx):
+                lines.append(line)
+        except Exception:
+            pass
+
+    # ── Chained drops ────────────────────────────────────────────────
+    if drop_results:
+        lines.append("")
+        lines.append("  ── Follow-on drops ──")
+        for dr in drop_results:
+            name  = dr.player_out.name if dr.player_out else "?"
+            delta = dr.sgp_delta
+            sign  = "+" if delta >= 0 else ""
+            lines.append(f"  DROP  {name:24s} SGP: {sign}{delta:.2f}")
+
+    # ── Chained adds ─────────────────────────────────────────────────
+    if add_results:
+        lines.append("")
+        lines.append("  ── Follow-on adds (FAAB) ──")
+        for ar in add_results:
+            name  = ar.player_in.name if ar.player_in else "?"
+            delta = ar.sgp_delta
+            sign  = "+" if delta >= 0 else ""
+            lines.append(f"  ADD   {name:24s} SGP: {sign}{delta:.2f}")
+
+    # ── Combined verdict (if any follow-on moves) ─────────────────────
+    if drop_results or add_results:
+        drop_sgp  = sum(r.sgp_delta for r in (drop_results or []))
+        add_sgp   = sum(r.sgp_delta for r in (add_results  or []))
+        combined  = trade["sgp_delta"] + drop_sgp + add_sgp
+        csign     = "+" if combined >= 0 else ""
+        lines.append("")
+        lines.append("  ── Combined transaction chain ──")
+        tsign = "+" if trade["sgp_delta"] >= 0 else ""
+        lines.append(f"  Trade:          {tsign}{trade['sgp_delta']:.2f} SGP")
+        if drop_results:
+            dsign = "+" if drop_sgp >= 0 else ""
+            lines.append(f"  Drops:          {dsign}{drop_sgp:.2f} SGP")
+        if add_results:
+            asign = "+" if add_sgp >= 0 else ""
+            lines.append(f"  FAAB adds:      {asign}{add_sgp:.2f} SGP")
+        lines.append(f"  ─────────────────────────────")
+        lines.append(f"  Net total:      {csign}{combined:.2f} SGP")
+        combined_verdict = (
+            "Win  (net positive)" if combined > 0.5
+            else "Loss (net negative)" if combined < -0.5
+            else "Fair trade (net)"
+        )
+        lines.append(f"  Combined verdict: {combined_verdict}")
 
     if trade.get("projection_mode") == "ros":
         lines.append("")
@@ -350,6 +414,12 @@ class MovesTab(ctk.CTkFrame):
     # ------------------------------------------------------------------
 
     def _build_trade_pane(self, parent: ctk.CTkFrame):
+        _AYRL_TEAMS = [
+            "", "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
+            "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
+            "Trade Winds", "White Knights", "Yankees",
+        ]
+
         inputs = ctk.CTkFrame(parent, fg_color="transparent")
         inputs.pack(fill="x", padx=16, pady=(14, 0))
 
@@ -366,7 +436,7 @@ class MovesTab(ctk.CTkFrame):
         row1.columnconfigure(1, weight=1)
         ctk.CTkLabel(
             row1, text="You SEND:", font=FONT_BODY,
-            text_color=FG_PRIMARY, width=110, anchor="w",
+            text_color=FG_PRIMARY, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
         self._entry_trade_out = ctk.CTkEntry(
             row1, font=FONT_BODY, fg_color=BG_INPUT,
@@ -380,7 +450,7 @@ class MovesTab(ctk.CTkFrame):
         row2.columnconfigure(1, weight=1)
         ctk.CTkLabel(
             row2, text="You RECEIVE:", font=FONT_BODY,
-            text_color=FG_PRIMARY, width=110, anchor="w",
+            text_color=FG_PRIMARY, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
         self._entry_trade_in = ctk.CTkEntry(
             row2, font=FONT_BODY, fg_color=BG_INPUT,
@@ -388,9 +458,65 @@ class MovesTab(ctk.CTkFrame):
         )
         self._entry_trade_in.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
+        # ── Trading with (for league ripple effects) ───────────────────
+        row_tw = ctk.CTkFrame(inputs, fg_color="transparent")
+        row_tw.pack(fill="x", pady=(0, 8))
+        row_tw.columnconfigure(1, weight=0)
+        ctk.CTkLabel(
+            row_tw, text="Trading with:", font=FONT_BODY,
+            text_color=FG_DIM, width=130, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        self._trade_with_var = ctk.StringVar(value="")
+        ctk.CTkComboBox(
+            row_tw, variable=self._trade_with_var,
+            values=_AYRL_TEAMS, width=230, font=FONT_BODY,
+            fg_color=BG_INPUT, border_color=BG_INPUT, text_color=FG_PRIMARY,
+            button_color=BG_INPUT, dropdown_fg_color=BG_PANEL,
+            dropdown_text_color=FG_PRIMARY,
+        ).grid(row=0, column=1, sticky="w", padx=(4, 0))
+        ctk.CTkLabel(
+            row_tw, text="(optional — shows their standings impact too)",
+            font=FONT_SMALL, text_color=FG_DIM,
+        ).grid(row=0, column=2, sticky="w", padx=(10, 0))
+
+        # ── Optional: follow-on moves ─────────────────────────────────
+        ctk.CTkLabel(
+            inputs,
+            text="Optional follow-on moves (e.g. you accept a player just to drop and add via FAAB):",
+            font=FONT_SMALL, text_color=FG_DIM,
+        ).pack(anchor="w", pady=(4, 4))
+
+        row_drop = ctk.CTkFrame(inputs, fg_color="transparent")
+        row_drop.pack(fill="x", pady=(0, 6))
+        row_drop.columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            row_drop, text="Also DROP:", font=FONT_BODY,
+            text_color=FG_DIM, width=130, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        self._entry_also_drop = ctk.CTkEntry(
+            row_drop, font=FONT_BODY, fg_color=BG_INPUT,
+            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+            placeholder_text="comma-separated player names",
+        )
+        self._entry_also_drop.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        row_add = ctk.CTkFrame(inputs, fg_color="transparent")
+        row_add.pack(fill="x", pady=(0, 4))
+        row_add.columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            row_add, text="Also ADD (FAAB):", font=FONT_BODY,
+            text_color=FG_DIM, width=130, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        self._entry_also_add = ctk.CTkEntry(
+            row_add, font=FONT_BODY, fg_color=BG_INPUT,
+            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+            placeholder_text="comma-separated player names",
+        )
+        self._entry_also_add.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
         # ── Year | Evaluate ───────────────────────────────────────────
         row3 = ctk.CTkFrame(inputs, fg_color="transparent")
-        row3.pack(fill="x", pady=(0, 4))
+        row3.pack(fill="x", pady=(4, 0))
         ctk.CTkLabel(
             row3, text="Year:", font=FONT_BODY, text_color=FG_PRIMARY,
         ).pack(side="left")
@@ -435,9 +561,12 @@ class MovesTab(ctk.CTkFrame):
         self._entry_trade_in.bind("<Return>",  lambda e: self._run_trade_eval())
 
     def _run_trade_eval(self):
-        out_str  = self._entry_trade_out.get().strip()
-        in_str   = self._entry_trade_in.get().strip()
-        year_str = self._entry_year_trade.get().strip()
+        out_str      = self._entry_trade_out.get().strip()
+        in_str       = self._entry_trade_in.get().strip()
+        year_str     = self._entry_year_trade.get().strip()
+        other_team   = self._trade_with_var.get().strip() or None
+        drop_str     = self._entry_also_drop.get().strip()
+        add_str      = self._entry_also_add.get().strip()
 
         if not out_str and not in_str:
             self._set_output(self._output_trade, "Enter players for at least one side of the trade.")
@@ -449,8 +578,10 @@ class MovesTab(ctk.CTkFrame):
             self._set_output(self._output_trade, "Year must be an integer.")
             return
 
-        your_out = [n.strip() for n in out_str.split(",") if n.strip()]
-        their_in = [n.strip() for n in in_str.split(",")  if n.strip()]
+        your_out   = [n.strip() for n in out_str.split(",")  if n.strip()]
+        their_in   = [n.strip() for n in in_str.split(",")   if n.strip()]
+        also_drops = [n.strip() for n in drop_str.split(",") if n.strip()]
+        also_adds  = [n.strip() for n in add_str.split(",")  if n.strip()]
 
         self._trade_verdict_label.configure(text="Evaluating...", text_color=FG_DIM)
         self._set_output(self._output_trade, "Running trade evaluation...")
@@ -460,11 +591,56 @@ class MovesTab(ctk.CTkFrame):
         def worker():
             try:
                 _ensure_move_eval_path()
-                from evaluator import evaluate_trade
-                result  = evaluate_trade(your_out, their_in, year=year, use_ros=use_ros)
-                text    = _trade_result_to_text(result)
-                verdict = result["verdict"]
-                color   = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
+                from evaluator import evaluate_trade, evaluate_move
+
+                result = evaluate_trade(
+                    your_out, their_in,
+                    year=year, use_ros=use_ros, other_team=other_team,
+                )
+
+                # Chained drop evaluations
+                drop_results = []
+                for drop_name in also_drops:
+                    try:
+                        dr = evaluate_move(
+                            player_out_name=drop_name,
+                            move_type="drop", year=year, use_ros=use_ros,
+                        )
+                        drop_results.append(dr)
+                    except Exception:
+                        pass
+
+                # Chained FAAB add evaluations
+                add_results = []
+                for add_name in also_adds:
+                    try:
+                        ar = evaluate_move(
+                            player_in_name=add_name,
+                            move_type="pickup", year=year, use_ros=use_ros,
+                        )
+                        add_results.append(ar)
+                    except Exception:
+                        pass
+
+                text = _trade_result_to_text(result, drop_results or None, add_results or None)
+
+                # Verdict: use combined SGP if chained moves present
+                if drop_results or add_results:
+                    combined = (
+                        result["sgp_delta"]
+                        + sum(r.sgp_delta for r in drop_results)
+                        + sum(r.sgp_delta for r in add_results)
+                    )
+                    if combined > 0.5:
+                        verdict = "Chain Win (net positive)"
+                    elif combined < -0.5:
+                        verdict = "Chain Loss (net negative)"
+                    else:
+                        verdict = "Fair (chain net)"
+                else:
+                    verdict = result["verdict"]
+
+                color = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
                 self.after(0, lambda: self._on_trade_done(text, verdict, color))
             except Exception as exc:
                 msg = f"Error: {exc}"

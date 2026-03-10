@@ -927,6 +927,7 @@ def evaluate_trade(
     their_players_in:  list[str],
     year: int = 2025,
     use_ros: bool = False,
+    other_team: Optional[str] = None,
 ) -> dict:
     """
     Evaluate a trade: compare the SGP/unit value of players going out vs. coming in.
@@ -990,6 +991,7 @@ def evaluate_trade(
 
     # Standings context
     standings_ctx = None
+    other_standings_ctx = None
     try:
         from standings_context import (
             load_current_standings, summarize_trade_context, MY_TEAM,
@@ -1057,22 +1059,34 @@ def evaluate_trade(
                 MY_TEAM, out_deltas, in_deltas, snap,
                 projection_mode=proj_mode,
             )
+
+            # Other-team standings context (inverse of your deltas)
+            if other_team:
+                other_standings_ctx = summarize_trade_context(
+                    other_team,
+                    in_deltas,   # they lose what you receive
+                    out_deltas,  # they gain what you send
+                    snap,
+                    projection_mode=proj_mode,
+                )
     except Exception:
         pass
 
     return {
-        "your_side":          your_evals,
-        "their_side":         their_evals,
-        "your_total_sgp":     round(your_sgp, 3),
-        "their_total_sgp":    round(their_sgp, 3),
-        "sgp_delta":          delta_sgp,
-        "your_unit_value":    your_val,
-        "their_unit_value":   their_val,
-        "unit_value_delta":   delta_val,
-        "verdict":            verdict,
-        "warnings":           warns,
-        "standings_context":  standings_ctx,
-        "projection_mode":    proj_mode,
+        "your_side":               your_evals,
+        "their_side":              their_evals,
+        "your_total_sgp":          round(your_sgp, 3),
+        "their_total_sgp":         round(their_sgp, 3),
+        "sgp_delta":               delta_sgp,
+        "your_unit_value":         your_val,
+        "their_unit_value":        their_val,
+        "unit_value_delta":        delta_val,
+        "verdict":                 verdict,
+        "warnings":                warns,
+        "standings_context":       standings_ctx,
+        "other_standings_context": other_standings_ctx,
+        "other_team":              other_team,
+        "projection_mode":         proj_mode,
     }
 
 
