@@ -9,9 +9,15 @@ from datetime import datetime
 from html.parser import HTMLParser
 
 
-LOGIN_URL = "https://www.cbssports.com/login"
-BASE_URL = "https://ayrl.baseball.cbssports.com"
+LOGIN_URL  = "https://www.cbssports.com/login"
+BASE_URL   = "https://ayrl.baseball.cbssports.com"
 TRANSACTIONS_URL = f"{BASE_URL}/transactions/all/all_but_lineup/{{year}}?print_rows=9999"
+
+# CBS Sports now requires these product params to route the login correctly.
+# Without them the POST is accepted but never redirects to the league page.
+_PRODUCT_ABBREV  = "mgmt"
+_MASTER_PRODUCT  = "41271"
+_XURL            = f"{BASE_URL}/home"
 
 
 class TransactionTableParser(HTMLParser):
@@ -65,43 +71,56 @@ class TransactionTableParser(HTMLParser):
 
 
 def login(username: str, password: str) -> requests.Session:
-    """Log into CBS Sports and return an authenticated session."""
+    """Log into CBS Sports and return an authenticated session.
+
+    CBS Sports login flow (as of 2026):
+      1. GET /login?product_abbrev=mgmt&xurl=...&master_product=41271
+         to seed product-specific session cookies.
+      2. POST /login with 'email' + 'password' (field was 'userid' before).
+         On success CBS redirects to xurl; on failure stays on /login.
+      3. Confirm by fetching the league home page.
+    """
     session = requests.Session()
     session.headers.update({
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
             "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/120.0.0.0 Safari/537.36"
+            "Chrome/122.0.0.0 Safari/537.36"
         ),
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     })
 
-    # Load login page first to get any CSRF tokens / cookies
-    login_page = session.get(LOGIN_URL, timeout=15)
-
-    # Extract master_ticket or xurl token if present
-    xurl = f"{BASE_URL}/"
-    payload = {
-        "userid": username,
-        "password": password,
-        "xurl": xurl,
-        "master_ticket": "",
-        "returnurl": xurl,
-    }
-
-    resp = session.post(
-        LOGIN_URL,
-        data=payload,
-        allow_redirects=True,
-        timeout=15,
+    # Step 1: GET the product-specific login URL to seed cookies/state
+    login_get_url = (
+        f"{LOGIN_URL}"
+        f"?product_abbrev={_PRODUCT_ABBREV}"
+        f"&xurl={requests.utils.quote(_XURL, safe='')}"
+        f"&master_product={_MASTER_PRODUCT}"
     )
+    session.get(login_get_url, timeout=15)
 
-    # Verify we got logged in by checking for league page access
+    # Step 2: POST credentials. Field is now 'email', not 'userid'.
+    payload = {
+        "email":          username,
+        "password":       password,
+        "refPage":        _XURL,
+        "master_product": _MASTER_PRODUCT,
+        "product_abbrev": _PRODUCT_ABBREV,
+        "xurl":           _XURL,
+    }
+    session.headers.update({
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Referer":      login_get_url,
+        "Origin":       "https://www.cbssports.com",
+    })
+    session.post(LOGIN_URL, data=payload, allow_redirects=True, timeout=15)
+
+    # Step 3: Verify by loading the league home page
     test = session.get(f"{BASE_URL}/home", timeout=15)
     if "sign in" in test.text.lower() and "trade winds" not in test.text.lower():
         raise ValueError(
-            "Login failed. Please check your username and password."
+            "Login failed — please check your CBS Sports email and password."
         )
 
     return session
