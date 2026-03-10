@@ -173,13 +173,18 @@ Tasks:
 
 ---
 
-### Phase 6 — Data Refresh Tab
+### Phase 6 — Data Refresh Tab (COMPLETE ✓)
 **Goal:** Port existing Data Refresh tab from `move_evaluator/app_eval.py`.
 
 Tasks:
-- [ ] `data_tab.py` — Fangraphs import, roster refresh, model retraining buttons
-- [ ] Wire to `move_evaluator/data_fetcher.py`, `fangraphs_importer.py`, `roster.py`
-- [ ] Migration only (logic unchanged)
+- [x] `data_tab.py` — scrollable body with 4 action cards + log strip
+- [x] Top control row: season year + force-re-download checkbox + Refresh Stats Data button
+- [x] Fangraphs full-season card: fg_uuid entry (visible, saves to config), Import button, per-file grid (8 files, 2 columns), status label
+- [x] Fangraphs ROS card: Import ROS button, per-file grid (6 files), status label
+- [x] CBS Transaction History card: Fetch + Retrain Bid Model button, bid model status line
+- [x] CBS Roster card: Refresh Rosters + Build Profiles button, roster status line
+- [x] All workers lazy-import backends; credential read from `~/.ayrl_tool_config.json` (shared with Moves & Money)
+- [x] Smoke-tested: navigates cleanly, clean exit — CONFIRMED
 
 ---
 
@@ -272,3 +277,4 @@ To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_hist
 | 2026-03-09 | Phase 3 complete: Moves & Money tab (ayrl_tab.py) — 4 sub-tabs, dark Treeview, CBS scraper wired, smoke test passed |
 | 2026-03-09 | Phase 4 complete: Roster Audit tab (audit_tab.py) — category standings + hitter/pitcher treeviews, lazy import wiring, smoke test passed |
 | 2026-03-09 | Phase 5 complete: Draft Tool tab (draft_tab.py) — rankings + position filters + search + bid recorder + budget tracker + drafted panel + export CSV |
+| 2026-03-10 | Phase 6 complete: Data Refresh tab (data_tab.py) — Fangraphs full/ROS import, CBS history fetch + bid model retrain, roster scrape + team profiles |
