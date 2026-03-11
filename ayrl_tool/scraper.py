@@ -14,11 +14,17 @@ LOGIN_URL  = "https://www.cbssports.com/login"
 BASE_URL   = "https://ayrl.baseball.cbssports.com"
 TRANSACTIONS_URL = f"{BASE_URL}/transactions/all/all_but_lineup/{{year}}?print_rows=9999"
 
-# CBS Sports now requires these product params to route the login correctly.
-# Without them the POST is accepted but never redirects to the league page.
+# CBS Sports product params required to route the login correctly.
 _PRODUCT_ABBREV  = "mgmt"
 _MASTER_PRODUCT  = "41271"
 _XURL            = f"{BASE_URL}/home"
+
+# CBS Sports uses Gigya (SAP Customer Data Cloud) for authentication.
+# The HTML form POST has no effect; the real auth goes through Gigya's REST API.
+_GIGYA_LOGIN_URL = "https://accounts.us1.gigya.com/accounts.login"
+# CBS Sports' server-side endpoint that accepts the Gigya UID + signature and
+# creates their own session cookies.
+_CBS_NOTIFY_URL  = "https://www.cbssports.com/user/api/v1/session/accounts.notifyLogin"
 
 _HEADERS = {
     "User-Agent": (
@@ -208,35 +214,150 @@ def verify_session(session: requests.Session) -> bool:
         return False
 
 
+def _gigya_auth(
+    session:   requests.Session,
+    page_html: str,
+    username:  str,
+    password:  str,
+) -> bool:
+    """
+    Authenticate via Gigya (SAP Customer Data Cloud), which CBS Sports uses
+    for all logins.  The HTML form POST no longer works; this is the correct path.
+
+    Flow:
+      A. Extract the Gigya API key embedded in the CBS Sports login page HTML.
+      B. POST to accounts.us1.gigya.com/accounts.login to get a UID + signature.
+      C. POST to CBS Sports' notifyLogin endpoint with those credentials so CBS
+         creates its own session cookies.
+
+    Returns True if the session is now authenticated with the league, False if
+    the Gigya API key could not be found (i.e. CBS changed their page structure).
+    Raises ValueError if credentials are explicitly rejected by Gigya.
+    """
+    # ── A: Extract Gigya API key ─────────────────────────────────────────────
+    api_key: str | None = None
+    for pat in [
+        r'"apiKey"\s*:\s*"([^"]{20,})"',
+        r"'apiKey'\s*:\s*'([^']{20,})'",
+        r'\bapiKey\s*:\s*["\']([^"\']{20,})["\']',
+        r'data-api-key=["\']([^"\']{20,})["\']',
+    ]:
+        m = re.search(pat, page_html, re.I)
+        if m and len(m.group(1)) > 20:
+            api_key = m.group(1)
+            break
+
+    if not api_key:
+        # Couldn't find the key — CBS may have changed the page structure.
+        # Caller will fall through to the cookie-paste error.
+        return False
+
+    # ── B: Call Gigya's REST accounts.login ──────────────────────────────────
+    try:
+        gr = requests.post(
+            _GIGYA_LOGIN_URL,
+            data={
+                "apiKey":   api_key,
+                "loginID":  username,
+                "password": password,
+                "format":   "json",
+                "include":  "profile,data,id_token",
+            },
+            headers={"User-Agent": _HEADERS["User-Agent"]},
+            timeout=15,
+        )
+        gd = gr.json()
+    except Exception:
+        return False
+
+    if gd.get("statusCode") != 200:
+        # statusCode 403 means credential / account problem (wrong password,
+        # account disabled, etc.).  Bubble that up as a user-visible error.
+        if gd.get("statusCode") == 403 or str(gd.get("errorCode", "")).startswith("4"):
+            msg = gd.get("errorMessage") or "incorrect email or password"
+            raise ValueError(
+                f"CBS Sports login failed: {msg}.\n"
+                "Please verify your email and password in Settings."
+            )
+        return False   # Unexpected Gigya error; fall through to cookie paste
+
+    uid = gd.get("UID", "")
+    sig = gd.get("UIDSignature", "")
+    ts  = gd.get("signatureTimestamp", "")
+
+    if not (uid and sig and ts):
+        return False
+
+    # ── C: Notify CBS Sports and exchange Gigya token for CBS session ────────
+    # Also scan the page HTML for any alternate notifyLogin URL
+    # (CBS may move this endpoint; prefer what they document over our hardcode).
+    notify_urls: list[str] = []
+    for pat in [r'"(https?://[^"]*notifyLogin[^"]*)"',
+                r"'(https?://[^']*notifyLogin[^']*)'",]:
+        for m in re.finditer(pat, page_html, re.I):
+            u = m.group(1)
+            if u not in notify_urls:
+                notify_urls.append(u)
+    # Always include the known-good hardcoded URL as a fallback
+    if _CBS_NOTIFY_URL not in notify_urls:
+        notify_urls.append(_CBS_NOTIFY_URL)
+
+    notify_payload = {
+        "UID":                uid,
+        "UIDSignature":       sig,
+        "signatureTimestamp": ts,
+        "xurl":               _XURL,
+        "product_abbrev":     _PRODUCT_ABBREV,
+        "master_product":     _MASTER_PRODUCT,
+    }
+
+    for url in notify_urls[:4]:
+        try:
+            session.post(url, data=notify_payload,
+                         allow_redirects=True, timeout=15)
+            _ensure_league_cookies(session)
+            test = session.get(f"{BASE_URL}/home", timeout=15)
+            if _is_authenticated(test):
+                return True
+        except Exception:
+            continue
+
+    return False
+
+
 def login(username: str, password: str) -> requests.Session:
     """Log into CBS Sports and return an authenticated session.
 
     CBS Sports login flow (as of 2026):
-      1. GET /login?product_abbrev=mgmt&xurl=...&master_product=41271
-         to seed product-specific session cookies and collect hidden form
-         fields (CSRF tokens etc.).
-      2. POST /login with 'email' + 'password' + any extracted hidden fields.
-         On success CBS redirects to xurl; on failure stays on /login.
-      3. Fix cookie domain scoping so the league subdomain also gets the
-         auth cookies (_ensure_league_cookies).
+      CBS Sports uses Gigya (SAP Customer Data Cloud) for all logins.
+      The HTML form POST at /login has no server-side effect; the real
+      auth goes through Gigya's REST API.
+
+      1. GET /login to seed session cookies and extract the Gigya API key
+         embedded in the page HTML.
+      2. (Optional) try the legacy form POST — still attempted in case CBS
+         ever re-enables it, but expected to fail.
+      3. Call _gigya_auth(): POST to Gigya's accounts.login, then POST to
+         CBS Sports' notifyLogin endpoint with the returned UID + signature.
       4. Confirm by fetching the league home page.
     """
     session = requests.Session()
     session.headers.update(_HEADERS)
 
-    # Step 1: GET the product-specific login URL to seed cookies and collect
-    # any hidden form fields (CSRF tokens, nonces, etc.)
+    # Step 1: GET login page — seeds session cookies and gives us the page
+    # HTML which contains the Gigya API key we need for step 3.
     login_get_url = (
         f"{LOGIN_URL}"
         f"?product_abbrev={_PRODUCT_ABBREV}"
         f"&xurl={requests.utils.quote(_XURL, safe='')}"
         f"&master_product={_MASTER_PRODUCT}"
     )
-    get_resp = session.get(login_get_url, timeout=15)
-    hidden   = _parse_hidden_inputs(get_resp.text)
+    get_resp  = session.get(login_get_url, timeout=15)
+    page_html = get_resp.text
+    hidden    = _parse_hidden_inputs(page_html)
 
-    # Step 2: POST credentials + any hidden form fields.
-    # Field is now 'email' (was 'userid' before 2025).
+    # Step 2: Legacy form POST (kept as a cheap first try; expected to be
+    # a no-op on the CBS Sports side since they moved to Gigya).
     payload = {
         "email":          username,
         "password":       password,
@@ -245,39 +366,43 @@ def login(username: str, password: str) -> requests.Session:
         "product_abbrev": _PRODUCT_ABBREV,
         "xurl":           _XURL,
     }
-    # Merge extracted hidden fields so CSRF tokens etc. are included.
-    # Do this after our known keys so we don't accidentally clobber them.
     for k, v in hidden.items():
         if k not in payload:
             payload[k] = v
-
     session.headers.update({
         "Content-Type": "application/x-www-form-urlencoded",
         "Referer":      login_get_url,
         "Origin":       "https://www.cbssports.com",
     })
     session.post(LOGIN_URL, data=payload, allow_redirects=True, timeout=15)
-
-    # Step 3: Re-scope cookies so ayrl.baseball.cbssports.com also gets them
     _ensure_league_cookies(session)
 
-    # Step 4: Verify by loading the league home page
+    # If the legacy form POST somehow worked, return early.
     test = session.get(f"{BASE_URL}/home", timeout=15)
-    if not _is_authenticated(test):
-        text = test.text.lower()
-        diag_parts = [f"status={test.status_code}", f"url={test.url}"]
-        if "sign in"         in text: diag_parts.append("page says 'sign in'")
-        if "/login"          in test.url: diag_parts.append("redirected to login")
-        if "forgot password" in text: diag_parts.append("shows forgot-password link")
-        diag = ";  ".join(diag_parts)
-        raise ValueError(
-            "Login failed — CBS Sports did not authenticate the session.\n\n"
-            f"Diagnostic: {diag}\n\n"
-            "If your password is correct, CBS Sports may now require a\n"
-            "browser-based login.  Use 'Paste Browser Cookies' in Settings."
-        )
+    if _is_authenticated(test):
+        return session
 
-    return session
+    # Step 3: Gigya-based auth (the actual CBS Sports login path).
+    # May raise ValueError if credentials are wrong.
+    if _gigya_auth(session, page_html, username, password):
+        return session
+
+    # Both approaches failed — build a diagnostic and tell the user to
+    # use the Paste Browser Cookies fallback.
+    text = test.text.lower()
+    diag_parts = [f"status={test.status_code}", f"url={test.url}"]
+    if "sign in"         in text: diag_parts.append("page says 'sign in'")
+    if "/login"          in test.url: diag_parts.append("redirected to login")
+    if "forgot password" in text: diag_parts.append("shows forgot-password link")
+    diag = ";  ".join(diag_parts)
+
+    raise ValueError(
+        "Login failed — CBS Sports did not authenticate the session.\n\n"
+        f"Diagnostic: {diag}\n\n"
+        "CBS Sports uses Gigya for login and the Gigya API key could not\n"
+        "be found in the login page.  Use 'Paste Browser Cookies' in Settings\n"
+        "as a reliable fallback."
+    )
 
 
 def fetch_transactions(session: requests.Session, year: int = 2025) -> str:
