@@ -5,6 +5,7 @@ Uses cookie-based session (no API key needed).
 
 import html as _html
 import http.cookiejar
+import json as _json
 import re
 import requests
 from datetime import datetime
@@ -340,23 +341,30 @@ def login(username: str, password: str) -> requests.Session:
     """Log into CBS Sports and return an authenticated session.
 
     CBS Sports login flow (as of 2026):
-      CBS Sports uses Gigya (SAP Customer Data Cloud) for all logins.
-      The HTML form POST at /login has no server-side effect; the real
-      auth goes through Gigya's REST API.
+      CBS Sports uses Next.js App Router Server Actions for authentication.
+      A plain HTML form POST is NOT sufficient; the POST must include:
 
-      1. GET /login to seed session cookies and extract the Gigya API key
-         embedded in the page HTML.
-      2. (Optional) try the legacy form POST — still attempted in case CBS
-         ever re-enables it, but expected to fail.
-      3. Call _gigya_auth(): POST to Gigya's accounts.login, then POST to
-         CBS Sports' notifyLogin endpoint with the returned UID + signature.
+        - All hidden form fields ($ACTION_KEY, $ACTION_N:0, $ACTION_N:1, etc.)
+          extracted from the GET response, with HTML entities unescaped.
+        - $ACTION_REF_N set to the action ID parsed from $ACTION_N:0 JSON
+          (normally filled in by JavaScript before submission).
+        - Next-Action: {action_id} HTTP header (required by Next.js to route
+          the request to the correct server action handler).
+        - The POST target must be the *full* login URL including query params
+          (product_abbrev, xurl, master_product) because the form action=""
+          means "same URL as the current page".
+
+      1. GET /login?... to seed session cookies and get the page HTML.
+      2. Parse hidden fields; extract the action ID from $ACTION_N:0 JSON.
+      3. POST to the same full URL with all hidden fields + credentials +
+         Next-Action header.
       4. Confirm by fetching the league home page.
     """
     session = requests.Session()
     session.headers.update(_HEADERS)
 
-    # Step 1: GET login page — seeds session cookies and gives us the page
-    # HTML which contains the Gigya API key we need for step 3.
+    # Step 1: GET login page — seeds session cookies and gives us the hidden
+    # Next.js Server Action fields we need for the POST.
     login_get_url = (
         f"{LOGIN_URL}"
         f"?product_abbrev={_PRODUCT_ABBREV}"
@@ -367,36 +375,57 @@ def login(username: str, password: str) -> requests.Session:
     page_html = get_resp.text
     hidden    = _parse_hidden_inputs(page_html)
 
-    # Step 2: Form POST.
-    # CBS Sports uses Next.js Server Actions: the form action is the current
-    # page URL (empty action attribute = same URL) and requires the hidden
-    # $ACTION_KEY / $ACTION_3:* fields to validate server-side.
-    # We must POST to the *full* URL including query params, not just the path.
-    payload = dict(hidden)   # start from form's own hidden fields (already HTML-unescaped)
+    # Step 2: Extract the Next.js Server Action ID from $ACTION_N:0.
+    # The hidden field looks like: {"id":"60f353b4...","bound":"$@1"}
+    # JavaScript normally writes this ID into $ACTION_REF_N at submit time;
+    # we must do it manually in a non-browser context.
+    action_id = ""
+    for key, val in list(hidden.items()):
+        m = re.match(r'^\$ACTION_(\d+):0$', key)
+        if m:
+            try:
+                data = _json.loads(val)
+                if isinstance(data, dict) and "id" in data:
+                    action_id = data["id"]
+                    ref_key = f"$ACTION_REF_{m.group(1)}"
+                    hidden[ref_key] = action_id   # fill what JS would normally fill
+                    break
+            except Exception:
+                pass
+
+    # Step 3: Form POST — full URL, all hidden fields, credentials.
+    # Add Next-Action header so Next.js routes the request to the handler.
+    payload = dict(hidden)
     payload["email"]    = username
     payload["password"] = password
-    session.headers.update({
+    post_headers: dict[str, str] = {
         "Content-Type": "application/x-www-form-urlencoded",
         "Referer":      login_get_url,
         "Origin":       "https://www.cbssports.com",
-    })
+    }
+    if action_id:
+        post_headers["Next-Action"] = action_id
+    session.headers.update(post_headers)
     session.post(login_get_url, data=payload, allow_redirects=True, timeout=15)
     _ensure_league_cookies(session)
 
-    # If the legacy form POST somehow worked, return early.
+    # Step 4: Confirm by fetching the league home page.
     test = session.get(f"{BASE_URL}/home", timeout=15)
     if _is_authenticated(test):
         return session
 
-    # Step 3: Gigya-based auth (the actual CBS Sports login path).
-    # May raise ValueError if credentials are wrong.
+    # Legacy fallback: try Gigya auth (no-op since CBS dropped Gigya, but
+    # harmless to attempt in case they ever re-adopt it).
     if _gigya_auth(session, page_html, username, password):
         return session
 
-    # Both approaches failed — build a diagnostic and tell the user to
-    # use the Paste Browser Cookies fallback.
+    # All approaches failed — build a diagnostic and prompt cookie-paste fallback.
     text = test.text.lower()
     diag_parts = [f"status={test.status_code}", f"url={test.url}"]
+    if action_id:
+        diag_parts.append(f"action_id={action_id[:12]}...")
+    else:
+        diag_parts.append("no action_id found in page")
     if "sign in"         in text: diag_parts.append("page says 'sign in'")
     if "/login"          in test.url: diag_parts.append("redirected to login")
     if "forgot password" in text: diag_parts.append("shows forgot-password link")
@@ -405,9 +434,11 @@ def login(username: str, password: str) -> requests.Session:
     raise ValueError(
         "Login failed — CBS Sports did not authenticate the session.\n\n"
         f"Diagnostic: {diag}\n\n"
-        "CBS Sports uses Gigya for login and the Gigya API key could not\n"
-        "be found in the login page.  Use 'Paste Browser Cookies' in Settings\n"
-        "as a reliable fallback."
+        "The automated login is unable to complete the CBS Sports sign-in flow.\n"
+        "Use 'Paste Browser Cookies' in Settings as a reliable fallback:\n"
+        "  1. Log in to CBS Sports in Chrome normally.\n"
+        "  2. Open DevTools (F12) > Network > click any request to cbssports.com.\n"
+        "  3. Copy the 'Cookie:' request header value and paste it in Settings."
     )
 
 
