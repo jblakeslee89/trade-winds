@@ -17,7 +17,11 @@ from tkinter import filedialog, messagebox, ttk
 
 # ── Local modules ──────────────────────────────────────────────────────────────
 sys.path.insert(0, str(Path(__file__).parent))
-from scraper import login, fetch_transactions, parse_transactions, filter_by_date_range
+from scraper import (
+    login, fetch_transactions, parse_transactions, filter_by_date_range,
+    session_from_cookies, session_from_saved_cookies,
+    get_session_cookies, verify_session,
+)
 from fee_calculator import build_team_summary
 from spreadsheet import generate_spreadsheet
 
@@ -511,6 +515,22 @@ class App(tk.Tk):
         self._conn_status_lbl = label(conn_row, "", font=FONT_BODY, fg=CLR_MUTED)
         self._conn_status_lbl.pack(side="left", padx=16)
 
+        # ── Paste-cookies fallback ────────────────────────────────────────────
+        fallback_card = card(f)
+        fallback_card.pack(fill="x", padx=24, pady=(10, 0))
+        fb = tk.Frame(fallback_card, bg=CLR_CARD, padx=20, pady=14)
+        fb.pack(fill="x")
+
+        label(fb, "Alternative: Paste Browser Cookies", font=FONT_H2).pack(anchor="w")
+        label(fb,
+              "If the password login above doesn't work, log into CBS Sports in Chrome,\n"
+              "navigate to ayrl.baseball.cbssports.com, then open DevTools (⌥⌘I) →\n"
+              "Network → click any request → copy the full 'Cookie:' header value.",
+              font=FONT_SMALL, fg=CLR_MUTED, justify="left").pack(anchor="w", pady=(4, 8))
+
+        big_button(fb, "📋  Paste Browser Cookies",
+                   self._do_paste_cookies, color="#636366", width=24).pack(anchor="w")
+
         # Year selector
         yr_card = card(f)
         yr_card.pack(fill="x", padx=24, pady=16)
@@ -658,8 +678,33 @@ class App(tk.Tk):
     # ── Login ──────────────────────────────────────────────────────────────────
 
     def _do_login_silent(self):
-        """Auto-login on launch without showing any prompt."""
-        self._do_login(silent=True)
+        """Auto-login on launch: try saved session cookies first, fall back to password."""
+        saved_cookies = self.cfg.get("session_cookies")
+        if saved_cookies:
+            def _try_restore():
+                try:
+                    session = session_from_saved_cookies(saved_cookies)
+                    if verify_session(session):
+                        self._session = session
+                        year = int(self._year_var.get() or datetime.now().year)
+                        self.after(0, lambda: self._set_status(
+                            f"Session restored. Loading {year} transactions..."))
+                        html = fetch_transactions(session, year)
+                        self._all_transactions = parse_transactions(html)
+                        self.after(0, lambda: self._set_connected(
+                            len(self._all_transactions), year))
+                        self.after(0, lambda: self._set_status(
+                            f"Ready! {len(self._all_transactions)} transactions loaded "
+                            f"(restored session, {year})."))
+                        return
+                except Exception:
+                    pass
+                # Saved cookies didn't work; fall back to password login
+                self._do_login(silent=True)
+
+            threading.Thread(target=_try_restore, daemon=True).start()
+        else:
+            self._do_login(silent=True)
 
     def _do_login(self, silent=False):
         username = self._username_var.get().strip()
@@ -689,10 +734,11 @@ class App(tk.Tk):
                 html = fetch_transactions(session, year)
                 self._all_transactions = parse_transactions(html)
 
-                # Save credentials
+                # Save credentials and session cookies for next launch
                 self.cfg["username"] = username
                 self.cfg["save_password"] = True
                 self.cfg["password"] = password
+                self.cfg["session_cookies"] = get_session_cookies(session)
                 save_config(self.cfg)
 
                 self.after(0, lambda: self._set_connected(
@@ -717,6 +763,73 @@ class App(tk.Tk):
                     ))
 
         threading.Thread(target=_thread, daemon=True).start()
+
+    def _do_paste_cookies(self):
+        """Open a dialog for pasting browser cookies as an auth fallback."""
+        dlg = tk.Toplevel(self)
+        dlg.title("Paste Browser Cookies")
+        dlg.configure(bg=CLR_BG)
+        dlg.resizable(True, True)
+        dlg.geometry("680x340")
+        dlg.transient(self)
+        dlg.grab_set()
+
+        tk.Frame(dlg, bg=CLR_BG, height=12).pack()
+
+        label(dlg,
+              "Paste the full Cookie header value from Chrome DevTools below.\n"
+              "It looks like:  cbss_sid=abc123; another_cookie=xyz...",
+              font=FONT_SMALL, fg=CLR_MUTED, justify="left").pack(padx=20, anchor="w")
+
+        txt = tk.Text(dlg, font=FONT_MONO, width=70, height=6,
+                      relief="solid", bd=1, wrap="word",
+                      bg=CLR_CARD, fg=CLR_TEXT,
+                      insertbackground=CLR_TEXT)
+        txt.pack(padx=20, pady=10, fill="both", expand=True)
+
+        status_lbl = label(dlg, "", font=FONT_SMALL, fg=CLR_MUTED)
+        status_lbl.pack(padx=20, anchor="w")
+
+        btn_row = tk.Frame(dlg, bg=CLR_BG)
+        btn_row.pack(padx=20, pady=(4, 14), anchor="w")
+
+        def _apply():
+            raw = txt.get("1.0", "end").strip()
+            if not raw:
+                status_lbl.config(text="Please paste cookie text first.", fg=CLR_ORANGE)
+                return
+            status_lbl.config(text="Verifying cookies…", fg=CLR_ORANGE)
+            dlg.update_idletasks()
+
+            def _thread():
+                try:
+                    session = session_from_cookies(raw)
+                    year = int(self._year_var.get() or datetime.now().year)
+                    html  = fetch_transactions(session, year)
+                    txns  = parse_transactions(html)
+                    self._session = session
+                    self._all_transactions = txns
+                    # Save cookies for next launch
+                    self.cfg["session_cookies"] = get_session_cookies(session)
+                    save_config(self.cfg)
+                    self.after(0, lambda: status_lbl.config(
+                        text=f"Connected! {len(txns)} transactions loaded.", fg=CLR_GREEN))
+                    self.after(0, lambda: self._set_connected(len(txns), year))
+                    self.after(0, lambda: self._set_status(
+                        f"Cookie login: {len(txns)} transactions loaded for {year}."))
+                    self.after(800, dlg.destroy)
+                except Exception as e:
+                    self.after(0, lambda: status_lbl.config(
+                        text=f"Failed: {e}", fg=CLR_RED))
+
+            threading.Thread(target=_thread, daemon=True).start()
+
+        big_button(btn_row, "✅  Apply Cookies", _apply,
+                   color=CLR_BLUE, width=18).pack(side="left")
+        tk.Button(btn_row, text="Cancel", font=FONT_SMALL,
+                  command=dlg.destroy, relief="flat",
+                  bg="#E5E5EA", fg=CLR_TEXT, padx=12, pady=8,
+                  cursor="hand2").pack(side="left", padx=10)
 
     # ── Preview ────────────────────────────────────────────────────────────────
 

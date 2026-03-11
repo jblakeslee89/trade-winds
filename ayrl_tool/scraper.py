@@ -3,6 +3,7 @@ CBS Sports scraper for AYRL transaction data.
 Uses cookie-based session (no API key needed).
 """
 
+import http.cookiejar
 import re
 import requests
 from datetime import datetime
@@ -18,6 +19,16 @@ TRANSACTIONS_URL = f"{BASE_URL}/transactions/all/all_but_lineup/{{year}}?print_r
 _PRODUCT_ABBREV  = "mgmt"
 _MASTER_PRODUCT  = "41271"
 _XURL            = f"{BASE_URL}/home"
+
+_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/122.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 
 class TransactionTableParser(HTMLParser):
@@ -70,37 +81,162 @@ class TransactionTableParser(HTMLParser):
                 pass
 
 
+def _parse_hidden_inputs(html: str) -> dict:
+    """Extract all hidden <input> fields from an HTML page (for CSRF tokens etc.)."""
+    fields: dict[str, str] = {}
+    for m in re.finditer(r'<input\b[^>]*/?>',  html, re.IGNORECASE):
+        tag = m.group()
+        if not re.search(r'\btype=["\']hidden["\']', tag, re.I):
+            continue
+        name_m  = re.search(r'\bname=["\']([^"\']*)["\']',  tag, re.I)
+        value_m = re.search(r'\bvalue=["\']([^"\']*)["\']', tag, re.I)
+        if name_m:
+            fields[name_m.group(1)] = value_m.group(1) if value_m else ""
+    return fields
+
+
+def _ensure_league_cookies(session: requests.Session) -> None:
+    """
+    Ensure cookies set at www.cbssports.com are also sent to the
+    league subdomain (ayrl.baseball.cbssports.com).
+
+    Per RFC 2965, a cookie with domain='www.cbssports.com' (no leading dot)
+    will NOT be sent to 'ayrl.baseball.cbssports.com'.  This function copies
+    any such cookies and re-scopes them to '.cbssports.com' so all subdomains
+    receive them.
+    """
+    to_add = []
+    for cookie in list(session.cookies):
+        dom = cookie.domain
+        if not dom:
+            continue
+        # Only touch cookies that are scoped too narrowly
+        if dom.endswith("cbssports.com") and not dom.startswith("."):
+            c = http.cookiejar.Cookie(
+                version=0,
+                name=cookie.name,
+                value=cookie.value,
+                port=None,
+                port_specified=False,
+                domain=".cbssports.com",
+                domain_specified=True,
+                domain_initial_dot=True,
+                path=cookie.path or "/",
+                path_specified=bool(cookie.path),
+                secure=cookie.secure,
+                expires=cookie.expires,
+                discard=cookie.discard,
+                comment=cookie.comment,
+                comment_url=cookie.comment_url,
+                rest={},
+            )
+            to_add.append(c)
+    for c in to_add:
+        session.cookies.set_cookie(c)
+
+
+def _is_authenticated(resp: requests.Response) -> bool:
+    """Return True if the response looks like an authenticated league page."""
+    if resp.status_code != 200:
+        return False
+    if "/login" in resp.url:
+        return False
+    text = resp.text.lower()
+    # Positive signals: content only present when logged into the league
+    positive = (
+        "trade winds" in text
+        or "transactions" in text
+        or "standings"    in text
+        or "my teams"     in text
+        or "league home"  in text
+    )
+    # Negative signals: login wall
+    negative = (
+        "forgot password" in text
+        or "create account" in text
+    )
+    return positive and not negative
+
+
+def session_from_cookies(cookie_header: str) -> requests.Session:
+    """
+    Build an authenticated session from a raw Cookie header string.
+
+    How to get this string from Chrome:
+      1. Log into CBS Sports in Chrome normally.
+      2. Navigate to ayrl.baseball.cbssports.com.
+      3. Open DevTools (F12) -> Network tab -> click any request to the site.
+      4. In Request Headers, find "Cookie: ..." and copy the full value.
+      5. Paste it here (with or without the leading "Cookie: ").
+
+    Returns an authenticated requests.Session ready to fetch transactions.
+    """
+    session = requests.Session()
+    session.headers.update(_HEADERS)
+
+    raw = cookie_header.strip()
+    if raw.lower().startswith("cookie:"):
+        raw = raw[7:].strip()
+
+    for part in raw.split(";"):
+        part = part.strip()
+        if "=" in part:
+            k, _, v = part.partition("=")
+            k, v = k.strip(), v.strip()
+            session.cookies.set(k, v, domain=".cbssports.com")
+
+    return session
+
+
+def get_session_cookies(session: requests.Session) -> dict[str, str]:
+    """Return all session cookies as a plain dict (for saving to config)."""
+    return {c.name: c.value for c in session.cookies}
+
+
+def session_from_saved_cookies(cookies: dict[str, str]) -> requests.Session:
+    """Restore a session from a cookie dict previously returned by get_session_cookies()."""
+    header = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    return session_from_cookies(header)
+
+
+def verify_session(session: requests.Session) -> bool:
+    """Quick check: is this session still authenticated against the league?"""
+    try:
+        resp = session.get(f"{BASE_URL}/home", timeout=12)
+        return _is_authenticated(resp)
+    except Exception:
+        return False
+
+
 def login(username: str, password: str) -> requests.Session:
     """Log into CBS Sports and return an authenticated session.
 
     CBS Sports login flow (as of 2026):
       1. GET /login?product_abbrev=mgmt&xurl=...&master_product=41271
-         to seed product-specific session cookies.
-      2. POST /login with 'email' + 'password' (field was 'userid' before).
+         to seed product-specific session cookies and collect hidden form
+         fields (CSRF tokens etc.).
+      2. POST /login with 'email' + 'password' + any extracted hidden fields.
          On success CBS redirects to xurl; on failure stays on /login.
-      3. Confirm by fetching the league home page.
+      3. Fix cookie domain scoping so the league subdomain also gets the
+         auth cookies (_ensure_league_cookies).
+      4. Confirm by fetching the league home page.
     """
     session = requests.Session()
-    session.headers.update({
-        "User-Agent": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/122.0.0.0 Safari/537.36"
-        ),
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-    })
+    session.headers.update(_HEADERS)
 
-    # Step 1: GET the product-specific login URL to seed cookies/state
+    # Step 1: GET the product-specific login URL to seed cookies and collect
+    # any hidden form fields (CSRF tokens, nonces, etc.)
     login_get_url = (
         f"{LOGIN_URL}"
         f"?product_abbrev={_PRODUCT_ABBREV}"
         f"&xurl={requests.utils.quote(_XURL, safe='')}"
         f"&master_product={_MASTER_PRODUCT}"
     )
-    session.get(login_get_url, timeout=15)
+    get_resp = session.get(login_get_url, timeout=15)
+    hidden   = _parse_hidden_inputs(get_resp.text)
 
-    # Step 2: POST credentials. Field is now 'email', not 'userid'.
+    # Step 2: POST credentials + any hidden form fields.
+    # Field is now 'email' (was 'userid' before 2025).
     payload = {
         "email":          username,
         "password":       password,
@@ -109,6 +245,12 @@ def login(username: str, password: str) -> requests.Session:
         "product_abbrev": _PRODUCT_ABBREV,
         "xurl":           _XURL,
     }
+    # Merge extracted hidden fields so CSRF tokens etc. are included.
+    # Do this after our known keys so we don't accidentally clobber them.
+    for k, v in hidden.items():
+        if k not in payload:
+            payload[k] = v
+
     session.headers.update({
         "Content-Type": "application/x-www-form-urlencoded",
         "Referer":      login_get_url,
@@ -116,11 +258,23 @@ def login(username: str, password: str) -> requests.Session:
     })
     session.post(LOGIN_URL, data=payload, allow_redirects=True, timeout=15)
 
-    # Step 3: Verify by loading the league home page
+    # Step 3: Re-scope cookies so ayrl.baseball.cbssports.com also gets them
+    _ensure_league_cookies(session)
+
+    # Step 4: Verify by loading the league home page
     test = session.get(f"{BASE_URL}/home", timeout=15)
-    if "sign in" in test.text.lower() and "trade winds" not in test.text.lower():
+    if not _is_authenticated(test):
+        text = test.text.lower()
+        diag_parts = [f"status={test.status_code}", f"url={test.url}"]
+        if "sign in"         in text: diag_parts.append("page says 'sign in'")
+        if "/login"          in test.url: diag_parts.append("redirected to login")
+        if "forgot password" in text: diag_parts.append("shows forgot-password link")
+        diag = ";  ".join(diag_parts)
         raise ValueError(
-            "Login failed — please check your CBS Sports email and password."
+            "Login failed — CBS Sports did not authenticate the session.\n\n"
+            f"Diagnostic: {diag}\n\n"
+            "If your password is correct, CBS Sports may now require a\n"
+            "browser-based login.  Use 'Paste Browser Cookies' in Settings."
         )
 
     return session
