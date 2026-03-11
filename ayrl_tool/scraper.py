@@ -3,6 +3,7 @@ CBS Sports scraper for AYRL transaction data.
 Uses cookie-based session (no API key needed).
 """
 
+import html as _html
 import http.cookiejar
 import re
 import requests
@@ -87,17 +88,27 @@ class TransactionTableParser(HTMLParser):
                 pass
 
 
-def _parse_hidden_inputs(html: str) -> dict:
-    """Extract all hidden <input> fields from an HTML page (for CSRF tokens etc.)."""
+def _parse_hidden_inputs(raw_html: str) -> dict:
+    """
+    Extract all hidden <input> fields from an HTML page.
+
+    Handles both quote styles (double and single) and HTML-unescapes the
+    extracted values so that JSON content like {"key":"val"} is sent to
+    the server correctly instead of as &quot;-encoded entities.
+    """
     fields: dict[str, str] = {}
-    for m in re.finditer(r'<input\b[^>]*/?>',  html, re.IGNORECASE):
+    for m in re.finditer(r'<input\b[^>]*/?>',  raw_html, re.IGNORECASE):
         tag = m.group()
         if not re.search(r'\btype=["\']hidden["\']', tag, re.I):
             continue
-        name_m  = re.search(r'\bname=["\']([^"\']*)["\']',  tag, re.I)
-        value_m = re.search(r'\bvalue=["\']([^"\']*)["\']', tag, re.I)
-        if name_m:
-            fields[name_m.group(1)] = value_m.group(1) if value_m else ""
+        name_m = re.search(r'\bname=["\']([^"\']*)["\']', tag, re.I)
+        if not name_m:
+            continue
+        # Try double-quoted value first, then single-quoted
+        value_m = (re.search(r'\bvalue="([^"]*)"', tag) or
+                   re.search(r"\bvalue='([^']*)'", tag))
+        raw_val = value_m.group(1) if value_m else ""
+        fields[name_m.group(1)] = _html.unescape(raw_val)
     return fields
 
 
@@ -356,25 +367,20 @@ def login(username: str, password: str) -> requests.Session:
     page_html = get_resp.text
     hidden    = _parse_hidden_inputs(page_html)
 
-    # Step 2: Legacy form POST (kept as a cheap first try; expected to be
-    # a no-op on the CBS Sports side since they moved to Gigya).
-    payload = {
-        "email":          username,
-        "password":       password,
-        "refPage":        _XURL,
-        "master_product": _MASTER_PRODUCT,
-        "product_abbrev": _PRODUCT_ABBREV,
-        "xurl":           _XURL,
-    }
-    for k, v in hidden.items():
-        if k not in payload:
-            payload[k] = v
+    # Step 2: Form POST.
+    # CBS Sports uses Next.js Server Actions: the form action is the current
+    # page URL (empty action attribute = same URL) and requires the hidden
+    # $ACTION_KEY / $ACTION_3:* fields to validate server-side.
+    # We must POST to the *full* URL including query params, not just the path.
+    payload = dict(hidden)   # start from form's own hidden fields (already HTML-unescaped)
+    payload["email"]    = username
+    payload["password"] = password
     session.headers.update({
         "Content-Type": "application/x-www-form-urlencoded",
         "Referer":      login_get_url,
         "Origin":       "https://www.cbssports.com",
     })
-    session.post(LOGIN_URL, data=payload, allow_redirects=True, timeout=15)
+    session.post(login_get_url, data=payload, allow_redirects=True, timeout=15)
     _ensure_league_cookies(session)
 
     # If the legacy form POST somehow worked, return early.
