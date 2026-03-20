@@ -117,7 +117,8 @@ class EvalResult:
     sgp_delta:          dict[str, float]    # per-category + total_sgp_delta
     bid_cost:           Optional[int]       # AYRL units you're bidding
     unit_value_in:      float               # what player_in is worth
-    ev_units:           Optional[float]     # unit_value_in - bid_cost
+    unit_value_out:     float               # what player_out is worth (0 if no drop)
+    ev_units:           Optional[float]     # value_in - value_out - bid_cost
     ev_verdict:         str                 # "Positive EV", "Negative EV", "Fair value", "N/A"
     opponent_impacts:   list[OpponentImpact] = field(default_factory=list)
     standings_context:  Optional[object]    = None  # StandingsContext if available
@@ -696,12 +697,24 @@ def _build_summary(result: EvalResult) -> list[str]:
 
     lines.append("")
     if result.player_in:
-        lines.append(f"Unit value (what {result.player_in.name} is worth):  {result.unit_value_in:.1f} units")
+        lines.append(f"Value of {result.player_in.name}:  {result.unit_value_in:.1f} units")
+    if result.player_out:
+        out_val = result.player_out.unit_value
+        lines.append(f"Value of {result.player_out.name}:  {out_val:.1f} units")
     if result.bid_cost is not None:
-        lines.append(f"Your bid:                                    {result.bid_cost} units")
+        lines.append(f"Your bid:  {result.bid_cost} units")
     if result.ev_units is not None:
         sign = "+" if result.ev_units >= 0 else ""
-        lines.append(f"EV:                                          {sign}{result.ev_units:.1f} units  [{result.ev_verdict}]")
+        # Show the math
+        parts = []
+        if result.player_in:
+            parts.append(f"{result.unit_value_in:.0f}")
+        if result.player_out:
+            parts.append(f"- {result.player_out.unit_value:.0f} drop")
+        if result.bid_cost:
+            parts.append(f"- {result.bid_cost} bid")
+        math_str = f"  ({' '.join(parts)})" if len(parts) > 1 else ""
+        lines.append(f"EV:  {sign}{result.ev_units:.1f} units  [{result.ev_verdict}]{math_str}")
 
     bidders = [o for o in result.opponent_impacts if o.likely_to_bid]
     if bidders:
@@ -842,10 +855,14 @@ def evaluate_move(
         sgp_delta["total_sgp_delta"] = -sgp["total_sgp"]
 
     # Unit value and EV
-    unit_value_in = p_in.unit_value if p_in else 0.0
+    # EV = (value gained) - (value lost) - (bid cost)
+    # value gained = unit value of player you're adding
+    # value lost   = unit value of player you're dropping
+    unit_value_in  = p_in.unit_value  if p_in  else 0.0
+    unit_value_out = p_out.unit_value if p_out else 0.0
     ev_units = None
-    if bid_cost is not None and p_in is not None:
-        ev_units = unit_value_in - bid_cost
+    if p_in is not None:
+        ev_units = unit_value_in - unit_value_out - (bid_cost or 0)
 
     # Opponent impact
     opponent_impacts: list[OpponentImpact] = []
@@ -914,6 +931,7 @@ def evaluate_move(
         sgp_delta        = sgp_delta,
         bid_cost         = bid_cost,
         unit_value_in    = unit_value_in,
+        unit_value_out   = unit_value_out,
         ev_units         = ev_units,
         ev_verdict       = _ev_verdict(ev_units),
         opponent_impacts = opponent_impacts,

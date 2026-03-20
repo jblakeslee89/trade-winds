@@ -462,8 +462,17 @@ class MovesTab(ctk.CTkFrame):
                     use_ros         = use_ros,
                 )
                 text    = _result_to_text(result)
-                verdict = result.ev_verdict
-                color   = _color_ev(verdict)
+                # Build verdict with EV number and SGP delta
+                ev = result.ev_units
+                sgp_total = result.sgp_delta.get("total_sgp_delta", 0.0)
+                if ev is not None:
+                    ev_sign = "+" if ev >= 0 else ""
+                    sgp_sign = "+" if sgp_total >= 0 else ""
+                    verdict = f"{result.ev_verdict}  ({ev_sign}{ev:.0f} units / {sgp_sign}{sgp_total:.1f} SGP)"
+                else:
+                    sgp_sign = "+" if sgp_total >= 0 else ""
+                    verdict = f"{sgp_sign}{sgp_total:.1f} SGP"
+                color   = _color_ev(result.ev_verdict)
                 self.after(0, lambda: self._on_pickup_done(text, verdict, color))
             except Exception as exc:
                 msg = f"Error: {exc}"
