@@ -23,7 +23,7 @@ import customtkinter as ctk
 
 from dashboard.theme import (
     BG_MAIN, BG_PANEL, BG_INPUT, BG_HOVER,
-    BLUE, GOLD, RED,
+    BLUE, GOLD, RED, NAVY,
     FG_PRIMARY, FG_DIM,
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
@@ -122,6 +122,7 @@ class DataTab(ctk.CTkFrame):
         self._build_ros_section(scroll)
         self._build_cbs_history_section(scroll)
         self._build_roster_section(scroll)
+        self._build_share_section(scroll)
 
         # ── Log output ────────────────────────────────────────────────────
         self._output = ctk.CTkTextbox(
@@ -737,6 +738,140 @@ class DataTab(ctk.CTkFrame):
                 self.after(0, lambda: self._btn_roster.configure(state="normal"))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # ── Share Updates (git commit + push data only) ────────────────────────────
+
+    def _build_share_section(self, parent):
+        card = _section_card(parent, "SHARE DATA UPDATES")
+
+        ctk.CTkLabel(
+            card,
+            text=(
+                "After refreshing projections, rosters, or transactions, publish\n"
+                "the updated data so both owners see the same numbers."
+            ),
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w", justify="left",
+        ).pack(anchor="w", padx=14, pady=(0, 6))
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=14, pady=(0, 4))
+
+        self._btn_share = ctk.CTkButton(
+            btn_row, text="Publish Data Updates",
+            width=220, font=FONT_BODY,
+            fg_color=GOLD, hover_color="#D4911F", text_color="#1B2A5E",
+            command=self._run_share,
+        )
+        self._btn_share.pack(side="left", padx=(0, 16))
+
+        self._share_status_var = ctk.StringVar(value="")
+        ctk.CTkLabel(
+            btn_row, textvariable=self._share_status_var,
+            font=FONT_SMALL, text_color=GOLD, anchor="w",
+        ).pack(side="left")
+
+        # Show last sync info
+        self._share_info_var = ctk.StringVar(value=self._share_info())
+        ctk.CTkLabel(
+            card, textvariable=self._share_info_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).pack(anchor="w", padx=14, pady=(0, 12))
+
+    @staticmethod
+    def _share_info() -> str:
+        """Show when data was last published."""
+        try:
+            import subprocess
+            result = subprocess.run(
+                ["git", "log", "-1", "--format=%cd", "--date=relative",
+                 "--", "move_evaluator/data/"],
+                cwd=str(_ROOT), capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return f"Data last published: {result.stdout.strip()}"
+            return "Data has not been published yet."
+        except Exception:
+            return ""
+
+    def _run_share(self):
+        """Commit and push only data files (projections, league history, draft log)."""
+        self._btn_share.configure(state="disabled")
+        self._share_status_var.set("Publishing...")
+        self._append_log("\nPublishing data updates...\n")
+
+        def worker():
+            import subprocess
+
+            def _git(*args, timeout=15):
+                r = subprocess.run(
+                    ["git"] + list(args),
+                    cwd=str(_ROOT), capture_output=True, text=True, timeout=timeout,
+                )
+                return r.returncode, (r.stdout + r.stderr).strip()
+
+            try:
+                # Check if remote exists
+                code, out = _git("remote")
+                if code != 0 or "origin" not in out:
+                    self.after(0, lambda: self._share_done(
+                        "No remote configured. Ask John to set up GitHub."
+                    ))
+                    return
+
+                # Stage ONLY data files (never code)
+                data_paths = [
+                    "move_evaluator/data/projections/",
+                    "move_evaluator/data/league_history/",
+                    "move_evaluator/data/draft_log/",
+                    "move_evaluator/data/il_history/",
+                ]
+                staged_any = False
+                for path in data_paths:
+                    code, _ = _git("add", path)
+                    if code == 0:
+                        staged_any = True
+
+                # Check if there's anything to commit
+                code, diff = _git("diff", "--cached", "--stat")
+                if not diff.strip():
+                    self.after(0, lambda: self._share_done("Already up to date. No new data to publish."))
+                    return
+
+                self.after(0, lambda: self._append_log(f"Staged changes:\n{diff}\n"))
+
+                # Commit with descriptive message
+                import datetime as _dt
+                timestamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+                code, out = _git("commit", "-m", f"Data refresh ({timestamp})")
+                if code != 0:
+                    self.after(0, lambda: self._share_done(f"Commit failed: {out}"))
+                    return
+
+                self.after(0, lambda: self._append_log("Committed. Pushing to GitHub...\n"))
+
+                # Push
+                code, out = _git("push", "origin", "main", timeout=30)
+                if code != 0:
+                    # Try pulling first then pushing (in case other user pushed)
+                    self.after(0, lambda: self._append_log("Push failed. Pulling latest first...\n"))
+                    _git("pull", "--ff-only", "origin", "main", timeout=30)
+                    code, out = _git("push", "origin", "main", timeout=30)
+
+                if code == 0:
+                    self.after(0, lambda: self._share_done("Data published successfully."))
+                else:
+                    self.after(0, lambda: self._share_done(f"Push failed: {out}"))
+
+            except Exception as exc:
+                self.after(0, lambda: self._share_done(f"Error: {exc}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _share_done(self, msg: str):
+        self._btn_share.configure(state="normal")
+        self._share_status_var.set(msg)
+        self._share_info_var.set(self._share_info())
+        self._append_log(f"{msg}\n")
 
     # ── Stats refresh (pybaseball / MLB API / NFBC) ───────────────────────────
 

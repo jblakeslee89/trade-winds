@@ -79,7 +79,19 @@ git pull --ff-only origin main 2>/dev/null &
 python3 -m dashboard.main
 LAUNCHER
 chmod +x "$SHORTCUT"
-echo "  ✓  Desktop shortcut created"
+echo "  ✓  Dashboard shortcut created"
+
+# Draft Tracker shortcut
+DRAFT_SHORTCUT="$HOME/Desktop/AYRL Draft Tracker.command"
+cat > "$DRAFT_SHORTCUT" << 'LAUNCHER2'
+#!/bin/bash
+cd "$HOME/trade-winds"
+git pull --ff-only origin main 2>/dev/null &
+cd move_evaluator
+python3 app_draft.py
+LAUNCHER2
+chmod +x "$DRAFT_SHORTCUT"
+echo "  ✓  Draft Tracker shortcut created"
 
 # ── Step 6: Set up CBS credentials (if not already configured) ──────────────
 CONFIG="$HOME/.ayrl_tool_config.json"
@@ -112,7 +124,12 @@ echo ""
 echo "  ═══════════════════════════════════════"
 echo "  ✅  Setup complete!"
 echo ""
-echo "  To launch: double-click 'Trade Winds Dashboard' on your Desktop"
-echo "  Or run:    cd ~/trade-winds && python3 -m dashboard.main"
+echo "  Two shortcuts on your Desktop:"
+echo "    1. Trade Winds Dashboard  (main app)"
+echo "    2. AYRL Draft Tracker     (draft day)"
+echo ""
+echo "  Or run manually:"
+echo "    cd ~/trade-winds && python3 -m dashboard.main"
+echo "    cd ~/trade-winds/move_evaluator && python3 app_draft.py"
 echo "  ═══════════════════════════════════════"
 echo ""
