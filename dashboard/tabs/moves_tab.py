@@ -1039,17 +1039,23 @@ class MovesTab(ctk.CTkFrame):
                             + sum(r.sgp_delta for r in add_results)
                             + sum(r.sgp_delta for r in activate_results)
                         )
+                        sgp_sign = "+" if combined >= 0 else ""
                         if combined > 0.5:
-                            verdict = "Chain Win (net positive)"
+                            verdict = f"Chain Win  ({sgp_sign}{combined:.1f} SGP)"
                         elif combined < -0.5:
-                            verdict = "Chain Loss (net negative)"
+                            verdict = f"Chain Loss  ({sgp_sign}{combined:.1f} SGP)"
                         else:
-                            verdict = "Fair (chain net)"
+                            verdict = f"Fair (chain net {sgp_sign}{combined:.1f} SGP)"
                         color = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
                         self.after(0, lambda: self._on_trade_done(text, verdict, color))
                         return
 
-                verdict = result["verdict"]
+                sgp = result["sgp_delta"]
+                uv = result["unit_value_delta"]
+                sgp_sign = "+" if sgp >= 0 else ""
+                uv_sign = "+" if uv >= 0 else ""
+                base = result["verdict"].split("(")[0].strip()
+                verdict = f"{base}  ({sgp_sign}{sgp:.1f} SGP / {uv_sign}{uv:.0f} units)"
                 color = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
                 self.after(0, lambda: self._on_trade_done(text, verdict, color))
             except Exception as exc:
