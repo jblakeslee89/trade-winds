@@ -425,9 +425,8 @@ class MovesTab(ctk.CTkFrame):
         )
         self._output_pickup.pack(fill="both", expand=True, padx=12, pady=(0, 12))
 
-        # Enter key bindings
-        for entry in (self._entry_in, self._entry_out, self._entry_bid):
-            entry.bind("<Return>", lambda e: self._run_pickup_eval())
+        # Only the bid field triggers evaluate on Return (it's not autocomplete)
+        self._entry_bid.bind("<Return>", lambda e: self._run_pickup_eval())
 
     def _run_pickup_eval(self):
         player_in  = self._entry_in.get().strip()  or None
@@ -722,8 +721,9 @@ class MovesTab(ctk.CTkFrame):
         )
         self._output_trade.pack(fill="both", expand=True, padx=12, pady=(0, 12))
 
-        self._entry_trade_out.bind("<Return>", lambda e: self._run_trade_eval())
-        self._entry_trade_in.bind("<Return>",  lambda e: self._run_trade_eval())
+        # No Return-to-evaluate binding on trade fields.
+        # Return is used by autocomplete to accept a suggestion.
+        # User clicks "Evaluate Trade" button when ready.
 
     # ── Three-team toggle ─────────────────────────────────────────────
 
