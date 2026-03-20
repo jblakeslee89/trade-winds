@@ -197,8 +197,10 @@ def _clean_name(s: pd.Series) -> pd.Series:
     )
 
 
-def _normalize_input_name(name: str) -> str:
+def _normalize_input_name(name) -> str:
     """Apply the same normalization as _clean_name to a single input string."""
+    if not isinstance(name, str):
+        return ""
     import unicodedata
     nfkd = unicodedata.normalize("NFKD", name)
     ascii_name = nfkd.encode("ascii", errors="ignore").decode("ascii")
