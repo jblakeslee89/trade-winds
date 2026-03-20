@@ -14,17 +14,17 @@ venv/
 .venv/
 env/
 
-# Trained ML models (large binary files, regenerated on first run)
+# Trained ML models (large binary files, auto-regenerate on first run)
 move_evaluator/models/*.pkl
 
-# Fangraphs projection CSVs (downloaded fresh each season, not source code)
-move_evaluator/data/*.csv
-
-# Cached roster and profile JSON (fetched live from CBS)
+# Cached roster and profile JSON (fetched live from CBS per-user)
 move_evaluator/data/rosters/
 move_evaluator/data/profiles/
 
-# Credentials and config
+# IL cache (fetched live from MLB API, short TTL)
+move_evaluator/data/il_history/current_il_*.json
+
+# Credentials and config (per-user, never commit)
 .ayrl_tool_config.json
 ~/.ayrl_tool_config.json
 *.env
@@ -48,8 +48,22 @@ Trade_Winds_Scrape/.Rhistory
 *.log
 /tmp/
 
-# Excel output files (generated artifacts)
-*.xlsx
+# Excel output files (generated artifacts, except cheat sheet)
+output_*.xlsx
+moves_and_money_*.xlsx
 
 # App bundle (built artifact, not source)
 *.app/
+
+# Claude Code local settings
+.claude/
+
+# Statcast and prospect data (large, fetched on demand)
+move_evaluator/data/statcast/
+move_evaluator/data/prospects/
+
+# NFBC ADP (fetched on demand)
+move_evaluator/data/nfbc_adp/
+
+# Node artifacts (from docx builder)
+node_modules/

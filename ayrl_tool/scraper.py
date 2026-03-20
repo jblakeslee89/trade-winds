@@ -89,14 +89,25 @@ class TransactionTableParser(HTMLParser):
                 pass
 
 
-def _parse_hidden_inputs(raw_html: str) -> dict:
+def _parse_hidden_inputs(raw_html: str, form_selector: str | None = None) -> dict:
     """
-    Extract all hidden <input> fields from an HTML page.
+    Extract hidden <input> fields from an HTML page.
+
+    If *form_selector* is given (e.g. ``'data-id="login-form"'``), only
+    hidden inputs inside that ``<form>`` are returned.  Otherwise all
+    hidden inputs on the page are collected.
 
     Handles both quote styles (double and single) and HTML-unescapes the
     extracted values so that JSON content like {"key":"val"} is sent to
     the server correctly instead of as &quot;-encoded entities.
     """
+    # Optionally narrow to a single form
+    if form_selector:
+        pat = rf'<form\s[^>]*{re.escape(form_selector)}[^>]*>(.*?)</form>'
+        fm = re.search(pat, raw_html, re.DOTALL | re.I)
+        if fm:
+            raw_html = fm.group(1)
+
     fields: dict[str, str] = {}
     for m in re.finditer(r'<input\b[^>]*/?>',  raw_html, re.IGNORECASE):
         tag = m.group()
@@ -168,10 +179,11 @@ def _is_authenticated(resp: requests.Response) -> bool:
         or "my teams"     in text
         or "league home"  in text
     )
-    # Negative signals: login wall
+    # Negative signals: the main login form (not footer links).
+    # "Forgot Password" appears in the site footer on all pages, so we
+    # check for the login form input instead.
     negative = (
-        "forgot password" in text
-        or "create account" in text
+        'name="email"' in resp.text and 'type="password"' in resp.text
     )
     return positive and not negative
 
@@ -224,6 +236,87 @@ def verify_session(session: requests.Session) -> bool:
         return _is_authenticated(resp)
     except Exception:
         return False
+
+
+def session_from_browser() -> requests.Session | None:
+    """
+    Build an authenticated session by reading cookies from the user's
+    Chrome browser.
+
+    Tries two libraries in order:
+      1. ``pycookiecheat`` (lighter, reads Chrome's cookie SQLite directly)
+      2. ``browser_cookie3`` (broader browser support)
+
+    The user must be logged into CBS Sports in Chrome.  This reads the
+    cookie database directly (no credentials needed, no CAPTCHA issues).
+
+    Returns an authenticated Session, or None if the cookies are missing
+    or expired.
+    """
+    # Try pycookiecheat first (more reliable cookie decryption on macOS)
+    try:
+        from pycookiecheat import chrome_cookies
+        cookies = chrome_cookies("https://ayrl.baseball.cbssports.com")
+        if cookies:
+            session = requests.Session()
+            session.cookies.update(cookies)
+            session.headers.update(_HEADERS)
+            if verify_session(session):
+                return session
+    except Exception:
+        pass
+
+    # Fallback to browser_cookie3
+    try:
+        import browser_cookie3
+        cj = browser_cookie3.chrome(domain_name=".cbssports.com")
+        session = requests.Session()
+        session.cookies = cj
+        session.headers.update(_HEADERS)
+        if verify_session(session):
+            return session
+    except Exception:
+        pass
+
+    return None
+
+
+def session_from_webview() -> requests.Session | None:
+    """
+    Open an embedded browser window (pywebview) so the user can log into
+    CBS Sports interactively.  Once the webview navigates to the league
+    home page, extract the cookies and return an authenticated session.
+
+    Uses the system WebKit engine on macOS (no Chrome/Safari dependency).
+    Runs in a subprocess because both pywebview and Tkinter require the
+    main thread on macOS.
+
+    Returns an authenticated Session, or None if the user closed the
+    window before completing login.
+    """
+    import subprocess, sys, os
+
+    helper = os.path.join(os.path.dirname(__file__), "_webview_login.py")
+    if not os.path.exists(helper):
+        return None
+
+    try:
+        result = subprocess.run(
+            [sys.executable, helper],
+            capture_output=True, text=True, timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+
+    raw_cookie = result.stdout.strip()
+    if not raw_cookie or result.returncode != 0:
+        return None
+
+    session = session_from_cookies(raw_cookie)
+    _ensure_league_cookies(session)
+    if verify_session(session):
+        return session
+    return None
 
 
 def _gigya_auth(
@@ -337,34 +430,38 @@ def _gigya_auth(
     return False
 
 
-def login(username: str, password: str) -> requests.Session:
+def login(username: str, password: str,
+          use_webview: bool = False) -> requests.Session:
     """Log into CBS Sports and return an authenticated session.
 
-    CBS Sports login flow (as of 2026):
-      CBS Sports uses Next.js App Router Server Actions for authentication.
-      A plain HTML form POST is NOT sufficient; the POST must include:
+    Tries these approaches in order:
 
-        - All hidden form fields ($ACTION_KEY, $ACTION_N:0, $ACTION_N:1, etc.)
-          extracted from the GET response, with HTML entities unescaped.
-        - $ACTION_REF_N set to the action ID parsed from $ACTION_N:0 JSON
-          (normally filled in by JavaScript before submission).
-        - Next-Action: {action_id} HTTP header (required by Next.js to route
-          the request to the correct server action handler).
-        - The POST target must be the *full* login URL including query params
-          (product_abbrev, xurl, master_product) because the form action=""
-          means "same URL as the current page".
+      1. **Chrome cookie extraction** (silent): reads CBS cookies straight
+         from the user's Chrome browser.  Instant, no CAPTCHA issues.
+      2. **Webview login** (if *use_webview* is True): opens an embedded
+         browser window for the user to log in interactively.  Works
+         with any browser/OS since it uses the system WebKit engine.
+      3. **Next.js Server Action POST**: submits the login form
+         programmatically.  Works when CBS does not present a CAPTCHA.
+      4. **Gigya auth** (legacy, kept as harmless fallback).
 
-      1. GET /login?... to seed session cookies and get the page HTML.
-      2. Parse hidden fields; extract the action ID from $ACTION_N:0 JSON.
-      3. POST to the same full URL with all hidden fields + credentials +
-         Next-Action header.
-      4. Confirm by fetching the league home page.
+    If all fail, raises ``ValueError`` with fallback instructions.
     """
+    # ── 1. Try Chrome cookie extraction (most reliable, silent) ──────
+    browser_session = session_from_browser()
+    if browser_session is not None:
+        return browser_session
+
+    # ── 2. Webview interactive login ─────────────────────────────────
+    if use_webview:
+        wv_session = session_from_webview()
+        if wv_session is not None:
+            return wv_session
+
+    # ── 2. Next.js Server Action POST ────────────────────────────────
     session = requests.Session()
     session.headers.update(_HEADERS)
 
-    # Step 1: GET login page — seeds session cookies and gives us the hidden
-    # Next.js Server Action fields we need for the POST.
     login_get_url = (
         f"{LOGIN_URL}"
         f"?product_abbrev={_PRODUCT_ABBREV}"
@@ -373,12 +470,12 @@ def login(username: str, password: str) -> requests.Session:
     )
     get_resp  = session.get(login_get_url, timeout=15)
     page_html = get_resp.text
-    hidden    = _parse_hidden_inputs(page_html)
 
-    # Step 2: Extract the Next.js Server Action ID from $ACTION_N:0.
-    # The hidden field looks like: {"id":"60f353b4...","bound":"$@1"}
-    # JavaScript normally writes this ID into $ACTION_REF_N at submit time;
-    # we must do it manually in a non-browser context.
+    # Only extract hidden fields from the login form (there are multiple
+    # forms on the page with different Server Actions).
+    hidden = _parse_hidden_inputs(page_html, form_selector='data-id="login-form"')
+
+    # Extract the Next.js Server Action ID from $ACTION_N:0.
     action_id = ""
     for key, val in list(hidden.items()):
         m = re.match(r'^\$ACTION_(\d+):0$', key)
@@ -388,57 +485,40 @@ def login(username: str, password: str) -> requests.Session:
                 if isinstance(data, dict) and "id" in data:
                     action_id = data["id"]
                     ref_key = f"$ACTION_REF_{m.group(1)}"
-                    hidden[ref_key] = action_id   # fill what JS would normally fill
+                    hidden[ref_key] = action_id
                     break
             except Exception:
                 pass
 
-    # Step 3: Form POST — full URL, all hidden fields, credentials.
-    # Add Next-Action header so Next.js routes the request to the handler.
     payload = dict(hidden)
     payload["email"]    = username
     payload["password"] = password
+
+    multipart = {k: (None, v) for k, v in payload.items()}
     post_headers: dict[str, str] = {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Referer":      login_get_url,
-        "Origin":       "https://www.cbssports.com",
+        "Referer":  login_get_url,
+        "Origin":   "https://www.cbssports.com",
     }
     if action_id:
         post_headers["Next-Action"] = action_id
-    session.headers.update(post_headers)
-    session.post(login_get_url, data=payload, allow_redirects=True, timeout=15)
+
+    session.post(login_get_url, files=multipart, headers=post_headers,
+                 allow_redirects=True, timeout=15)
     _ensure_league_cookies(session)
 
-    # Step 4: Confirm by fetching the league home page.
     test = session.get(f"{BASE_URL}/home", timeout=15)
     if _is_authenticated(test):
         return session
 
-    # Legacy fallback: try Gigya auth (no-op since CBS dropped Gigya, but
-    # harmless to attempt in case they ever re-adopt it).
+    # ── 4. Legacy Gigya fallback ─────────────────────────────────────
     if _gigya_auth(session, page_html, username, password):
         return session
 
-    # All approaches failed — build a diagnostic and prompt cookie-paste fallback.
-    text = test.text.lower()
-    diag_parts = [f"status={test.status_code}", f"url={test.url}"]
-    if action_id:
-        diag_parts.append(f"action_id={action_id[:12]}...")
-    else:
-        diag_parts.append("no action_id found in page")
-    if "sign in"         in text: diag_parts.append("page says 'sign in'")
-    if "/login"          in test.url: diag_parts.append("redirected to login")
-    if "forgot password" in text: diag_parts.append("shows forgot-password link")
-    diag = ";  ".join(diag_parts)
-
+    # ── All approaches exhausted ─────────────────────────────────────
     raise ValueError(
-        "Login failed — CBS Sports did not authenticate the session.\n\n"
-        f"Diagnostic: {diag}\n\n"
-        "The automated login is unable to complete the CBS Sports sign-in flow.\n"
-        "Use 'Paste Browser Cookies' in Settings as a reliable fallback:\n"
-        "  1. Log in to CBS Sports in Chrome normally.\n"
-        "  2. Open DevTools (F12) > Network > click any request to cbssports.com.\n"
-        "  3. Copy the 'Cookie:' request header value and paste it in Settings."
+        "Login failed. CBS Sports requires CAPTCHA validation,\n"
+        "which blocks automated sign-in.\n\n"
+        "Click 'Log In with Browser' to sign in through a browser window."
     )
 
 

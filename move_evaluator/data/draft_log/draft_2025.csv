@@ -1,0 +1,225 @@
+position,team,price,player_name
+C,Hanover Shoes,17,Will Smith
+C,Hanover Shoes,5,William Amaya
+C,Trade Winds,2,Bo Naylor
+C,Trade Winds,1,Baldwin
+C,Stompers,18,Yainer Diaz
+C,Stompers,10,Austin Wells
+C,Legacy,4,Sean Murphy
+C,Gems,13,Eugenio Suarez
+C,Gems,15,Cal Raleigh
+C,Lancers,19,Adley Rutschman
+C,Lancers,1,Mitch Garver
+C,Bombers,6,Ryan Jeffers
+C,Bombers,3,Alejandro Kirk
+C,White Knights,5,Jonah Heim
+C,Boulders,11,J.T. Realmuto
+C,Globetrotters,3,Joey Bart
+C,Globetrotters,18,Salvador Perez
+C,Big Reds Roids,7,Tyler Stephenson
+C,Yankees,24,Willson Contreras
+C,Yankees,5,Will Smith
+C,OGs,8,Gabriel Moreno
+1B,Hanover Shoes,10,Paul Goldschmidt
+1B,Trade Winds,17,Christian Walker
+1B,Stompers,12,Vinnie Pasquantino
+1B,Legacy,6,Keibert Ruiz
+1B,Gems,20,Josh Naylor
+1B,Lancers,23,Pete Alonso
+1B,Bombers,29,Bryce Harper
+1B,White Knights,4,Spencer Torkelson
+1B,Boulders,27,Freddie Freeman
+1B,Globetrotters,37,Vladimir Guerrero Jr.
+1B,Big Reds Roids,26,Matt Olson
+CI,Hanover Shoes,10,Luis Arraez
+CI,Stompers,4,Ryan Mountcastle
+CI,Legacy,11,Alec Bohm
+CI,Gems,9,Yandy Diaz
+CI,Lancers,6,Travis Shaw
+CI,Bombers,2,Emmanuel Miranda
+CI,White Knights,5,Wander Franco
+CI,Globetrotters,11,Triston Casas
+3B,Hanover Shoes,17,Caminero
+3B,Trade Winds,7,Max Muncy
+3B,Stompers,17,Alex Bregman
+3B,Legacy,23,Rafael Devers
+3B,Gems,24,Austin Riley
+3B,Lancers,6,Josh Jung
+3B,Bombers,24,Manny Machado
+3B,White Knights,41,Jose Ramirez
+3B,Boulders,6,Isaac Paredes
+3B,Globetrotters,19,Jordan Westburg
+2B,Hanover Shoes,14,Marcus Semien
+2B,Trade Winds,8,Matt Holiday
+2B,Stompers,10,Xander Bogaerts
+2B,Legacy,15,Brice Turang
+2B,Gems,10,Trea Turner
+2B,Lancers,13,Bryson Stott
+2B,Bombers,36,Mookie Betts
+2B,White Knights,18,Jose Altuve
+2B,Boulders,3,Jorge Polanco
+2B,Globetrotters,19,Ozzie Albies
+2B,Big Reds Roids,25,Ketel Marte
+MI,Hanover Shoes,8,Andres Gimenez
+MI,Trade Winds,10,Jeremy Pena
+MI,Stompers,12,Adolis Garcia
+MI,Legacy,28,Trea Turner
+MI,Gems,24,Oneil Cruz
+MI,Lancers,23,CJ Abrams
+MI,Bombers,2,Jake Cronenworth
+MI,White Knights,3,Corey Keith
+MI,Globetrotters,11,Campbell
+SS,Hanover Shoes,13,Bo Bichette
+SS,Trade Winds,36,Gunnar Henderson
+SS,Stompers,34,Francisco Lindor
+SS,Legacy,45,Elly De La Cruz
+SS,Gems,12,Anthony Volpe
+SS,Lancers,7,Carlos Correa
+SS,Bombers,23,Corey Seager
+SS,White Knights,14,Matt McLain
+SS,Boulders,12,Dansby Swanson
+SS,Globetrotters,46,Bobby Witt Jr.
+SS,Yankees,4,Ortiz
+OF,Hanover Shoes,15,Christian Yelich
+OF,Hanover Shoes,11,Nick Castellanos
+OF,Hanover Shoes,15,Riley Greene
+OF,Hanover Shoes,8,Alek Thomas
+OF,Hanover Shoes,14,Seiya Suzuki
+OF,Trade Winds,26,Wyatt Langford
+OF,Trade Winds,14,Randy Arozarena
+OF,Trade Winds,25,James Wood
+OF,Trade Winds,9,Tyler O'Neill
+OF,Trade Winds,5,Andy Young
+OF,Stompers,24,Cody Bellinger
+OF,Stompers,24,Teoscar Hernandez
+OF,Stompers,13,Victor Robles
+OF,Stompers,13,Cedric Mullins
+OF,Stompers,18,Ian Happ
+OF,Legacy,12,Steven Kwan
+OF,Legacy,21,Anthony Santander
+OF,Legacy,12,Colton Cowser
+OF,Legacy,8,Spencer Steer
+OF,Legacy,4,Rafaela
+OF,Gems,30,Jarren Duran
+OF,Gems,38,Corbin Carroll
+OF,Gems,36,Fernando Tatis Jr.
+OF,Gems,8,Byron Buxton
+OF,Gems,9,Tommy Edman
+OF,Lancers,40,Juan Soto
+OF,Lancers,17,Adolis Garcia
+OF,Lancers,20,Michael Harris II
+OF,Lancers,2,Leody Taveras
+OF,Bombers,37,Yordan Alvarez
+OF,Bombers,28,Jackson Merrill
+OF,Bombers,9,Brandon Nimmo
+OF,Bombers,11,Jasson Dominguez
+OF,White Knights,32,Julio Rodriguez
+OF,White Knights,22,Ronald Acuna Jr.
+OF,White Knights,8,Lourdes Gurriel Jr.
+OF,White Knights,13,Dylan Crews
+OF,Boulders,30,Jazz Chisholm Jr.
+OF,Boulders,7,James McCartney
+OF,Boulders,9,Jurickson Profar
+OF,Globetrotters,34,Jackson Chourio
+OF,Globetrotters,18,Bryan Reynolds
+OF,Globetrotters,12,J.P. Crawford
+OF,Big Reds Roids,40,Kyle Tucker
+OF,Big Reds Roids,4,Garrett Mitchell
+OF,Yankees,45,Aaron Judge
+OF,OGs,8,Matt Wallner
+OF,OGs,7,George Springer
+UT,Hanover Shoes,16,Marcell Ozuna
+UT,Stompers,9,Manzardo
+UT,Legacy,46,Shohei Ohtani
+UT,Gems,15,Mark Vientos
+UT,Lancers,4,Rhys Hoskins
+UT,Bombers,8,Josh Lowe
+UT,OGs,22,Kyle Schwarber
+P,Hanover Shoes,14,David Peralta
+P,Hanover Shoes,15,Luis Castillo
+P,Hanover Shoes,12,Zac Gallen
+P,Hanover Shoes,9,Kevin Gausman
+P,Hanover Shoes,11,Nick Pivetta
+P,Hanover Shoes,3,Tanner Houck
+P,Hanover Shoes,1,Lucas Erceg
+P,Hanover Shoes,11,Jeff Hoffman
+P,Hanover Shoes,11,Andres Munoz
+P,Trade Winds,26,Garrett Crochet
+P,Trade Winds,16,Tyler Glasnow
+P,Trade Winds,13,Joe Ryan
+P,Trade Winds,10,MacKenzie Gore
+P,Trade Winds,5,Walker Buehler
+P,Trade Winds,8,Seth Lugo
+P,Trade Winds,1,Griffin Jax
+P,Trade Winds,5,Brandon Finnegan
+P,Stompers,21,Max Fried
+P,Stompers,18,Framber Valdez
+P,Stompers,14,Pablo Sanchez
+P,Stompers,12,Yusei Kikuchi
+P,Stompers,16,Jordan Miller
+P,Stompers,5,Nick Martinez
+P,Stompers,4,Brandon Woodruff
+P,Stompers,11,Robert Suarez
+P,Stompers,12,Jhoan Duran
+P,Legacy,20,Yoshinobu Yamamoto
+P,Legacy,22,Dylan Cease
+P,Legacy,12,Jack Flaherty
+P,Legacy,9,Carlos Rodon
+P,Legacy,6,Jesus Luzardo
+P,Legacy,1,Max Scherzer
+P,Legacy,2,Shane Baz
+P,Legacy,11,Felix Bautista
+P,Gems,30,Tarik Skubal
+P,Gems,17,Aaron Nola
+P,Gems,14,Bailey Ober
+P,Gems,14,Hunter Greene
+P,Gems,3,Jose Berrios
+P,Gems,4,Spencer Arrighetti
+P,Gems,11,Raisel Iglesias
+P,Gems,7,Tylor Megill
+P,Lancers,20,Cole Ragans
+P,Lancers,18,Pablo Lopez
+P,Lancers,8,Taj Bradley
+P,Lancers,3,Merrill Kelly
+P,Lancers,5,Brandon Pfaadt
+P,Lancers,4,Sean McClanahan
+P,Lancers,15,Josh Hader
+P,Lancers,18,Devin Williams
+P,Bombers,16,Tanner Bibee
+P,Bombers,11,Justin Steele
+P,Bombers,4,Holmes
+P,Bombers,6,Jackson Jobe
+P,Bombers,6,Zach Eflin
+P,Bombers,9,Gavin Williams
+P,Bombers,6,Carlos Estevez
+P,Bombers,18,Emmanuel Clase
+P,White Knights,35,Paul Skenes
+P,White Knights,15,Spencer Strider
+P,White Knights,8,Kodai Senga
+P,White Knights,7,Nick Lodolo
+P,White Knights,7,Ryan Pepiot
+P,White Knights,7,Jorge Lopez
+P,White Knights,17,Edwin Diaz
+P,Boulders,31,Zack Wheeler
+P,Boulders,18,Michael King
+P,Boulders,4,Clarke Schmidt
+P,Boulders,14,Hunter Brown
+P,Boulders,8,Romano
+P,Globetrotters,28,Logan Gilbert
+P,Globetrotters,23,Corbin Burnes
+P,Globetrotters,11,George Kirby
+P,Globetrotters,7,Nathan Eovaldi
+P,Globetrotters,7,Tanner Scott
+P,Big Reds Roids,9,Bryan Woo
+P,Big Reds Roids,16,Shota Imanaga
+P,Big Reds Roids,15,Spencer Schwellenbach
+P,Big Reds Roids,3,Zack Wacha
+P,Big Reds Roids,4,Woodruff
+P,Yankees,21,Chris Sale
+P,Yankees,16,Jacob deGrom
+P,Yankees,6,Paredes
+P,Yankees,4,Arrighetti
+P,Yankees,4,McClanahan
+P,Yankees,7,Jorge Lopez
+P,OGs,20,Blake Snell
+P,OGs,15,Shohei Ohtani

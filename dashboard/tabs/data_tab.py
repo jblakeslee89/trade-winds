@@ -426,12 +426,22 @@ class DataTab(ctk.CTkFrame):
         btn_row.pack(fill="x", padx=14, pady=(0, 4))
 
         self._btn_cbs_fetch = ctk.CTkButton(
-            btn_row, text="Fetch History + Retrain Bid Model",
-            width=270, font=FONT_BODY,
+            btn_row, text="Fetch All History + Retrain",
+            width=260, font=FONT_BODY,
             fg_color="#6a1b9a", hover_color="#4a148c", text_color="white",
-            command=self._run_cbs_history_fetch,
+            command=self._run_cbs_history_fetch_all,
         )
-        self._btn_cbs_fetch.pack(side="left", padx=(0, 16))
+        self._btn_cbs_fetch.pack(side="left", padx=(0, 10))
+
+        import datetime as _dt
+        _cur_yr = _dt.datetime.now().year
+        self._btn_cbs_refresh = ctk.CTkButton(
+            btn_row, text=f"Refresh {_cur_yr} + Retrain",
+            width=200, font=FONT_BODY,
+            fg_color="#1b5e20", hover_color="#2e7d32", text_color="white",
+            command=self._run_cbs_refresh_current,
+        )
+        self._btn_cbs_refresh.pack(side="left", padx=(0, 16))
 
         self._cbs_status_var = ctk.StringVar(value=self._cbs_model_status())
         ctk.CTkLabel(
@@ -442,8 +452,8 @@ class DataTab(ctk.CTkFrame):
         ctk.CTkLabel(
             card,
             text=(
-                "Fetches all Add transactions from ayrl.baseball.cbssports.com for the selected year\n"
-                "and retrains the GBM bid prediction model from the combined history."
+                "Fetch All History: backfills 2021-2025 (skips years on disk), retrains.\n"
+                f"Refresh {_cur_yr}: fetches current-season transactions, overwrites, retrains on all data."
             ),
             font=FONT_SMALL, text_color=FG_DIM, anchor="w", justify="left",
         ).pack(anchor="w", padx=14, pady=(0, 12))
@@ -460,75 +470,152 @@ class DataTab(ctk.CTkFrame):
         except Exception:
             return "Bid model: status unknown"
 
-    def _run_cbs_history_fetch(self):
-        try:
-            year = int(self._year_var.get().strip())
-        except ValueError:
-            self._cbs_status_var.set("Invalid year.")
-            return
+    def _run_cbs_history_fetch_all(self):
+        from bid_history import HISTORY_DIR
+
+        all_years = [2021, 2022, 2023, 2024, 2025]
+        missing = [y for y in all_years if not (HISTORY_DIR / f"transactions_{y}.json").exists()]
 
         cbs_user = self._cfg.get("username", "")
         cbs_pass = self._cfg.get("password", "")
-        if not cbs_user or not cbs_pass:
-            self._cbs_status_var.set("No CBS credentials — enter them in the Moves & Money > Settings tab first.")
+
+        if missing and (not cbs_user or not cbs_pass):
+            self._cbs_status_var.set("No CBS credentials. Enter them in Moves & Money > Settings first.")
             return
 
         self._btn_cbs_fetch.configure(state="disabled")
-        self._cbs_status_var.set(f"Fetching CBS transactions for {year}...")
-        self._set_log(f"Logging into CBS Sports for year {year}...\n")
+
+        if not missing:
+            self._set_log(
+                "All transaction files (2021-2025) already on disk.\n"
+                "Retraining bid model from all available history...\n"
+            )
+        else:
+            self._cbs_status_var.set(f"Fetching {len(missing)} years...")
+            self._set_log(
+                f"Fetching CBS transaction history for years: {missing}\n"
+                f"(Skipping years with existing data on disk)\n\n"
+            )
 
         def worker():
             try:
-                from scraper import login as cbs_login, fetch_transactions, parse_transactions
-                session = cbs_login(cbs_user, cbs_pass)
-                self.after(0, lambda: self._append_log("Logged in. Fetching transactions...\n"))
-                html = fetch_transactions(session, year=year)
-                txns = parse_transactions(html)
-                if not txns:
-                    self.after(0, lambda: self._cbs_status_var.set(f"No transactions for {year}."))
-                    self.after(0, lambda: self._btn_cbs_fetch.configure(state="normal"))
-                    return
-                from bid_history import save_transactions
-                out_path = save_transactions(txns, year)
-                msg = f"Saved {len(txns)} transactions to {out_path.name}\nRetraining bid model...\n"
-                self.after(0, lambda: self._append_log(msg))
-                self.after(0, lambda: self._retrain_bid_model())
+                total_txns = 0
+
+                if missing:
+                    from scraper import login as cbs_login, fetch_transactions, parse_transactions
+                    from bid_history import save_transactions
+
+                    session = cbs_login(cbs_user, cbs_pass)
+                    self.after(0, lambda: self._append_log("Logged in to CBS Sports.\n\n"))
+
+                    for year in missing:
+                        self.after(0, lambda y=year: self._cbs_status_var.set(f"Fetching {y}..."))
+                        self.after(0, lambda y=year: self._append_log(f"Fetching {y}... "))
+
+                        try:
+                            html = fetch_transactions(session, year=year)
+                            txns = parse_transactions(html)
+                            if txns:
+                                save_transactions(txns, year)
+                                total_txns += len(txns)
+                                self.after(0, lambda n=len(txns): self._append_log(
+                                    f"{n} transactions saved.\n",
+                                ))
+                            else:
+                                self.after(0, lambda: self._append_log("no transactions found.\n"))
+                        except Exception as e:
+                            self.after(0, lambda err=str(e): self._append_log(f"error: {err}\n"))
+
+                    msg = f"\nDone. {total_txns} total transactions across {len(missing)} years.\n"
+                    self.after(0, lambda: self._append_log(msg))
+
+                # Retrain on everything
+                self.after(0, lambda: self._cbs_status_var.set("Retraining bid model..."))
+                self.after(0, lambda: self._append_log("Retraining bid model from all history...\n"))
+                self._retrain_bid_model_sync()
+
             except Exception as exc:
                 err = str(exc)
                 self.after(0, lambda: self._append_log(f"CBS fetch error: {err}\n"))
                 self.after(0, lambda: self._cbs_status_var.set("CBS fetch failed."))
-                self.after(0, lambda: self._btn_cbs_fetch.configure(state="normal"))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _retrain_bid_model(self):
-        def worker():
-            try:
-                from bid_history import build_bid_training_frame
-                from bid_model import BidModel, invalidate_bid_model_cache
-                df = build_bid_training_frame()
-                if df.empty or len(df) < 30:
-                    msg = (
-                        f"Only {len(df)} bid rows — need 30+ for model. "
-                        "Heuristic fallback active.\n"
-                    )
-                    self.after(0, lambda: self._append_log(msg))
-                    self.after(0, lambda: self._cbs_status_var.set("Bid model: insufficient data."))
-                else:
-                    BidModel.train_and_save(df)
-                    invalidate_bid_model_cache()
-                    years = sorted(df["year"].dropna().astype(int).unique().tolist())
-                    msg = f"Bid model retrained on {len(df)} rows ({', '.join(map(str, years))}).\n"
-                    self.after(0, lambda: self._append_log(msg))
-                    self.after(0, lambda: self._cbs_status_var.set(self._cbs_model_status()))
-            except Exception as exc:
-                err = str(exc)
-                self.after(0, lambda: self._append_log(f"Bid model retrain failed: {err}\n"))
-                self.after(0, lambda: self._cbs_status_var.set("Bid model: retrain failed."))
             finally:
                 self.after(0, lambda: self._btn_cbs_fetch.configure(state="normal"))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _run_cbs_refresh_current(self):
+        """Fetch current season's transactions, overwrite JSON, retrain on all data."""
+        import datetime as _dt
+        current_year = _dt.datetime.now().year
+
+        cbs_user = self._cfg.get("username", "")
+        cbs_pass = self._cfg.get("password", "")
+
+        if not cbs_user or not cbs_pass:
+            self._cbs_status_var.set("No CBS credentials. Enter them in Moves & Money > Settings first.")
+            return
+
+        self._btn_cbs_refresh.configure(state="disabled")
+        self._set_log(f"Refreshing {current_year} transactions from CBS...\n")
+
+        def worker():
+            try:
+                from scraper import login as cbs_login, fetch_transactions, parse_transactions
+                from bid_history import save_transactions
+
+                session = cbs_login(cbs_user, cbs_pass)
+                self.after(0, lambda: self._append_log("Logged in to CBS Sports.\n"))
+
+                self.after(0, lambda: self._cbs_status_var.set(f"Fetching {current_year}..."))
+                html = fetch_transactions(session, year=current_year)
+                txns = parse_transactions(html)
+
+                if txns:
+                    save_transactions(txns, current_year)
+                    msg = f"{len(txns)} transactions saved for {current_year}.\n"
+                else:
+                    msg = f"No transactions found for {current_year}.\n"
+
+                self.after(0, lambda: self._append_log(msg))
+
+                # Retrain on all available data (historical + current)
+                self.after(0, lambda: self._cbs_status_var.set("Retraining bid model..."))
+                self.after(0, lambda: self._append_log("Retraining bid model from all history...\n"))
+                self._retrain_bid_model_sync()
+
+            except Exception as exc:
+                err = str(exc)
+                self.after(0, lambda: self._append_log(f"Refresh error: {err}\n"))
+                self.after(0, lambda: self._cbs_status_var.set("Refresh failed."))
+            finally:
+                self.after(0, lambda: self._btn_cbs_refresh.configure(state="normal"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _retrain_bid_model_sync(self):
+        """Retrain bid model. Call from a background thread (not the main thread)."""
+        try:
+            from bid_history import build_bid_training_frame
+            from bid_model import BidModel, invalidate_bid_model_cache
+            df = build_bid_training_frame()
+            if df.empty or len(df) < 30:
+                msg = (
+                    f"Only {len(df)} bid rows (need 30+). "
+                    "Heuristic fallback active.\n"
+                )
+                self.after(0, lambda: self._append_log(msg))
+                self.after(0, lambda: self._cbs_status_var.set("Bid model: insufficient data."))
+            else:
+                BidModel.train_and_save(df)
+                invalidate_bid_model_cache()
+                years = sorted(df["year"].dropna().astype(int).unique().tolist())
+                msg = f"Bid model retrained on {len(df)} rows ({', '.join(map(str, years))}).\n"
+                self.after(0, lambda: self._append_log(msg))
+                self.after(0, lambda: self._cbs_status_var.set(self._cbs_model_status()))
+        except Exception as exc:
+            err = str(exc)
+            self.after(0, lambda: self._append_log(f"Bid model retrain failed: {err}\n"))
+            self.after(0, lambda: self._cbs_status_var.set("Bid model: retrain failed."))
 
     # ── CBS Roster Fetch + Team Profiles ─────────────────────────────────────
 

@@ -89,11 +89,19 @@ def _lookup_nfbc(
     player_name: str,
     nfbc_df: pd.DataFrame,
 ) -> tuple[Optional[float], Optional[float]]:
-    """Return (adp, ownership_pct) or (None, None)."""
+    """Return (adp, ownership_pct) or (None, None).
+
+    Uses accent-normalized matching so "Jose Ramirez" matches "José Ramírez".
+    """
     if nfbc_df.empty:
         return None, None
 
-    name_lower = player_name.lower().strip()
+    try:
+        from projections import _normalize_input_name
+        norm_input = _normalize_input_name(player_name)
+    except ImportError:
+        norm_input = player_name.lower().strip()
+
     name_col = next(
         (c for c in nfbc_df.columns if "name" in c.lower() or "player" in c.lower()),
         None,
@@ -101,8 +109,13 @@ def _lookup_nfbc(
     if name_col is None:
         return None, None
 
-    match = nfbc_df[nfbc_df[name_col].astype(str).str.lower().str.strip() == name_lower]
+    try:
+        from projections import _normalize_input_name as _norm
+        match = nfbc_df[nfbc_df[name_col].apply(_norm) == norm_input]
+    except ImportError:
+        match = nfbc_df[nfbc_df[name_col].astype(str).str.lower().str.strip() == norm_input]
     if match.empty:
+        name_lower = player_name.lower().strip()
         match = nfbc_df[
             nfbc_df[name_col].astype(str).str.lower().str.contains(
                 re.escape(name_lower), na=False

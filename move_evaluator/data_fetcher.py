@@ -367,6 +367,104 @@ def fetch_il_history(
     return df
 
 
+def fetch_current_il_list(year: int = 2026) -> set[str]:
+    """
+    Fetch the current MLB injured list from the MLB Stats API.
+
+    Returns a set of normalized player names (lowercase, stripped) for players
+    currently on the IL. Uses a 4-hour cache to avoid repeated API calls.
+
+    Free endpoint, no authentication required.
+    """
+    import time
+    from projections import _normalize_input_name
+
+    cache_path = IL_DIR / f"current_il_{year}.json"
+
+    # Check cache TTL (4 hours)
+    if cache_path.exists():
+        age_hours = (time.time() - cache_path.stat().st_mtime) / 3600
+        if age_hours < 4.0:
+            try:
+                with open(cache_path) as f:
+                    names = json.load(f)
+                return set(names)
+            except Exception:
+                pass
+
+    print("[current_il] Fetching current IL from MLB Stats API...")
+
+    # The injuries endpoint is not available on all API versions.
+    # Use the 40-man roster approach: fetch all teams and check roster status.
+    # Simpler approach: use the people/search with IL status filter.
+    # Most reliable: /injuries endpoint when available, fall back to
+    # parsing transactions for recent IL placements without activations.
+    il_names: set[str] = set()
+
+    try:
+        # Try the injuries endpoint first (available in some API versions)
+        resp = requests.get(
+            f"{_MLB_API_BASE}/injuries",
+            params={"sportId": 1},
+            timeout=20,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            for record in data.get("injuries", data.get("people", [])):
+                person = record.get("person", record)
+                name = person.get("fullName", "")
+                if name:
+                    il_names.add(_normalize_input_name(name))
+    except Exception:
+        pass
+
+    # Fallback: scan recent transactions for IL placements without activations
+    if not il_names:
+        try:
+            from datetime import datetime, timedelta
+            end = datetime.now().strftime("%Y-%m-%d")
+            start = (datetime.now() - timedelta(days=90)).strftime("%Y-%m-%d")
+            resp = requests.get(
+                f"{_MLB_API_BASE}/transactions",
+                params={
+                    "sportId": 1,
+                    "startDate": start,
+                    "endDate": end,
+                    "limit": 5000,
+                },
+                timeout=30,
+            )
+            if resp.status_code == 200:
+                placed: set[str] = set()
+                activated: set[str] = set()
+                for tx in resp.json().get("transactions", []):
+                    desc = (tx.get("description", "") or "").lower()
+                    person = tx.get("person", {})
+                    name = _normalize_input_name(
+                        person.get("fullName", "")
+                    )
+                    if not name:
+                        continue
+                    if "placed on" in desc and ("injured" in desc or "il" in desc):
+                        placed.add(name)
+                    elif "activated" in desc or "reinstated" in desc:
+                        activated.add(name)
+                il_names = placed - activated
+        except Exception as e:
+            warnings.warn(f"[current_il] Transaction fallback failed: {e}")
+
+    # Cache result
+    IL_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(cache_path, "w") as f:
+            json.dump(sorted(il_names), f)
+        print(f"[current_il] Cached {len(il_names)} IL players to {cache_path}")
+    except Exception:
+        pass
+
+    return il_names
+
+
 def compute_il_summary(df_il: pd.DataFrame) -> pd.DataFrame:
     """
     Aggregate raw IL transactions into a per-player summary:

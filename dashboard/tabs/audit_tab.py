@@ -1,23 +1,26 @@
 """
-audit_tab.py -- Roster Audit tab (Phase 4).
+audit_tab.py -- Roster Audit tab (Phase 4B).
 
-Displays Trade Winds category strength/weakness profile and full roster
-with projected stat lines. Wires to move_evaluator/roster.py and
-team_profile.py backends (lazy imports inside worker thread).
+Side-by-side view: YOUR ROSTER (left) vs BEST AVAILABLE (right).
+Category standings bar at bottom. IL indicators in red.
+Below-replacement players flagged visually.
 """
 
 from __future__ import annotations
 
 import sys
+import json
 import threading
 from pathlib import Path
+from typing import Optional
 
 import customtkinter as ctk
 from tkinter import ttk
 
 from dashboard.theme import (
     BG_MAIN, BG_PANEL, BG_INPUT, BG_HOVER,
-    BLUE, GOLD, RED, FG_PRIMARY, FG_DIM,
+    BLUE, GOLD, RED, NAVY, WHITE,
+    FG_PRIMARY, FG_DIM, FG_DISABLED,
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
@@ -30,208 +33,309 @@ def _ensure_move_evaluator_path():
     if me not in sys.path:
         sys.path.insert(0, me)
 
-# ── Treeview dark-theme helper ────────────────────────────────────────────────
+# ── Treeview dark-theme styles ──────────────────────────────────────────────
 
-def _style_audit_treeview(style: ttk.Style):
-    """Apply dark theme to Audit.Treeview — idempotent."""
-    style.configure(
-        "Audit.Treeview",
-        background=BG_PANEL,
-        foreground=FG_PRIMARY,
-        fieldbackground=BG_PANEL,
-        rowheight=22,
-        font=("SF Pro Text", 11),
-        borderwidth=0,
-    )
-    style.configure(
-        "Audit.Treeview.Heading",
-        background=BG_MAIN,
-        foreground=FG_DIM,
-        font=("SF Pro Text", 10, "bold"),
-        borderwidth=0,
-        relief="flat",
-    )
-    style.map(
-        "Audit.Treeview",
-        background=[("selected", BG_HOVER)],
-        foreground=[("selected", "white")],
-    )
+def _style_audit_treeviews(style: ttk.Style):
+    """Apply dark theme to audit treeviews."""
+    for name in ("Roster.Treeview", "FA.Treeview"):
+        style.configure(
+            name,
+            background=BG_PANEL,
+            foreground=FG_PRIMARY,
+            fieldbackground=BG_PANEL,
+            rowheight=22,
+            font=("SF Pro Text", 11),
+            borderwidth=0,
+        )
+        style.configure(
+            f"{name}.Heading",
+            background=BG_MAIN,
+            foreground=FG_DIM,
+            font=("SF Pro Text", 10, "bold"),
+            borderwidth=0,
+            relief="flat",
+        )
+        style.map(
+            name,
+            background=[("selected", BG_HOVER)],
+            foreground=[("selected", "white")],
+        )
 
-# ── Category label map ────────────────────────────────────────────────────────
+# ── Category label map ──────────────────────────────────────────────────────
 
 _CAT_LABEL = {
     "avg": "AVG", "hr": "HR", "rbi": "RBI", "r": "R", "sb": "SB",
     "era": "ERA", "whip": "WHIP", "w": "W", "k": "K", "sv": "SV",
 }
 
+# ── Position normalization for below-replacement comparison ─────────────────
+
+_POS_MAP = {
+    "LF": "OF", "CF": "OF", "RF": "OF",
+    "SP": "P", "RP": "P", "CL": "P",
+    "CI": "1B",  # CI eligible for 1B/3B comparison
+    "MI": "SS",  # MI eligible for 2B/SS comparison
+}
+
+def _normalize_pos(pos: str) -> str:
+    """Map CBS position to a canonical group for replacement comparison."""
+    return _POS_MAP.get(pos.upper().strip(), pos.upper().strip())
+
 
 class AuditTab(ctk.CTkFrame):
-    """Roster Audit — category standings and Trade Winds roster review."""
+    """Roster Audit: your roster vs best available free agents."""
 
     def __init__(self, parent, **kwargs):
         super().__init__(parent, fg_color=BG_MAIN, corner_radius=0, **kwargs)
         _ensure_move_evaluator_path()
+        self._fa_data: list[dict] = []
+        self._roster_data: list[dict] = []
+        self._replacement_values: dict[str, float] = {}
         self._build()
 
-    # ── Layout ───────────────────────────────────────────────────────────────
+    # ── Layout ──────────────────────────────────────────────────────────────
 
     def _build(self):
-        # ── Header row ────────────────────────────────────────────────────
+        # ── Header row ──────────────────────────────────────────────────
         hdr = ctk.CTkFrame(self, fg_color="transparent")
-        hdr.pack(fill="x", padx=30, pady=(22, 0))
+        hdr.pack(fill="x", padx=24, pady=(18, 0))
 
         ctk.CTkLabel(
             hdr, text="Roster Audit",
             font=FONT_HEADER, text_color=GOLD,
         ).pack(side="left")
 
-        # Year entry + Load button (right-aligned in header)
+        # Controls (right side)
         ctrl = ctk.CTkFrame(hdr, fg_color="transparent")
         ctrl.pack(side="right")
 
         ctk.CTkLabel(
             ctrl, text="Season:", font=FONT_BODY, text_color=FG_DIM,
-        ).pack(side="left", padx=(0, 6))
+        ).pack(side="left", padx=(0, 4))
 
         self._year_var = ctk.StringVar(value="2026")
         self._year_entry = ctk.CTkEntry(
             ctrl, textvariable=self._year_var,
-            width=60, font=FONT_BODY,
+            width=55, font=FONT_BODY,
             fg_color=BG_INPUT, border_color=BG_HOVER, text_color=FG_PRIMARY,
         )
-        self._year_entry.pack(side="left", padx=(0, 10))
+        self._year_entry.pack(side="left", padx=(0, 8))
         self._year_entry.bind("<Return>", lambda _e: self._run_load())
 
         self._load_btn = ctk.CTkButton(
-            ctrl, text="Load Audit",
-            width=110, font=FONT_BODY,
+            ctrl, text="Load", width=70, font=FONT_BODY,
             fg_color=BLUE, hover_color=BG_HOVER, text_color="white",
             command=self._run_load,
         )
-        self._load_btn.pack(side="left")
+        self._load_btn.pack(side="left", padx=(0, 6))
 
-        # Status label below header
+        self._refresh_btn = ctk.CTkButton(
+            ctrl, text="Refresh Available", width=130, font=FONT_BODY,
+            fg_color=NAVY, hover_color=BG_HOVER, text_color=FG_DIM,
+            command=self._run_refresh_available,
+        )
+        self._refresh_btn.pack(side="left")
+
+        # Status
         self._status_var = ctk.StringVar(
-            value="Click 'Load Audit' to display roster data."
+            value="Click 'Load' to display roster data."
         )
         ctk.CTkLabel(
             self, textvariable=self._status_var,
             font=FONT_SMALL, text_color=FG_DIM, anchor="w",
-        ).pack(anchor="w", padx=30, pady=(4, 10))
+        ).pack(anchor="w", padx=24, pady=(3, 6))
 
-        # ── Body: left pane (category standings) + right pane (roster) ───
+        # ── Body: side-by-side panels ───────────────────────────────────
         body = ctk.CTkFrame(self, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=30, pady=(0, 0))
+        body.pack(fill="both", expand=True, padx=24, pady=(0, 0))
+        body.columnconfigure(0, weight=1)
         body.columnconfigure(1, weight=1)
         body.rowconfigure(0, weight=1)
 
         style = ttk.Style(self)
-        _style_audit_treeview(style)
+        _style_audit_treeviews(style)
 
-        # Left: category standings ─────────────────────────────────────────
-        left = ctk.CTkFrame(body, fg_color=BG_PANEL, corner_radius=10, width=275)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10), pady=(0, 8))
-        left.pack_propagate(False)
+        # ── Left panel: YOUR ROSTER ─────────────────────────────────────
+        left = ctk.CTkFrame(body, fg_color=BG_PANEL, corner_radius=10)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6), pady=(0, 6))
+        left.rowconfigure(2, weight=1)   # hitters expand
+        left.rowconfigure(4, weight=1)   # pitchers expand
+        left.columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
-            left, text="CATEGORY STANDINGS  (Trade Winds)",
-            font=FONT_SMALL, text_color=BLUE, anchor="w",
-        ).pack(anchor="w", padx=12, pady=(10, 4))
+            left, text="YOUR ROSTER",
+            font=FONT_SUBHEADER, text_color=BLUE, anchor="w",
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 2))
 
-        cols_cat = ("cat", "rank", "sgp", "status")
-        self._cat_tree = ttk.Treeview(
-            left, columns=cols_cat, show="headings",
-            height=12, selectmode="none", style="Audit.Treeview",
-        )
-        self._cat_tree.heading("cat",    text="Cat",    anchor="w")
-        self._cat_tree.heading("rank",   text="Rank",   anchor="center")
-        self._cat_tree.heading("sgp",    text="SGP",    anchor="center")
-        self._cat_tree.heading("status", text="",       anchor="center")
-        self._cat_tree.column("cat",    width=48,  anchor="w",      stretch=False)
-        self._cat_tree.column("rank",   width=68,  anchor="center", stretch=False)
-        self._cat_tree.column("sgp",    width=62,  anchor="center", stretch=False)
-        self._cat_tree.column("status", width=78,  anchor="center", stretch=True)
-        self._cat_tree.tag_configure("weak",   foreground=NEGATIVE)
-        self._cat_tree.tag_configure("strong", foreground=POSITIVE)
-        self._cat_tree.tag_configure("dim",    foreground=FG_DIM)
-        self._cat_tree.pack(fill="both", expand=True, padx=8, pady=(0, 10))
-
-        # Right: hitters + pitchers ─────────────────────────────────────────
-        right = ctk.CTkFrame(body, fg_color="transparent")
-        right.grid(row=0, column=1, sticky="nsew", pady=(0, 8))
-
-        # HITTERS
+        # Hitters label
         ctk.CTkLabel(
-            right, text="HITTERS",
-            font=FONT_SMALL, text_color=BLUE, anchor="w",
-        ).pack(anchor="w", pady=(6, 4))
+            left, text="HITTERS",
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).grid(row=1, column=0, sticky="w", padx=10, pady=(4, 1))
 
-        bat_cols = ("name", "pos", "status", "pa", "hr", "rbi", "r", "sb", "avg")
+        # Hitters treeview
+        bat_cols = ("name", "pos", "il", "uval", "hr", "rbi", "r", "sb", "avg")
         bat_hdrs = [
-            ("name",   "Player", 190, "w"),
-            ("pos",    "Pos",     40, "center"),
-            ("status", "",        44, "center"),
-            ("pa",     "PA",      44, "center"),
-            ("hr",     "HR",      38, "center"),
-            ("rbi",    "RBI",     40, "center"),
-            ("r",      "R",       38, "center"),
-            ("sb",     "SB",      38, "center"),
-            ("avg",    "AVG",     54, "center"),
+            ("name", "Player", 140, "w"),
+            ("pos",  "Pos",     36, "center"),
+            ("il",   "IL",      26, "center"),
+            ("uval", "$Val",    42, "center"),
+            ("hr",   "HR",      34, "center"),
+            ("rbi",  "RBI",     34, "center"),
+            ("r",    "R",       34, "center"),
+            ("sb",   "SB",      34, "center"),
+            ("avg",  "AVG",     48, "center"),
         ]
-        bat_frame = ctk.CTkFrame(right, fg_color=BG_PANEL, corner_radius=10)
-        bat_frame.pack(fill="x", pady=(0, 10))
+        bat_wrap = ctk.CTkFrame(left, fg_color="transparent")
+        bat_wrap.grid(row=2, column=0, sticky="nsew", padx=6, pady=(0, 4))
+        bat_wrap.rowconfigure(0, weight=1)
+        bat_wrap.columnconfigure(0, weight=1)
 
         self._bat_tree = ttk.Treeview(
-            bat_frame, columns=bat_cols, show="headings",
-            height=8, selectmode="none", style="Audit.Treeview",
+            bat_wrap, columns=bat_cols, show="headings",
+            height=8, selectmode="none", style="Roster.Treeview",
         )
         for c, h, w, anc in bat_hdrs:
             self._bat_tree.heading(c, text=h, anchor="w" if c == "name" else "center")
             self._bat_tree.column(c, width=w, anchor=anc, stretch=(c == "name"))
-        self._bat_tree.tag_configure("il", foreground=GOLD)
-        self._bat_tree.pack(fill="x", padx=8, pady=8)
+        self._bat_tree.tag_configure("il", foreground=RED)
+        self._bat_tree.tag_configure("below_repl", foreground=NEGATIVE)
+        self._bat_tree.tag_configure("il_below", foreground=RED)
+        self._bat_tree.grid(row=0, column=0, sticky="nsew")
 
-        # PITCHERS
+        bat_sb = ttk.Scrollbar(bat_wrap, orient="vertical", command=self._bat_tree.yview)
+        self._bat_tree.configure(yscrollcommand=bat_sb.set)
+        bat_sb.grid(row=0, column=1, sticky="ns")
+
+        # Pitchers label
         ctk.CTkLabel(
-            right, text="PITCHERS",
-            font=FONT_SMALL, text_color=BLUE, anchor="w",
-        ).pack(anchor="w", pady=(0, 4))
+            left, text="PITCHERS",
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).grid(row=3, column=0, sticky="w", padx=10, pady=(4, 1))
 
-        pit_cols = ("name", "pos", "status", "ip", "era", "whip", "w", "k", "sv")
+        # Pitchers treeview
+        pit_cols = ("name", "pos", "il", "uval", "era", "whip", "w", "k", "sv")
         pit_hdrs = [
-            ("name",   "Player", 190, "w"),
-            ("pos",    "Pos",     40, "center"),
-            ("status", "",        44, "center"),
-            ("ip",     "IP",      44, "center"),
-            ("era",    "ERA",     50, "center"),
-            ("whip",   "WHIP",    54, "center"),
-            ("w",      "W",       36, "center"),
-            ("k",      "K",       38, "center"),
-            ("sv",     "SV",      38, "center"),
+            ("name", "Player", 140, "w"),
+            ("pos",  "Pos",     36, "center"),
+            ("il",   "IL",      26, "center"),
+            ("uval", "$Val",    42, "center"),
+            ("era",  "ERA",     44, "center"),
+            ("whip", "WHIP",    48, "center"),
+            ("w",    "W",       30, "center"),
+            ("k",    "K",       34, "center"),
+            ("sv",   "SV",      30, "center"),
         ]
-        pit_frame = ctk.CTkFrame(right, fg_color=BG_PANEL, corner_radius=10)
-        pit_frame.pack(fill="x", pady=(0, 10))
+        pit_wrap = ctk.CTkFrame(left, fg_color="transparent")
+        pit_wrap.grid(row=4, column=0, sticky="nsew", padx=6, pady=(0, 6))
+        pit_wrap.rowconfigure(0, weight=1)
+        pit_wrap.columnconfigure(0, weight=1)
 
         self._pit_tree = ttk.Treeview(
-            pit_frame, columns=pit_cols, show="headings",
-            height=7, selectmode="none", style="Audit.Treeview",
+            pit_wrap, columns=pit_cols, show="headings",
+            height=7, selectmode="none", style="Roster.Treeview",
         )
         for c, h, w, anc in pit_hdrs:
             self._pit_tree.heading(c, text=h, anchor="w" if c == "name" else "center")
             self._pit_tree.column(c, width=w, anchor=anc, stretch=(c == "name"))
-        self._pit_tree.tag_configure("il", foreground=GOLD)
-        self._pit_tree.pack(fill="x", padx=8, pady=8)
+        self._pit_tree.tag_configure("il", foreground=RED)
+        self._pit_tree.tag_configure("below_repl", foreground=NEGATIVE)
+        self._pit_tree.tag_configure("il_below", foreground=RED)
+        self._pit_tree.grid(row=0, column=0, sticky="nsew")
 
-        # Log output strip
+        pit_sb = ttk.Scrollbar(pit_wrap, orient="vertical", command=self._pit_tree.yview)
+        self._pit_tree.configure(yscrollcommand=pit_sb.set)
+        pit_sb.grid(row=0, column=1, sticky="ns")
+
+        # ── Right panel: BEST AVAILABLE ─────────────────────────────────
+        right = ctk.CTkFrame(body, fg_color=BG_PANEL, corner_radius=10)
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=(0, 6))
+        right.rowconfigure(1, weight=1)
+        right.columnconfigure(0, weight=1)
+
+        # Header with position filter
+        fa_hdr = ctk.CTkFrame(right, fg_color="transparent")
+        fa_hdr.grid(row=0, column=0, sticky="ew", padx=10, pady=(8, 2))
+
+        ctk.CTkLabel(
+            fa_hdr, text="BEST AVAILABLE",
+            font=FONT_SUBHEADER, text_color=BLUE, anchor="w",
+        ).pack(side="left")
+
+        # Position filter dropdown
+        self._pos_filter_var = ctk.StringVar(value="All")
+        pos_options = ["All", "C", "1B", "2B", "SS", "3B", "OF", "DH", "P"]
+        self._pos_filter = ctk.CTkOptionMenu(
+            fa_hdr, values=pos_options, variable=self._pos_filter_var,
+            width=70, font=FONT_SMALL,
+            fg_color=BG_INPUT, button_color=BG_HOVER,
+            text_color=FG_PRIMARY, button_hover_color=BLUE,
+            command=lambda _: self._filter_fa(),
+        )
+        self._pos_filter.pack(side="right")
+
+        ctk.CTkLabel(
+            fa_hdr, text="Pos:", font=FONT_SMALL, text_color=FG_DIM,
+        ).pack(side="right", padx=(0, 4))
+
+        # FA treeview
+        fa_cols = ("name", "pos", "il", "uval", "sgp")
+        fa_hdrs = [
+            ("name", "Player",   160, "w"),
+            ("pos",  "Pos",       40, "center"),
+            ("il",   "IL",        26, "center"),
+            ("uval", "$Val",      48, "center"),
+            ("sgp",  "SGP",       52, "center"),
+        ]
+        fa_wrap = ctk.CTkFrame(right, fg_color="transparent")
+        fa_wrap.grid(row=1, column=0, sticky="nsew", padx=6, pady=(0, 6))
+        fa_wrap.rowconfigure(0, weight=1)
+        fa_wrap.columnconfigure(0, weight=1)
+
+        self._fa_tree = ttk.Treeview(
+            fa_wrap, columns=fa_cols, show="headings",
+            height=18, selectmode="none", style="FA.Treeview",
+        )
+        for c, h, w, anc in fa_hdrs:
+            self._fa_tree.heading(c, text=h, anchor="w" if c == "name" else "center")
+            self._fa_tree.column(c, width=w, anchor=anc, stretch=(c == "name"))
+        self._fa_tree.tag_configure("il", foreground=RED)
+        self._fa_tree.grid(row=0, column=0, sticky="nsew")
+
+        fa_sb = ttk.Scrollbar(fa_wrap, orient="vertical", command=self._fa_tree.yview)
+        self._fa_tree.configure(yscrollcommand=fa_sb.set)
+        fa_sb.grid(row=0, column=1, sticky="ns")
+
+        # ── Category standings bar ──────────────────────────────────────
+        self._cat_bar = ctk.CTkFrame(self, fg_color=BG_PANEL, corner_radius=8, height=44)
+        self._cat_bar.pack(fill="x", padx=24, pady=(2, 4))
+        self._cat_bar.pack_propagate(False)
+
+        self._cat_badges: dict[str, ctk.CTkLabel] = {}
+        cats_order = ["HR", "R", "RBI", "SB", "AVG", "W", "K", "SV", "ERA", "WHIP"]
+        for cat_label in cats_order:
+            badge = ctk.CTkLabel(
+                self._cat_bar,
+                text=f"{cat_label}: --",
+                font=FONT_SMALL,
+                text_color=FG_DIM,
+                fg_color=BG_HOVER,
+                corner_radius=6,
+                width=72, height=28,
+            )
+            badge.pack(side="left", padx=3, pady=8)
+            self._cat_badges[cat_label] = badge
+
+        # ── Log strip ───────────────────────────────────────────────────
         self._output = ctk.CTkTextbox(
             self, font=FONT_MONO,
             fg_color=BG_PANEL, text_color=FG_DIM,
             border_width=0, corner_radius=0,
-            wrap="word", state="disabled", height=60,
+            wrap="word", state="disabled", height=50,
         )
-        self._output.pack(fill="x", padx=30, pady=(0, 12))
+        self._output.pack(fill="x", padx=24, pady=(0, 10))
 
-    # ── Load logic ───────────────────────────────────────────────────────────
+    # ── Load logic ──────────────────────────────────────────────────────────
 
     def _run_load(self):
         try:
@@ -241,28 +345,38 @@ class AuditTab(ctk.CTkFrame):
             return
 
         self._load_btn.configure(state="disabled")
+        self._refresh_btn.configure(state="disabled")
         self._status_var.set(f"Loading {year} data...")
         self._set_output("")
 
         def worker():
             try:
-                from roster import load_rosters
+                from roster import load_rosters, load_available_players
                 from team_profile import load_profiles
                 from projections import get_player_projection
+                from sgp_engine import compute_player_sgp, load_or_compute_denominators
                 from standings_context import MY_TEAM as _MY_TEAM
+                from data_fetcher import fetch_current_il_list
 
-                rosters  = load_rosters(year)
+                rosters = load_rosters(year)
                 profiles = load_profiles(year)
+                available = load_available_players(year) or []
+                denoms = load_or_compute_denominators()
+
+                # Current IL from MLB API (for FA indicators)
+                try:
+                    il_set = fetch_current_il_list(year)
+                except Exception:
+                    il_set = set()
 
                 if not rosters:
-                    msg = (
+                    self.after(0, lambda: self._on_error(
                         f"No roster data for {year}. "
                         "Use Data Refresh to fetch rosters from CBS."
-                    )
-                    self.after(0, lambda: self._on_error(msg))
+                    ))
                     return
 
-                # Locate my team's roster (case-insensitive)
+                # Find my team
                 my_roster = None
                 for team_name, players in rosters.items():
                     if team_name.lower().strip() == _MY_TEAM.lower().strip():
@@ -270,14 +384,13 @@ class AuditTab(ctk.CTkFrame):
                         break
 
                 if my_roster is None:
-                    msg = (
+                    self.after(0, lambda: self._on_error(
                         f"'{_MY_TEAM}' not found in {year} roster data. "
                         f"Teams found: {', '.join(rosters.keys())}"
-                    )
-                    self.after(0, lambda: self._on_error(msg))
+                    ))
                     return
 
-                # Locate my team's profile (optional)
+                # My team profile (for category standings)
                 my_profile = None
                 if profiles:
                     for team_name, profile in profiles.items():
@@ -285,141 +398,296 @@ class AuditTab(ctk.CTkFrame):
                             my_profile = profile
                             break
 
-                # Attach projections to each rostered player
-                enriched = []
+                # Enrich roster with projections + SGP + unit value
+                enriched_roster = []
                 for p in my_roster:
                     name = p.get("player_name", "")
                     try:
                         proj = get_player_projection(name) or {}
                     except Exception:
                         proj = {}
-                    enriched.append({**p, "proj": proj})
+                    sgp = compute_player_sgp(proj, denoms) if proj else {}
+                    total_sgp = sgp.get("total_sgp", 0.0)
+                    # Estimate unit value from SGP (rough: 1 SGP ~ 8 units in AYRL)
+                    unit_val = max(0, round(total_sgp * 8))
+                    enriched_roster.append({
+                        **p, "proj": proj, "sgp": sgp,
+                        "total_sgp": total_sgp, "unit_value": unit_val,
+                    })
 
-                n_il   = sum(1 for p in my_roster if p.get("on_il"))
-                n_proj = sum(1 for p in enriched if p["proj"])
+                # Enrich available players with projections + SGP
+                enriched_fa = []
+                for p in available:
+                    name = p.get("player_name", "")
+                    try:
+                        proj = get_player_projection(name) or {}
+                    except Exception:
+                        proj = {}
+                    if not proj:
+                        continue  # skip FAs without projections
+                    sgp = compute_player_sgp(proj, denoms)
+                    total_sgp = sgp.get("total_sgp", 0.0)
+                    unit_val = max(0, round(total_sgp * 8))
+                    if unit_val <= 0:
+                        continue  # skip zero-value FAs
+                    on_il = p.get("on_il", False)
+                    # Also check MLB API IL list
+                    from projections import _normalize_input_name
+                    norm_name = _normalize_input_name(name)
+                    if norm_name in il_set:
+                        on_il = True
+                    enriched_fa.append({
+                        **p, "proj": proj, "sgp": sgp,
+                        "total_sgp": total_sgp, "unit_value": unit_val,
+                        "on_il": on_il,
+                    })
+
+                # Sort FAs by unit value descending
+                enriched_fa.sort(key=lambda x: x["unit_value"], reverse=True)
+
+                # Compute replacement values per position (best FA at each pos)
+                repl_vals: dict[str, float] = {}
+                for fa in enriched_fa:
+                    pos = _normalize_pos(fa.get("position", ""))
+                    if pos not in repl_vals:
+                        repl_vals[pos] = fa["unit_value"]
+
+                n_il = sum(1 for p in my_roster if p.get("on_il"))
+                n_proj = sum(1 for p in enriched_roster if p["proj"])
                 msg = (
-                    f"Loaded {year} roster: {len(my_roster)} players "
-                    f"({n_il} on IL, {n_proj} with projections)."
+                    f"Loaded {year}: {len(my_roster)} rostered, "
+                    f"{len(enriched_fa)} available FAs, "
+                    f"{n_il} on IL, {n_proj} with projections."
                 )
-                if my_profile is None:
-                    msg += "  No category profile found; use Data Refresh to rebuild."
 
-                self.after(0, lambda: self._on_done(year, enriched, my_profile, msg))
+                self.after(0, lambda: self._on_done(
+                    year, enriched_roster, enriched_fa,
+                    my_profile, repl_vals, msg,
+                ))
 
             except Exception as exc:
+                import traceback
                 err = str(exc)
                 self.after(0, lambda: self._on_error(f"Error: {err}"))
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _run_refresh_available(self):
+        """Fetch available players from CBS and reload."""
+        try:
+            year = int(self._year_var.get().strip())
+        except ValueError:
+            self._status_var.set("Invalid year.")
+            return
+
+        self._refresh_btn.configure(state="disabled")
+        self._load_btn.configure(state="disabled")
+        self._status_var.set("Logging in to CBS and fetching available players...")
+
+        def worker():
+            try:
+                from ayrl_tool.scraper import login
+                from roster import fetch_available_players, save_available_players
+
+                session = login()
+                if session is None:
+                    self.after(0, lambda: self._on_error(
+                        "CBS login failed. Check credentials in ~/.ayrl_tool_config.json"
+                    ))
+                    return
+
+                players = fetch_available_players(session, year)
+                if players:
+                    save_available_players(players, year)
+                    msg = f"Fetched {len(players)} available players from CBS."
+                    self.after(0, lambda: self._log(msg))
+                    self.after(0, self._run_load)
+                else:
+                    self.after(0, lambda: self._on_error(
+                        "No available players found. CBS page may have changed."
+                    ))
+
+            except Exception as exc:
+                err = str(exc)
+                self.after(0, lambda: self._on_error(f"CBS fetch error: {err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _on_error(self, msg: str):
         self._load_btn.configure(state="normal")
+        self._refresh_btn.configure(state="normal")
         self._status_var.set(msg)
         self._set_output(f"[!!] {msg}\n")
 
-    def _on_done(self, year: int, enriched: list, profile, msg: str):
+    def _on_done(self, year, roster, fa, profile, repl_vals, msg):
         self._load_btn.configure(state="normal")
+        self._refresh_btn.configure(state="normal")
         self._status_var.set(msg)
         self._set_output(msg + "\n")
+
+        self._roster_data = roster
+        self._fa_data = fa
+        self._replacement_values = repl_vals
+
+        self._populate_roster(roster, repl_vals)
+        self._populate_fa(fa)
         self._populate_categories(profile)
-        self._populate_roster(enriched)
 
-    # ── Populate helpers ─────────────────────────────────────────────────────
+    # ── Populate helpers ────────────────────────────────────────────────────
 
-    def _populate_categories(self, profile):
-        tree = self._cat_tree
-        for row in tree.get_children():
-            tree.delete(row)
-
-        if profile is None:
-            tree.insert("", "end", values=("—", "—", "—", "no profile data"), tags=("dim",))
-            return
-
-        from sgp_engine import BATTING_CATS, PITCHING_CATS
-        for cat in BATTING_CATS + PITCHING_CATS:
-            cs = profile.categories.get(cat)
-            if cs is None:
-                rank_str = "—"
-                sgp_str  = "—"
-                status   = ""
-                tag      = ()
-            else:
-                rank_str = f"{cs.rank}/{cs.n_teams}" if cs.rank > 0 else "—"
-                sgp_str  = f"{cs.sgp_total:+.1f}"
-                if cs.is_weak:
-                    status = "WEAK"
-                    tag    = ("weak",)
-                elif cs.is_strong:
-                    status = "STRONG"
-                    tag    = ("strong",)
-                else:
-                    status = ""
-                    tag    = ()
-            label = _CAT_LABEL.get(cat, cat.upper())
-            tree.insert("", "end", values=(label, rank_str, sgp_str, status), tags=tag)
-
-    def _populate_roster(self, enriched: list):
+    def _populate_roster(self, enriched: list, repl_vals: dict):
         for row in self._bat_tree.get_children():
             self._bat_tree.delete(row)
         for row in self._pit_tree.get_children():
             self._pit_tree.delete(row)
 
+        # Sort: active first, then by unit value descending
         players = sorted(
             enriched,
-            key=lambda p: (p.get("on_il", False), p.get("player_name", "").lower()),
+            key=lambda p: (p.get("on_il", False), -p.get("unit_value", 0)),
         )
 
         for p in players:
-            name  = p.get("player_name", "?")
-            pos   = p.get("position", "")
+            name = p.get("player_name", "?")
+            pos = p.get("position", "")
             on_il = p.get("on_il", False)
-            proj  = p.get("proj") or {}
-            status = "IL" if on_il else ""
-            tag    = ("il",) if on_il else ()
+            proj = p.get("proj") or {}
+            unit_val = p.get("unit_value", 0)
+            il_text = "IL" if on_il else ""
 
-            has_batting  = any(k in proj for k in ("hr", "rbi", "r", "sb", "avg", "pa"))
+            # Check below replacement
+            norm_pos = _normalize_pos(pos)
+            repl_val = repl_vals.get(norm_pos, 0)
+            below_repl = unit_val < repl_val and not on_il
+
+            # Determine tags
+            if on_il and below_repl:
+                tag = ("il_below",)
+            elif on_il:
+                tag = ("il",)
+            elif below_repl:
+                tag = ("below_repl",)
+            else:
+                tag = ()
+
+            has_batting = any(k in proj for k in ("hr", "rbi", "r", "sb", "avg", "pa"))
             has_pitching = any(k in proj for k in ("era", "whip", "w", "k", "sv", "ip"))
-            is_pitcher   = has_pitching and not has_batting
+            is_pitcher = has_pitching and not has_batting
+
+            val_str = f"${unit_val}" if unit_val > 0 else "$0"
 
             if is_pitcher:
-                ip   = proj.get("ip")
-                era  = proj.get("era")
+                era = proj.get("era")
                 whip = proj.get("whip")
-                w    = proj.get("w")
-                k    = proj.get("k")
-                sv   = proj.get("sv")
+                w = proj.get("w")
+                k = proj.get("k")
+                sv = proj.get("sv")
                 vals = (
-                    name, pos, status,
-                    f"{ip:.0f}"   if ip   is not None else "—",
-                    f"{era:.2f}"  if era  is not None else "—",
-                    f"{whip:.2f}" if whip is not None else "—",
-                    f"{w:.0f}"    if w    is not None else "—",
-                    f"{k:.0f}"    if k    is not None else "—",
-                    f"{sv:.0f}"   if sv   is not None else "—",
+                    name, pos, il_text, val_str,
+                    f"{era:.2f}" if era is not None else "",
+                    f"{whip:.2f}" if whip is not None else "",
+                    f"{w:.0f}" if w is not None else "",
+                    f"{k:.0f}" if k is not None else "",
+                    f"{sv:.0f}" if sv is not None else "",
                 )
                 self._pit_tree.insert("", "end", values=vals, tags=tag)
             else:
-                pa  = proj.get("pa")
-                hr  = proj.get("hr")
+                hr = proj.get("hr")
                 rbi = proj.get("rbi")
-                r   = proj.get("r")
-                sb  = proj.get("sb")
+                r = proj.get("r")
+                sb = proj.get("sb")
                 avg = proj.get("avg")
                 vals = (
-                    name, pos, status,
-                    f"{pa:.0f}"  if pa  is not None else "—",
-                    f"{hr:.0f}"  if hr  is not None else "—",
-                    f"{rbi:.0f}" if rbi is not None else "—",
-                    f"{r:.0f}"   if r   is not None else "—",
-                    f"{sb:.0f}"  if sb  is not None else "—",
-                    f"{avg:.3f}" if avg is not None else "—",
+                    name, pos, il_text, val_str,
+                    f"{hr:.0f}" if hr is not None else "",
+                    f"{rbi:.0f}" if rbi is not None else "",
+                    f"{r:.0f}" if r is not None else "",
+                    f"{sb:.0f}" if sb is not None else "",
+                    f"{avg:.3f}" if avg is not None else "",
                 )
                 self._bat_tree.insert("", "end", values=vals, tags=tag)
 
-    # ── Output helper ─────────────────────────────────────────────────────────
+    def _populate_fa(self, fa_list: list):
+        """Populate FA treeview (respects position filter)."""
+        for row in self._fa_tree.get_children():
+            self._fa_tree.delete(row)
+
+        pos_filter = self._pos_filter_var.get()
+
+        for p in fa_list:
+            pos = p.get("position", "")
+            if pos_filter != "All":
+                norm = _normalize_pos(pos)
+                if norm != pos_filter.upper() and pos.upper() != pos_filter.upper():
+                    continue
+
+            name = p.get("player_name", "?")
+            on_il = p.get("on_il", False)
+            unit_val = p.get("unit_value", 0)
+            total_sgp = p.get("total_sgp", 0.0)
+            il_text = "IL" if on_il else ""
+            tag = ("il",) if on_il else ()
+
+            vals = (
+                name, pos, il_text,
+                f"${unit_val}" if unit_val > 0 else "$0",
+                f"{total_sgp:.1f}",
+            )
+            self._fa_tree.insert("", "end", values=vals, tags=tag)
+
+    def _filter_fa(self):
+        """Re-filter FA list when position dropdown changes."""
+        if self._fa_data:
+            self._populate_fa(self._fa_data)
+
+    def _populate_categories(self, profile):
+        """Update the category standings badge bar."""
+        from sgp_engine import BATTING_CATS, PITCHING_CATS
+
+        label_to_key = {v: k for k, v in _CAT_LABEL.items()}
+
+        for cat_label, badge in self._cat_badges.items():
+            cat_key = label_to_key.get(cat_label)
+            if profile is None or cat_key is None:
+                badge.configure(text=f"{cat_label}: --", text_color=FG_DIM)
+                continue
+
+            cs = profile.categories.get(cat_key)
+            if cs is None:
+                badge.configure(text=f"{cat_label}: --", text_color=FG_DIM)
+                continue
+
+            rank = cs.rank
+            n = cs.n_teams
+            ordinal = _ordinal(rank)
+            badge.configure(text=f"{cat_label}: {ordinal}")
+
+            # Color by rank
+            if cs.is_weak:
+                badge.configure(text_color=NEGATIVE)
+            elif cs.is_strong:
+                badge.configure(text_color=POSITIVE)
+            else:
+                badge.configure(text_color=FG_PRIMARY)
+
+    # ── Output helper ───────────────────────────────────────────────────────
 
     def _set_output(self, text: str):
         self._output.configure(state="normal")
         self._output.delete("0.0", "end")
         self._output.insert("end", text)
         self._output.configure(state="disabled")
+
+    def _log(self, text: str):
+        self._output.configure(state="normal")
+        self._output.insert("end", text + "\n")
+        self._output.configure(state="disabled")
+
+
+def _ordinal(n: int) -> str:
+    """Convert integer to ordinal string (1st, 2nd, 3rd, etc.)."""
+    if 11 <= (n % 100) <= 13:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"

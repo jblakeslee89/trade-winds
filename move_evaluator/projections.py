@@ -96,7 +96,7 @@ _BATTING_COL_ALIASES: dict[str, list[str]] = {
     "player_name":  ["Name", "name", "PlayerName", "player_name"],
     "player_id":    ["playerid", "PlayerId", "player_id", "mlbid", "MLBID"],
     "team":         ["Team", "team"],
-    "position":     ["Pos", "Position", "pos", "position"],
+    "position":     ["minpos", "Pos", "Position", "pos", "position"],
     "pa":           ["PA", "pa"],
     "ab":           ["AB", "ab"],
     "avg":          ["AVG", "avg", "BA", "ba"],
@@ -116,7 +116,7 @@ _PITCHING_COL_ALIASES: dict[str, list[str]] = {
     "player_name":  ["Name", "name", "PlayerName", "player_name"],
     "player_id":    ["playerid", "PlayerId", "player_id", "mlbid", "MLBID"],
     "team":         ["Team", "team"],
-    "position":     ["Pos", "Position", "pos", "position"],
+    "position":     ["minpos", "Pos", "Position", "pos", "position"],
     "ip":           ["IP", "ip"],
     "era":          ["ERA", "era"],
     "whip":         ["WHIP", "whip"],
@@ -288,6 +288,10 @@ def blend_batting(
     # Numeric columns to blend
     numeric_cols = ["pa", "hr", "rbi", "r", "sb", "avg", "h", "ab", "bb", "so", "obp", "slg"]
 
+    # Roto categories for cross-system volatility computation
+    _roto_bat_cats = ["hr", "r", "rbi", "sb", "avg"]
+    _sys_roto_vals: dict[str, dict[str, np.ndarray]] = {}
+
     # Weighted sum — accumulate into blended, merging each system against
     # all_players (not the growing blended frame) to avoid _x/_y suffix collisions.
     blended = all_players.copy()
@@ -317,6 +321,71 @@ def blend_batting(
                 weight_totals.values + coverage_mask.astype(float) * w,
                 index=blended.index,
             )
+
+        # Collect per-system raw values for roto categories (for volatility)
+        roto_this: dict[str, np.ndarray] = {}
+        for cat in _roto_bat_cats:
+            if cat in cols_present:
+                roto_this[cat] = pd.to_numeric(
+                    sys_data[cat], errors="coerce"
+                ).fillna(0).values
+        _sys_roto_vals[system] = roto_this
+
+    # --- Cross-system SD for each roto category (Signal 1) ---
+    n_sys = len(loaded)
+    if n_sys >= 2:
+        for cat in _roto_bat_cats:
+            cat_arrays = [
+                _sys_roto_vals[s][cat]
+                for s in loaded if cat in _sys_roto_vals.get(s, {})
+            ]
+            if len(cat_arrays) >= 2:
+                stacked = np.column_stack(cat_arrays)
+                blended[f"_xsys_sd_{cat}"] = np.std(stacked, axis=1, ddof=0)
+            else:
+                blended[f"_xsys_sd_{cat}"] = 0.0
+    else:
+        for cat in _roto_bat_cats:
+            blended[f"_xsys_sd_{cat}"] = 0.0
+
+    # Count of projection systems covering each player
+    n_systems_arr = np.zeros(len(blended))
+    for s in loaded:
+        vals = _sys_roto_vals.get(s, {})
+        if vals:
+            first_arr = next(iter(vals.values()))
+            n_systems_arr += (first_arr != 0).astype(float)
+    blended["_n_systems"] = n_systems_arr.astype(int)
+
+    # --- Steamer prediction interval width (Signal 2) ---
+    if "steamer" in loaded:
+        steamer_df = loaded["steamer"]
+        if "q90" in steamer_df.columns and "q10" in steamer_df.columns:
+            qi_cols = steamer_df[[join_key, "q90", "q10"]].drop_duplicates(
+                subset=[join_key]
+            )
+            blended = blended.merge(qi_cols, on=join_key, how="left")
+            blended["_steamer_spread"] = (
+                pd.to_numeric(blended["q90"], errors="coerce")
+                - pd.to_numeric(blended["q10"], errors="coerce")
+            ).abs()
+            blended = blended.drop(columns=["q90", "q10"], errors="ignore")
+        else:
+            blended["_steamer_spread"] = np.nan
+    else:
+        blended["_steamer_spread"] = np.nan
+
+    # --- ATC skew passthrough (for positive-skew flag) ---
+    if "atc" in loaded:
+        atc_df = loaded["atc"]
+        if "InterSK" in atc_df.columns:
+            sk = atc_df[[join_key, "InterSK"]].drop_duplicates(subset=[join_key])
+            blended = blended.merge(sk, on=join_key, how="left")
+            blended.rename(columns={"InterSK": "_atc_skew"}, inplace=True)
+        else:
+            blended["_atc_skew"] = np.nan
+    else:
+        blended["_atc_skew"] = np.nan
 
     # Attach player name and metadata from the highest-weight available system
     primary_system = max(weights, key=weights.get)
@@ -390,6 +459,10 @@ def blend_pitching(
     numeric_count_cols = ["ip", "w", "k", "sv", "hld", "bb", "er", "g", "gs"]
     numeric_rate_cols  = ["era", "whip"]
 
+    # Roto categories for cross-system volatility computation
+    _roto_pit_cats = ["w", "k", "sv", "era", "whip"]
+    _sys_roto_vals: dict[str, dict[str, np.ndarray]] = {}
+
     blended = all_players.copy()
     # Pre-initialize count columns to 0.0
     for col in numeric_count_cols:
@@ -426,10 +499,76 @@ def blend_pitching(
             whip_numerator = whip_numerator.values + whip_vals * ip_vals * w
             whip_numerator = pd.Series(whip_numerator, index=blended.index)
 
+        # Collect per-system raw values for roto categories (for volatility)
+        roto_this: dict[str, np.ndarray] = {}
+        all_present = count_present + rate_present
+        for cat in _roto_pit_cats:
+            if cat in all_present:
+                roto_this[cat] = pd.to_numeric(
+                    sys_data[cat], errors="coerce"
+                ).fillna(0).values
+        _sys_roto_vals[system] = roto_this
+
     # Compute rate stats from numerators
     with np.errstate(divide="ignore", invalid="ignore"):
         blended["era"]  = np.where(ip_weights > 0, era_numerator  / ip_weights, np.nan)
         blended["whip"] = np.where(ip_weights > 0, whip_numerator / ip_weights, np.nan)
+
+    # --- Cross-system SD for each roto category (Signal 1) ---
+    n_sys = len(loaded)
+    if n_sys >= 2:
+        for cat in _roto_pit_cats:
+            cat_arrays = [
+                _sys_roto_vals[s][cat]
+                for s in loaded if cat in _sys_roto_vals.get(s, {})
+            ]
+            if len(cat_arrays) >= 2:
+                stacked = np.column_stack(cat_arrays)
+                blended[f"_xsys_sd_{cat}"] = np.std(stacked, axis=1, ddof=0)
+            else:
+                blended[f"_xsys_sd_{cat}"] = 0.0
+    else:
+        for cat in _roto_pit_cats:
+            blended[f"_xsys_sd_{cat}"] = 0.0
+
+    # Count of projection systems covering each player
+    n_systems_arr = np.zeros(len(blended))
+    for s in loaded:
+        vals = _sys_roto_vals.get(s, {})
+        if vals:
+            first_arr = next(iter(vals.values()))
+            n_systems_arr += (first_arr != 0).astype(float)
+    blended["_n_systems"] = n_systems_arr.astype(int)
+
+    # --- Steamer prediction interval width (Signal 2) ---
+    if "steamer" in loaded:
+        steamer_df = loaded["steamer"]
+        if "q90" in steamer_df.columns and "q10" in steamer_df.columns:
+            qi_cols = steamer_df[[join_key, "q90", "q10"]].drop_duplicates(
+                subset=[join_key]
+            )
+            blended = blended.merge(qi_cols, on=join_key, how="left")
+            blended["_steamer_spread"] = (
+                pd.to_numeric(blended["q10"], errors="coerce")
+                - pd.to_numeric(blended["q90"], errors="coerce")
+            ).abs()
+            blended = blended.drop(columns=["q90", "q10"], errors="ignore")
+        else:
+            blended["_steamer_spread"] = np.nan
+    else:
+        blended["_steamer_spread"] = np.nan
+
+    # --- ATC skew passthrough (for positive-skew flag) ---
+    if "atc" in loaded:
+        atc_df = loaded["atc"]
+        if "InterSK" in atc_df.columns:
+            sk = atc_df[[join_key, "InterSK"]].drop_duplicates(subset=[join_key])
+            blended = blended.merge(sk, on=join_key, how="left")
+            blended.rename(columns={"InterSK": "_atc_skew"}, inplace=True)
+        else:
+            blended["_atc_skew"] = np.nan
+    else:
+        blended["_atc_skew"] = np.nan
 
     # Attach metadata
     primary_system = max(weights, key=weights.get)

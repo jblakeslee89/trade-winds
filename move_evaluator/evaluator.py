@@ -36,6 +36,7 @@ from data_fetcher import fetch_nfbc_adp, NFBC_DIR, STATCAST_DIR, IL_DIR
 from projections import (
     get_blended_batting, get_blended_pitching, get_player_projection,
     get_blended_batting_ros, get_blended_pitching_ros,
+    _normalize_input_name,
 )
 from sgp_engine import (
     compute_player_sgp,
@@ -157,11 +158,12 @@ def _lookup_nfbc(player_name: str, adp_df: pd.DataFrame) -> tuple[Optional[float
     Look up a player's NFBC ADP and ownership %.
 
     Returns (adp, ownership_pct) or (None, None) if not found.
+    Uses accent-normalized matching so "Jose Ramirez" matches "José Ramírez".
     """
     if adp_df.empty:
         return None, None
 
-    name_lower = player_name.lower().strip()
+    norm_input = _normalize_input_name(player_name)
     name_col = next(
         (c for c in adp_df.columns if "name" in c.lower() or "player" in c.lower()),
         None,
@@ -169,9 +171,10 @@ def _lookup_nfbc(player_name: str, adp_df: pd.DataFrame) -> tuple[Optional[float
     if name_col is None:
         return None, None
 
-    match = adp_df[adp_df[name_col].astype(str).str.lower().str.strip() == name_lower]
+    match = adp_df[adp_df[name_col].apply(_normalize_input_name) == norm_input]
     if match.empty:
-        # Partial match fallback
+        # Partial match fallback (accent-normalized)
+        name_lower = player_name.lower().strip()
         match = adp_df[adp_df[name_col].astype(str).str.lower().str.contains(name_lower, na=False)]
     if match.empty:
         return None, None
@@ -363,9 +366,10 @@ def evaluate_player(
     if all_unit_values is not None and not all_unit_values.empty:
         pn_col = "player_name"
         if pn_col in all_unit_values.columns:
+            norm_input = _normalize_input_name(player_name)
             row = all_unit_values[
-                all_unit_values[pn_col].astype(str).str.lower().str.strip()
-                == player_name.lower().strip()
+                all_unit_values[pn_col].apply(_normalize_input_name)
+                == norm_input
             ]
             if not row.empty:
                 unit_value = float(row.iloc[0].get("unit_value", 0.0))

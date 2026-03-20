@@ -3,7 +3,8 @@ moves_tab.py -- Move Evaluator tab (Phase 2).
 
 Two sub-tabs via CTkTabview:
   - Pickup / Drop: evaluate a single add/drop with optional bid cost
-  - Trade: comma-separated multi-player side-by-side evaluation
+  - Trade: multi-player side-by-side evaluation with autocomplete,
+           roster picker, and 2- or 3-team trade support
 
 All evaluation logic lives in move_evaluator/evaluator.py unchanged.
 Imports from that package are done lazily inside worker threads so the
@@ -14,17 +15,19 @@ from __future__ import annotations
 
 import sys
 import threading
+import tkinter as tk
 from pathlib import Path
 
 import customtkinter as ctk
 
 from dashboard.theme import (
-    BG_MAIN, BG_PANEL, BG_INPUT,
-    BLUE, GOLD, RED, WHITE,
+    BG_MAIN, BG_PANEL, BG_INPUT, BG_HOVER,
+    BLUE, GOLD, RED, WHITE, NAVY,
     POSITIVE,
     FG_PRIMARY, FG_DIM,
     FONT_HEADER, FONT_SUBHEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
 )
+from dashboard.widgets.autocomplete import AutocompleteEntry
 
 # Path to move_evaluator package (set by app.py on startup, but we guard here too)
 _MOVE_EVAL_DIR = Path(__file__).parent.parent.parent / "move_evaluator"
@@ -219,22 +222,69 @@ def _ensure_move_eval_path():
 
 
 # ---------------------------------------------------------------------------
+# AYRL teams list
+# ---------------------------------------------------------------------------
+
+_AYRL_TEAMS = [
+    "", "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
+    "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
+    "Trade Winds", "White Knights", "Yankees",
+]
+
+# ---------------------------------------------------------------------------
 # Tab widget
 # ---------------------------------------------------------------------------
 
 class MovesTab(ctk.CTkFrame):
-    """Move Evaluator — Pickup/Drop and Trade sub-tabs."""
+    """Move Evaluator: Pickup/Drop and Trade sub-tabs."""
 
     def __init__(self, parent, **kwargs):
         super().__init__(parent, fg_color=BG_MAIN, corner_radius=0, **kwargs)
         self._ros_var = ctk.BooleanVar(value=False)
+        self._player_names: list[str] = []
+        self._names_loaded = False
         self._build()
+        # Load projection names in background
+        self._load_player_names()
+
+    # ------------------------------------------------------------------
+    # Background player name loading for autocomplete
+    # ------------------------------------------------------------------
+
+    def _load_player_names(self):
+        """Load all player names from projections for autocomplete."""
+        def worker():
+            try:
+                _ensure_move_eval_path()
+                from projections import get_blended_batting, get_blended_pitching
+                names = set()
+                bat = get_blended_batting()
+                if not bat.empty and "player_name" in bat.columns:
+                    names.update(bat["player_name"].dropna().tolist())
+                pit = get_blended_pitching()
+                if not pit.empty and "player_name" in pit.columns:
+                    names.update(pit["player_name"].dropna().tolist())
+                sorted_names = sorted(names)
+                self.after(0, lambda: self._on_names_loaded(sorted_names))
+            except Exception:
+                pass  # autocomplete just won't work until names load
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_names_loaded(self, names: list[str]):
+        """Push loaded names into all autocomplete entries."""
+        self._player_names = names
+        self._names_loaded = True
+        for entry in self._all_autocomplete_entries:
+            entry.set_candidates(names)
 
     # ------------------------------------------------------------------
     # Layout
     # ------------------------------------------------------------------
 
     def _build(self):
+        self._all_autocomplete_entries: list[AutocompleteEntry] = []
+
         # ── Header row ────────────────────────────────────────────────
         hdr = ctk.CTkFrame(self, fg_color=BG_MAIN, corner_radius=0)
         hdr.pack(fill="x", padx=30, pady=(24, 0))
@@ -262,7 +312,7 @@ class MovesTab(ctk.CTkFrame):
 
         ctk.CTkLabel(
             self,
-            text="AYRL 5x5 Roto decision support — SGP delta, unit value, injury risk, opponent impact.",
+            text="AYRL 5x5 Roto decision support: SGP delta, unit value, injury risk, opponent impact.",
             font=FONT_SMALL,
             text_color=FG_DIM,
         ).pack(anchor="w", padx=30, pady=(4, 14))
@@ -306,21 +356,21 @@ class MovesTab(ctk.CTkFrame):
             row1, text="Player In (Add):", font=FONT_BODY,
             text_color=FG_PRIMARY, width=150, anchor="w",
         ).grid(row=0, column=0, sticky="w")
-        self._entry_in = ctk.CTkEntry(
-            row1, font=FONT_BODY, fg_color=BG_INPUT,
-            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+        self._entry_in = AutocompleteEntry(
+            row1, candidates=self._player_names, multi=False,
         )
         self._entry_in.grid(row=0, column=1, sticky="ew", padx=(4, 18))
+        self._all_autocomplete_entries.append(self._entry_in)
 
         ctk.CTkLabel(
             row1, text="Player Out (Drop):", font=FONT_BODY,
             text_color=FG_PRIMARY, width=155, anchor="w",
         ).grid(row=0, column=2, sticky="w")
-        self._entry_out = ctk.CTkEntry(
-            row1, font=FONT_BODY, fg_color=BG_INPUT,
-            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+        self._entry_out = AutocompleteEntry(
+            row1, candidates=self._player_names, multi=False,
         )
         self._entry_out.grid(row=0, column=3, sticky="ew", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_out)
 
         # ── Row 2: Bid | Year | Evaluate ──────────────────────────────
         row2 = ctk.CTkFrame(inputs, fg_color="transparent")
@@ -433,18 +483,16 @@ class MovesTab(ctk.CTkFrame):
     # ------------------------------------------------------------------
 
     def _build_trade_pane(self, parent: ctk.CTkFrame):
-        _AYRL_TEAMS = [
-            "", "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
-            "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
-            "Trade Winds", "White Knights", "Yankees",
-        ]
+        # Store parent for roster picker popup positioning
+        self._trade_parent = parent
 
+        # ── Scrollable input area ────────────────────────────────────
         inputs = ctk.CTkFrame(parent, fg_color="transparent")
         inputs.pack(fill="x", padx=16, pady=(14, 0))
 
         ctk.CTkLabel(
             inputs,
-            text="Enter comma-separated player names for each side of the trade.",
+            text="Player names autocomplete as you type. Select a trade partner to browse their roster.",
             font=FONT_SMALL,
             text_color=FG_DIM,
         ).pack(anchor="w", pady=(0, 10))
@@ -457,11 +505,11 @@ class MovesTab(ctk.CTkFrame):
             row1, text="You SEND:", font=FONT_BODY,
             text_color=FG_PRIMARY, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
-        self._entry_trade_out = ctk.CTkEntry(
-            row1, font=FONT_BODY, fg_color=BG_INPUT,
-            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+        self._entry_trade_out = AutocompleteEntry(
+            row1, candidates=self._player_names, multi=True,
         )
         self._entry_trade_out.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_trade_out)
 
         # ── You RECEIVE ───────────────────────────────────────────────
         row2 = ctk.CTkFrame(inputs, fg_color="transparent")
@@ -471,13 +519,13 @@ class MovesTab(ctk.CTkFrame):
             row2, text="You RECEIVE:", font=FONT_BODY,
             text_color=FG_PRIMARY, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
-        self._entry_trade_in = ctk.CTkEntry(
-            row2, font=FONT_BODY, fg_color=BG_INPUT,
-            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+        self._entry_trade_in = AutocompleteEntry(
+            row2, candidates=self._player_names, multi=True,
         )
         self._entry_trade_in.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_trade_in)
 
-        # ── Trading with (for league ripple effects) ───────────────────
+        # ── Trading with (team 1) ────────────────────────────────────
         row_tw = ctk.CTkFrame(inputs, fg_color="transparent")
         row_tw.pack(fill="x", pady=(0, 8))
         row_tw.columnconfigure(1, weight=0)
@@ -486,22 +534,105 @@ class MovesTab(ctk.CTkFrame):
             text_color=FG_DIM, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
         self._trade_with_var = ctk.StringVar(value="")
-        ctk.CTkComboBox(
+        self._trade_with_combo = ctk.CTkComboBox(
             row_tw, variable=self._trade_with_var,
-            values=_AYRL_TEAMS, width=230, font=FONT_BODY,
+            values=_AYRL_TEAMS, width=200, font=FONT_BODY,
             fg_color=BG_INPUT, border_color=BG_INPUT, text_color=FG_PRIMARY,
             button_color=BG_INPUT, dropdown_fg_color=BG_PANEL,
             dropdown_text_color=FG_PRIMARY,
-        ).grid(row=0, column=1, sticky="w", padx=(4, 0))
+            command=self._on_team_selected,
+        )
+        self._trade_with_combo.grid(row=0, column=1, sticky="w", padx=(4, 6))
+
+        self._roster_btn = ctk.CTkButton(
+            row_tw, text="Browse Roster", width=120, font=FONT_SMALL,
+            fg_color=NAVY, hover_color=BG_HOVER, text_color=FG_DIM,
+            command=self._show_roster_picker,
+        )
+        self._roster_btn.grid(row=0, column=2, sticky="w", padx=(0, 6))
+
         ctk.CTkLabel(
-            row_tw, text="(optional — shows their standings impact too)",
+            row_tw, text="(shows their standings impact)",
             font=FONT_SMALL, text_color=FG_DIM,
-        ).grid(row=0, column=2, sticky="w", padx=(10, 0))
+        ).grid(row=0, column=3, sticky="w", padx=(4, 0))
+
+        # ── Three-team trade toggle ──────────────────────────────────
+        self._three_team_var = ctk.BooleanVar(value=False)
+        row_3t = ctk.CTkFrame(inputs, fg_color="transparent")
+        row_3t.pack(fill="x", pady=(0, 4))
+        ctk.CTkCheckBox(
+            row_3t,
+            text="Three-team trade",
+            variable=self._three_team_var,
+            font=FONT_SMALL,
+            text_color=FG_DIM,
+            fg_color=BLUE,
+            hover_color=BLUE,
+            checkmark_color=WHITE,
+            command=self._toggle_three_team,
+        ).pack(side="left")
+
+        # ── Third team frame (hidden by default) ─────────────────────
+        self._team3_frame = ctk.CTkFrame(inputs, fg_color="transparent")
+        # Not packed initially; shown via _toggle_three_team
+
+        row_t3_team = ctk.CTkFrame(self._team3_frame, fg_color="transparent")
+        row_t3_team.pack(fill="x", pady=(4, 6))
+        row_t3_team.columnconfigure(1, weight=0)
+        ctk.CTkLabel(
+            row_t3_team, text="Third team:", font=FONT_BODY,
+            text_color=FG_DIM, width=130, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        self._team3_var = ctk.StringVar(value="")
+        self._team3_combo = ctk.CTkComboBox(
+            row_t3_team, variable=self._team3_var,
+            values=_AYRL_TEAMS, width=200, font=FONT_BODY,
+            fg_color=BG_INPUT, border_color=BG_INPUT, text_color=FG_PRIMARY,
+            button_color=BG_INPUT, dropdown_fg_color=BG_PANEL,
+            dropdown_text_color=FG_PRIMARY,
+            command=self._on_team3_selected,
+        )
+        self._team3_combo.grid(row=0, column=1, sticky="w", padx=(4, 6))
+
+        self._roster3_btn = ctk.CTkButton(
+            row_t3_team, text="Browse Roster", width=120, font=FONT_SMALL,
+            fg_color=NAVY, hover_color=BG_HOVER, text_color=FG_DIM,
+            command=lambda: self._show_roster_picker(team_var=self._team3_var, target_entry=self._entry_team3_receive),
+        )
+        self._roster3_btn.grid(row=0, column=2, sticky="w")
+
+        # Team 3 sends to you
+        row_t3_send = ctk.CTkFrame(self._team3_frame, fg_color="transparent")
+        row_t3_send.pack(fill="x", pady=(0, 6))
+        row_t3_send.columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            row_t3_send, text="They send YOU:", font=FONT_BODY,
+            text_color=FG_PRIMARY, width=130, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        self._entry_team3_send = AutocompleteEntry(
+            row_t3_send, candidates=self._player_names, multi=True,
+        )
+        self._entry_team3_send.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_team3_send)
+
+        # You send to team 3
+        row_t3_recv = ctk.CTkFrame(self._team3_frame, fg_color="transparent")
+        row_t3_recv.pack(fill="x", pady=(0, 6))
+        row_t3_recv.columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            row_t3_recv, text="You send THEM:", font=FONT_BODY,
+            text_color=FG_PRIMARY, width=130, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        self._entry_team3_receive = AutocompleteEntry(
+            row_t3_recv, candidates=self._player_names, multi=True,
+        )
+        self._entry_team3_receive.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_team3_receive)
 
         # ── Optional: follow-on moves ─────────────────────────────────
         ctk.CTkLabel(
             inputs,
-            text="Optional follow-on moves (e.g. you accept a player just to drop and add via FAAB):",
+            text="Optional follow-on moves (e.g. accept a player just to drop and add via FAAB):",
             font=FONT_SMALL, text_color=FG_DIM,
         ).pack(anchor="w", pady=(4, 4))
 
@@ -512,12 +643,12 @@ class MovesTab(ctk.CTkFrame):
             row_drop, text="Also DROP:", font=FONT_BODY,
             text_color=FG_DIM, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
-        self._entry_also_drop = ctk.CTkEntry(
-            row_drop, font=FONT_BODY, fg_color=BG_INPUT,
-            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+        self._entry_also_drop = AutocompleteEntry(
+            row_drop, candidates=self._player_names, multi=True,
             placeholder_text="comma-separated player names",
         )
         self._entry_also_drop.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_also_drop)
 
         row_add = ctk.CTkFrame(inputs, fg_color="transparent")
         row_add.pack(fill="x", pady=(0, 6))
@@ -526,12 +657,12 @@ class MovesTab(ctk.CTkFrame):
             row_add, text="Also ADD (FAAB):", font=FONT_BODY,
             text_color=FG_DIM, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
-        self._entry_also_add = ctk.CTkEntry(
-            row_add, font=FONT_BODY, fg_color=BG_INPUT,
-            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
+        self._entry_also_add = AutocompleteEntry(
+            row_add, candidates=self._player_names, multi=True,
             placeholder_text="comma-separated player names",
         )
         self._entry_also_add.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_also_add)
 
         # ── Also ACTIVATE from bench / IR ─────────────────────────────
         row_act = ctk.CTkFrame(inputs, fg_color="transparent")
@@ -541,17 +672,12 @@ class MovesTab(ctk.CTkFrame):
             row_act, text="Also ACTIVATE:", font=FONT_BODY,
             text_color=FG_DIM, width=130, anchor="w",
         ).grid(row=0, column=0, sticky="w")
-        self._entry_also_activate = ctk.CTkEntry(
-            row_act, font=FONT_BODY, fg_color=BG_INPUT,
-            text_color=FG_PRIMARY, border_width=0, corner_radius=6,
-            placeholder_text="bench/IR player(s) you will restore to active roster",
+        self._entry_also_activate = AutocompleteEntry(
+            row_act, candidates=self._player_names, multi=True,
+            placeholder_text="bench/IR player(s) to restore to active roster",
         )
         self._entry_also_activate.grid(row=0, column=1, sticky="ew", padx=(4, 0))
-        ctk.CTkLabel(
-            row_act,
-            text="(bench/IR — models their SGP contribution coming off inactive roster)",
-            font=FONT_SMALL, text_color=FG_DIM,
-        ).grid(row=1, column=1, sticky="w", padx=(4, 0))
+        self._all_autocomplete_entries.append(self._entry_also_activate)
 
         # ── Year | Evaluate ───────────────────────────────────────────
         row3 = ctk.CTkFrame(inputs, fg_color="transparent")
@@ -578,13 +704,13 @@ class MovesTab(ctk.CTkFrame):
         )
         self._btn_trade.pack(side="left")
 
-        # ── Trade verdict banner ───────────────────────────────────────
+        # ── Trade verdict banner ─────────────────────────────────────
         self._trade_verdict_label = ctk.CTkLabel(
             parent, text="", font=FONT_SUBHEADER, text_color=FG_DIM,
         )
         self._trade_verdict_label.pack(anchor="w", padx=20, pady=(10, 2))
 
-        # ── Output textbox ─────────────────────────────────────────────
+        # ── Output textbox ────────────────────────────────────────────
         self._output_trade = ctk.CTkTextbox(
             parent,
             font=FONT_MONO,
@@ -599,6 +725,207 @@ class MovesTab(ctk.CTkFrame):
         self._entry_trade_out.bind("<Return>", lambda e: self._run_trade_eval())
         self._entry_trade_in.bind("<Return>",  lambda e: self._run_trade_eval())
 
+    # ── Three-team toggle ─────────────────────────────────────────────
+
+    def _toggle_three_team(self):
+        if self._three_team_var.get():
+            self._team3_frame.pack(fill="x", pady=(0, 4))
+        else:
+            self._team3_frame.pack_forget()
+
+    # ── Team selection callbacks ──────────────────────────────────────
+
+    def _on_team_selected(self, team_name: str):
+        """Called when the 'Trading with' dropdown changes."""
+        pass  # Roster loaded on demand via Browse Roster button
+
+    def _on_team3_selected(self, team_name: str):
+        """Called when third team dropdown changes."""
+        pass
+
+    # ── Roster picker popup ───────────────────────────────────────────
+
+    def _show_roster_picker(self, team_var=None, target_entry=None):
+        """
+        Open a popup showing the selected team's roster.
+        Double-click a player to append their name to the target entry.
+        """
+        if team_var is None:
+            team_var = self._trade_with_var
+        if target_entry is None:
+            target_entry = self._entry_trade_in
+
+        team_name = team_var.get().strip()
+        if not team_name:
+            return
+
+        # Load roster in background, then show popup
+        def worker():
+            try:
+                _ensure_move_eval_path()
+                from roster import load_rosters
+                from projections import get_player_projection
+                from sgp_engine import compute_player_sgp, load_or_compute_denominators
+
+                year_str = self._entry_year_trade.get().strip()
+                year = int(year_str) if year_str else 2026
+                rosters = load_rosters(year)
+                if not rosters:
+                    self.after(0, lambda: self._set_output(
+                        self._output_trade,
+                        f"No roster data for {year}. Use Data Refresh first."
+                    ))
+                    return
+
+                # Find the team (case-insensitive)
+                team_roster = None
+                for t, players in rosters.items():
+                    if t.lower().strip() == team_name.lower().strip():
+                        team_roster = players
+                        break
+
+                if not team_roster:
+                    self.after(0, lambda: self._set_output(
+                        self._output_trade,
+                        f"'{team_name}' not found in roster data."
+                    ))
+                    return
+
+                denoms = load_or_compute_denominators()
+                enriched = []
+                for p in team_roster:
+                    name = p.get("player_name", "")
+                    try:
+                        proj = get_player_projection(name) or {}
+                    except Exception:
+                        proj = {}
+                    sgp = compute_player_sgp(proj, denoms) if proj else {}
+                    total_sgp = sgp.get("total_sgp", 0.0)
+                    unit_val = max(0, round(total_sgp * 8))
+                    enriched.append({
+                        **p, "total_sgp": total_sgp, "unit_value": unit_val,
+                    })
+
+                # Sort by unit value descending
+                enriched.sort(key=lambda x: x["unit_value"], reverse=True)
+
+                self.after(0, lambda: self._open_roster_popup(
+                    team_name, enriched, target_entry,
+                ))
+
+            except Exception as exc:
+                self.after(0, lambda: self._set_output(
+                    self._output_trade, f"Error loading roster: {exc}"
+                ))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _open_roster_popup(self, team_name: str, roster: list[dict], target_entry):
+        """Create a Toplevel popup with the team's roster for selection."""
+        popup = tk.Toplevel(self.winfo_toplevel())
+        popup.title(f"{team_name} Roster")
+        popup.configure(bg=BG_PANEL)
+        popup.geometry("500x420")
+        popup.transient(self.winfo_toplevel())
+
+        # Title
+        title_frame = tk.Frame(popup, bg=BG_PANEL)
+        title_frame.pack(fill="x", padx=12, pady=(10, 4))
+        tk.Label(
+            title_frame, text=f"{team_name} Roster",
+            font=("SF Pro Text", 14, "bold"),
+            fg=GOLD, bg=BG_PANEL,
+        ).pack(side="left")
+        tk.Label(
+            title_frame, text="Double-click to add to trade",
+            font=("SF Pro Text", 10),
+            fg=FG_DIM, bg=BG_PANEL,
+        ).pack(side="right")
+
+        # Listbox with columns (using Treeview for clean display)
+        from tkinter import ttk
+        style = ttk.Style(popup)
+        style.configure(
+            "RosterPop.Treeview",
+            background=BG_PANEL, foreground=FG_PRIMARY,
+            fieldbackground=BG_PANEL, rowheight=24,
+            font=("SF Pro Text", 11), borderwidth=0,
+        )
+        style.configure(
+            "RosterPop.Treeview.Heading",
+            background=BG_MAIN, foreground=FG_DIM,
+            font=("SF Pro Text", 10, "bold"), borderwidth=0, relief="flat",
+        )
+        style.map(
+            "RosterPop.Treeview",
+            background=[("selected", BG_HOVER)],
+            foreground=[("selected", "white")],
+        )
+
+        cols = ("name", "pos", "il", "val", "sgp")
+        tree = ttk.Treeview(
+            popup, columns=cols, show="headings",
+            height=15, style="RosterPop.Treeview",
+        )
+        tree.heading("name", text="Player", anchor="w")
+        tree.heading("pos",  text="Pos",    anchor="center")
+        tree.heading("il",   text="IL",     anchor="center")
+        tree.heading("val",  text="$Val",   anchor="center")
+        tree.heading("sgp",  text="SGP",    anchor="center")
+        tree.column("name", width=200, anchor="w", stretch=True)
+        tree.column("pos",  width=50,  anchor="center", stretch=False)
+        tree.column("il",   width=30,  anchor="center", stretch=False)
+        tree.column("val",  width=60,  anchor="center", stretch=False)
+        tree.column("sgp",  width=60,  anchor="center", stretch=False)
+        tree.tag_configure("il_row", foreground=RED)
+
+        for p in roster:
+            name = p.get("player_name", "?")
+            pos = p.get("position", "")
+            on_il = p.get("on_il", False)
+            unit_val = p.get("unit_value", 0)
+            total_sgp = p.get("total_sgp", 0.0)
+            tag = ("il_row",) if on_il else ()
+            tree.insert("", "end", values=(
+                name, pos, "IL" if on_il else "",
+                f"${unit_val}", f"{total_sgp:.1f}",
+            ), tags=tag)
+
+        tree.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+
+        sb = ttk.Scrollbar(popup, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+
+        def on_double_click(event):
+            item = tree.focus()
+            if not item:
+                return
+            player_name = tree.item(item, "values")[0]
+            # Append to target entry (comma-separated)
+            current = target_entry.get().strip()
+            if current and not current.endswith(","):
+                target_entry.delete(0, tk.END)
+                target_entry.insert(0, f"{current}, {player_name}")
+            else:
+                if current:
+                    target_entry.delete(0, tk.END)
+                    target_entry.insert(0, f"{current} {player_name}")
+                else:
+                    target_entry.delete(0, tk.END)
+                    target_entry.insert(0, player_name)
+
+        tree.bind("<Double-1>", on_double_click)
+
+        # Close button
+        close_btn = tk.Button(
+            popup, text="Done", font=("SF Pro Text", 11),
+            bg=BLUE, fg="white", relief="flat", padx=20, pady=4,
+            command=popup.destroy,
+        )
+        close_btn.pack(pady=(0, 10))
+
+    # ── Trade evaluation ──────────────────────────────────────────────
+
     def _run_trade_eval(self):
         out_str      = self._entry_trade_out.get().strip()
         in_str       = self._entry_trade_in.get().strip()
@@ -608,7 +935,12 @@ class MovesTab(ctk.CTkFrame):
         add_str      = self._entry_also_add.get().strip()
         activate_str = self._entry_also_activate.get().strip()
 
-        if not out_str and not in_str:
+        is_three_team = self._three_team_var.get()
+        team3_name = self._team3_var.get().strip() if is_three_team else None
+        team3_send_str = self._entry_team3_send.get().strip() if is_three_team else ""
+        team3_recv_str = self._entry_team3_receive.get().strip() if is_three_team else ""
+
+        if not out_str and not in_str and not (is_three_team and (team3_send_str or team3_recv_str)):
             self._set_output(self._output_trade, "Enter players for at least one side of the trade.")
             return
 
@@ -624,6 +956,10 @@ class MovesTab(ctk.CTkFrame):
         also_adds      = [n.strip() for n in add_str.split(",")      if n.strip()]
         also_activates = [n.strip() for n in activate_str.split(",") if n.strip()]
 
+        # Three-team: additional players
+        team3_send = [n.strip() for n in team3_send_str.split(",") if n.strip()] if is_three_team else []
+        team3_recv = [n.strip() for n in team3_recv_str.split(",") if n.strip()] if is_three_team else []
+
         self._trade_verdict_label.configure(text="Evaluating...", text_color=FG_DIM)
         self._set_output(self._output_trade, "Running trade evaluation...")
         self._btn_trade.configure(state="disabled")
@@ -634,72 +970,86 @@ class MovesTab(ctk.CTkFrame):
                 _ensure_move_eval_path()
                 from evaluator import evaluate_trade, evaluate_move
 
+                # --- Primary trade: You SEND vs You RECEIVE from team 1 ---
+                # In a three-team trade, combine:
+                #   You send out: your_out + team3_recv (you also send to team 3)
+                #   You receive:  their_in + team3_send (you receive from both)
+                all_you_send    = your_out + team3_recv
+                all_you_receive = their_in + team3_send
+
                 result = evaluate_trade(
-                    your_out, their_in,
+                    all_you_send, all_you_receive,
                     year=year, use_ros=use_ros, other_team=other_team,
                 )
 
-                # Chained drop evaluations
-                drop_results = []
-                for drop_name in also_drops:
-                    try:
-                        dr = evaluate_move(
-                            player_out_name=drop_name,
-                            move_type="drop", year=year, use_ros=use_ros,
-                        )
-                        drop_results.append(dr)
-                    except Exception:
-                        pass
-
-                # Chained FAAB add evaluations
-                add_results = []
-                for add_name in also_adds:
-                    try:
-                        ar = evaluate_move(
-                            player_in_name=add_name,
-                            move_type="pickup", year=year, use_ros=use_ros,
-                        )
-                        add_results.append(ar)
-                    except Exception:
-                        pass
-
-                # Chained activate-from-bench/IR evaluations
-                # Functionally identical to a player_in_name add but labeled "ACTIVATE"
-                activate_results = []
-                for act_name in also_activates:
-                    try:
-                        ar = evaluate_move(
-                            player_in_name=act_name,
-                            move_type="pickup", year=year, use_ros=use_ros,
-                        )
-                        activate_results.append(ar)
-                    except Exception:
-                        pass
-
-                text = _trade_result_to_text(
-                    result,
-                    drop_results     or None,
-                    add_results      or None,
-                    activate_results or None,
-                )
-
-                # Verdict: use combined SGP if chained moves present
-                if drop_results or add_results or activate_results:
-                    combined = (
-                        result["sgp_delta"]
-                        + sum(r.sgp_delta for r in drop_results)
-                        + sum(r.sgp_delta for r in add_results)
-                        + sum(r.sgp_delta for r in activate_results)
+                # Build output text
+                if is_three_team and (team3_send or team3_recv):
+                    text = _three_team_trade_to_text(
+                        result, other_team, team3_name,
+                        your_out, their_in,
+                        team3_recv, team3_send,
                     )
-                    if combined > 0.5:
-                        verdict = "Chain Win (net positive)"
-                    elif combined < -0.5:
-                        verdict = "Chain Loss (net negative)"
-                    else:
-                        verdict = "Fair (chain net)"
                 else:
-                    verdict = result["verdict"]
+                    # Chained drop evaluations
+                    drop_results = []
+                    for drop_name in also_drops:
+                        try:
+                            dr = evaluate_move(
+                                player_out_name=drop_name,
+                                move_type="drop", year=year, use_ros=use_ros,
+                            )
+                            drop_results.append(dr)
+                        except Exception:
+                            pass
 
+                    add_results = []
+                    for add_name in also_adds:
+                        try:
+                            ar = evaluate_move(
+                                player_in_name=add_name,
+                                move_type="pickup", year=year, use_ros=use_ros,
+                            )
+                            add_results.append(ar)
+                        except Exception:
+                            pass
+
+                    activate_results = []
+                    for act_name in also_activates:
+                        try:
+                            ar = evaluate_move(
+                                player_in_name=act_name,
+                                move_type="pickup", year=year, use_ros=use_ros,
+                            )
+                            activate_results.append(ar)
+                        except Exception:
+                            pass
+
+                    text = _trade_result_to_text(
+                        result,
+                        drop_results     or None,
+                        add_results      or None,
+                        activate_results or None,
+                    )
+
+                    # Verdict: use combined SGP if chained moves present
+                    if drop_results or add_results or activate_results:
+                        combined = (
+                            result["sgp_delta"]
+                            + sum(r.sgp_delta for r in drop_results)
+                            + sum(r.sgp_delta for r in add_results)
+                            + sum(r.sgp_delta for r in activate_results)
+                        )
+                        if combined > 0.5:
+                            verdict = "Chain Win (net positive)"
+                        elif combined < -0.5:
+                            verdict = "Chain Loss (net negative)"
+                        else:
+                            verdict = "Fair (chain net)"
+                        color = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
+                        self.after(0, lambda: self._on_trade_done(text, verdict, color))
+                        return
+
+                verdict = result["verdict"]
                 color = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
                 self.after(0, lambda: self._on_trade_done(text, verdict, color))
             except Exception as exc:
@@ -723,3 +1073,92 @@ class MovesTab(ctk.CTkFrame):
         widget.delete("1.0", "end")
         widget.insert("end", text)
         widget.configure(state="disabled")
+
+
+# ---------------------------------------------------------------------------
+# Three-team trade text formatter
+# ---------------------------------------------------------------------------
+
+def _three_team_trade_to_text(
+    result: dict,
+    team1_name: str | None,
+    team3_name: str | None,
+    you_send_team1: list[str],
+    you_recv_team1: list[str],
+    you_send_team3: list[str],
+    you_recv_team3: list[str],
+) -> str:
+    """Format a three-team trade evaluation."""
+    lines = ["═══ THREE-TEAM TRADE ═══", ""]
+
+    t1 = team1_name or "Team 2"
+    t3 = team3_name or "Team 3"
+
+    # Leg 1: You <-> Team 1
+    lines.append(f"── You ↔ {t1} ──")
+    if you_send_team1:
+        lines.append(f"  You send:    {', '.join(you_send_team1)}")
+    if you_recv_team1:
+        lines.append(f"  You receive: {', '.join(you_recv_team1)}")
+    lines.append("")
+
+    # Leg 2: You <-> Team 3
+    lines.append(f"── You ↔ {t3} ──")
+    if you_send_team3:
+        lines.append(f"  You send:    {', '.join(you_send_team3)}")
+    if you_recv_team3:
+        lines.append(f"  You receive: {', '.join(you_recv_team3)}")
+    lines.append("")
+
+    # Net impact on your team
+    lines.append("── NET IMPACT ON YOUR TEAM ──")
+    lines.append("You send (total):")
+    for p in result["your_side"]:
+        lines.append(f"  {p.name:26s} SGP: {p.total_sgp:+.2f}  Value: {p.unit_value:.1f} units")
+        detail = _player_phase2_line(p)
+        if detail:
+            lines.append(detail)
+    lines.append(
+        f"  {'TOTAL':26s} SGP: {result['your_total_sgp']:+.2f}"
+        f"  Value: {result['your_unit_value']:.1f} units"
+    )
+    lines.append("")
+
+    lines.append("You receive (total):")
+    for p in result["their_side"]:
+        lines.append(f"  {p.name:26s} SGP: {p.total_sgp:+.2f}  Value: {p.unit_value:.1f} units")
+        detail = _player_phase2_line(p)
+        if detail:
+            lines.append(detail)
+    lines.append(
+        f"  {'TOTAL':26s} SGP: {result['their_total_sgp']:+.2f}"
+        f"  Value: {result['their_unit_value']:.1f} units"
+    )
+    lines.append("")
+
+    sign = "+" if result["sgp_delta"] >= 0 else ""
+    lines.append(f"Net SGP delta:   {sign}{result['sgp_delta']:.2f} pts")
+    sign = "+" if result["unit_value_delta"] >= 0 else ""
+    lines.append(f"Net unit delta:  {sign}{result['unit_value_delta']:.1f} units")
+    lines.append(f"Verdict:         {result['verdict']}")
+
+    # Standings context
+    ctx = result.get("standings_context")
+    if ctx is not None:
+        try:
+            _ensure_move_eval_path()
+            from standings_context import format_standings_context
+            lines.extend(format_standings_context(ctx))
+        except Exception:
+            pass
+
+    if result.get("projection_mode") == "ros":
+        lines.append("")
+        lines.append("  [Projection mode: ROS (Rest of Season)]")
+
+    if result["warnings"]:
+        lines.append("")
+        for w in result["warnings"]:
+            lines.append(f"[!] {w}")
+
+    return "\n".join(lines)

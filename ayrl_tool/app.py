@@ -19,8 +19,8 @@ from tkinter import filedialog, messagebox, ttk
 sys.path.insert(0, str(Path(__file__).parent))
 from scraper import (
     login, fetch_transactions, parse_transactions, filter_by_date_range,
-    session_from_cookies, session_from_saved_cookies,
-    get_session_cookies, verify_session,
+    session_from_cookies, session_from_saved_cookies, session_from_browser,
+    session_from_webview, get_session_cookies, verify_session,
 )
 from fee_calculator import build_team_summary
 from spreadsheet import generate_spreadsheet
@@ -509,8 +509,10 @@ class App(tk.Tk):
 
         conn_row = tk.Frame(f, bg=CLR_BG)
         conn_row.pack(fill="x", padx=24)
-        big_button(conn_row, "🔗  Connect to CBS Sports",
-                   self._do_login, color=CLR_BLUE, width=26).pack(side="left")
+        big_button(conn_row, "🌐  Log In with Browser",
+                   self._do_webview_login, color=CLR_BLUE, width=26).pack(side="left")
+        big_button(conn_row, "🔗  Connect",
+                   self._do_login, color="#636366", width=14).pack(side="left", padx=(8, 0))
 
         self._conn_status_lbl = label(conn_row, "", font=FONT_BODY, fg=CLR_MUTED)
         self._conn_status_lbl.pack(side="left", padx=16)
@@ -523,7 +525,7 @@ class App(tk.Tk):
 
         label(fb, "Alternative: Paste Browser Cookies", font=FONT_H2).pack(anchor="w")
         label(fb,
-              "If the password login above doesn't work, log into CBS Sports in Chrome,\n"
+              "If the buttons above don't work, log into CBS Sports in any browser,\n"
               "navigate to ayrl.baseball.cbssports.com, then open DevTools (⌥⌘I) →\n"
               "Network → click any request → copy the full 'Cookie:' header value.",
               font=FONT_SMALL, fg=CLR_MUTED, justify="left").pack(anchor="w", pady=(4, 8))
@@ -678,15 +680,17 @@ class App(tk.Tk):
     # ── Login ──────────────────────────────────────────────────────────────────
 
     def _do_login_silent(self):
-        """Auto-login on launch: try saved session cookies first, fall back to password."""
-        saved_cookies = self.cfg.get("session_cookies")
-        if saved_cookies:
-            def _try_restore():
+        """Auto-login on launch: try saved cookies, Chrome cookies, then password."""
+        def _try_restore():
+            year = int(self._year_var.get() or datetime.now().year)
+
+            # 1. Try saved session cookies
+            saved_cookies = self.cfg.get("session_cookies")
+            if saved_cookies:
                 try:
                     session = session_from_saved_cookies(saved_cookies)
                     if verify_session(session):
                         self._session = session
-                        year = int(self._year_var.get() or datetime.now().year)
                         self.after(0, lambda: self._set_status(
                             f"Session restored. Loading {year} transactions..."))
                         html = fetch_transactions(session, year)
@@ -699,12 +703,31 @@ class App(tk.Tk):
                         return
                 except Exception:
                     pass
-                # Saved cookies didn't work; fall back to password login
-                self._do_login(silent=True)
 
-            threading.Thread(target=_try_restore, daemon=True).start()
-        else:
+            # 2. Try Chrome browser cookies
+            try:
+                session = session_from_browser()
+                if session is not None:
+                    self._session = session
+                    self.cfg["session_cookies"] = get_session_cookies(session)
+                    self._save_config()
+                    self.after(0, lambda: self._set_status(
+                        f"Logged in via Chrome. Loading {year} transactions..."))
+                    html = fetch_transactions(session, year)
+                    self._all_transactions = parse_transactions(html)
+                    self.after(0, lambda: self._set_connected(
+                        len(self._all_transactions), year))
+                    self.after(0, lambda: self._set_status(
+                        f"Ready! {len(self._all_transactions)} transactions loaded "
+                        f"(Chrome session, {year})."))
+                    return
+            except Exception:
+                pass
+
+            # 3. Fall back to password login
             self._do_login(silent=True)
+
+        threading.Thread(target=_try_restore, daemon=True).start()
 
     def _do_login(self, silent=False):
         username = self._username_var.get().strip()
@@ -761,6 +784,47 @@ class App(tk.Tk):
                         f"Could not connect to CBS Sports.\n\n{msg}\n\n"
                         "Please check your email and password in Settings.",
                     ))
+
+        threading.Thread(target=_thread, daemon=True).start()
+
+    def _do_webview_login(self):
+        """Open an embedded browser window for the user to log in to CBS."""
+        self._conn_dot.config(text="●  Opening browser...", fg=CLR_ORANGE)
+        if hasattr(self, "_conn_status_lbl"):
+            self._conn_status_lbl.config(text="Opening browser...", fg=CLR_ORANGE)
+        self._set_status("Opening login window. Sign in, then the app will connect automatically.")
+
+        def _thread():
+            try:
+                session = session_from_webview()
+                if session is None:
+                    self.after(0, lambda: self._conn_dot.config(
+                        text="●  Not connected", fg=CLR_RED))
+                    self.after(0, lambda: self._set_status(
+                        "Login window closed without completing sign-in."))
+                    return
+
+                self._session = session
+                year = int(self._year_var.get() or datetime.now().year)
+                self.after(0, lambda: self._set_status(
+                    f"Logged in! Loading {year} transactions..."))
+
+                html = fetch_transactions(session, year)
+                self._all_transactions = parse_transactions(html)
+
+                self.cfg["session_cookies"] = get_session_cookies(session)
+                save_config(self.cfg)
+
+                self.after(0, lambda: self._set_connected(
+                    len(self._all_transactions), year))
+                self.after(0, lambda: self._set_status(
+                    f"Ready! {len(self._all_transactions)} transactions loaded for {year}."))
+
+            except Exception as e:
+                msg = str(e)
+                self.after(0, lambda: self._conn_dot.config(
+                    text="●  Login failed", fg=CLR_RED))
+                self.after(0, lambda: self._set_status(f"Browser login failed: {msg}"))
 
         threading.Thread(target=_thread, daemon=True).start()
 

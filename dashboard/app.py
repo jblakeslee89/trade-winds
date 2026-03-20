@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageDraw
 
 # ---------------------------------------------------------------------------
 # Path setup: make move_evaluator and ayrl_tool importable
@@ -48,9 +48,9 @@ from dashboard.theme import (
 from dashboard.tabs.moves_tab    import MovesTab
 from dashboard.tabs.ayrl_tab     import AyrlTab
 from dashboard.tabs.audit_tab    import AuditTab
-from dashboard.tabs.draft_tab    import DraftTab
 from dashboard.tabs.data_tab     import DataTab
 from dashboard.tabs.forecast_tab import ForecastTab
+from dashboard.updater           import UpdateBanner, get_current_version
 
 
 # ---------------------------------------------------------------------------
@@ -61,7 +61,6 @@ _NAV_ITEMS = [
     ("move_evaluator", "⚾  Move Evaluator",    MovesTab),
     ("ayrl",           "📋  Moves & Money",     AyrlTab),
     ("audit",          "🔍  Roster Audit",      AuditTab),
-    ("draft",          "🏆  Draft Tool",        DraftTab),
     ("forecast",       "📈  Season Forecast",   ForecastTab),
     ("data",           "🔄  Data Refresh",      DataTab),
 ]
@@ -100,6 +99,9 @@ class TradeWindsApp(ctk.CTk):
 
         self._build_layout()
         self._show_tab(self._active_key)
+
+        # Check for updates from GitHub (non-blocking, 3s delay)
+        self._update_banner.check_for_updates()
 
     # ------------------------------------------------------------------
     # Layout
@@ -141,11 +143,12 @@ class TradeWindsApp(ctk.CTk):
         logo_path = Path(__file__).parent / "assets" / "logo.jpg"
         if logo_path.exists():
             try:
-                pil_img = Image.open(logo_path)
+                pil_img = Image.open(logo_path).convert("RGBA")
                 # Maintain aspect ratio, fit within (SIDEBAR_WIDTH-20) × LOGO_HEIGHT
                 max_w = SIDEBAR_WIDTH - 20
                 max_h = LOGO_HEIGHT
                 pil_img.thumbnail((max_w, max_h), Image.LANCZOS)
+                pil_img = _round_corners(pil_img, radius=18)
                 ctk_img = ctk.CTkImage(
                     light_image=pil_img,
                     dark_image=pil_img,
@@ -166,9 +169,14 @@ class TradeWindsApp(ctk.CTk):
             text_color=FG_DIM,
         ).grid(row=1, column=0, padx=10, pady=(0, 14), sticky="ew")
 
+        # ── Update banner (hidden until updates detected) ─────────────
+        self._update_banner = UpdateBanner(sb)
+        # Not packed/gridded yet; updater.check_for_updates() will show it
+        # Reserve row 2 for it; it packs itself when updates are found
+
         # ── Thin divider ───────────────────────────────────────────────
         divider = ctk.CTkFrame(sb, height=1, fg_color=NAVY, corner_radius=0)
-        divider.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 10))
+        divider.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 10))
 
         # ── Nav buttons ───────────────────────────────────────────────
         for i, (key, label, _tab_cls) in enumerate(_NAV_ITEMS):
@@ -184,11 +192,11 @@ class TradeWindsApp(ctk.CTk):
                 hover_color=BG_HOVER,
                 command=lambda k=key: self._show_tab(k),
             )
-            btn.grid(row=3 + i, column=0, padx=10, pady=2, sticky="ew")
+            btn.grid(row=4 + i, column=0, padx=10, pady=2, sticky="ew")
             self._nav_btns[key] = btn
 
         # ── Deferred nav buttons (greyed out) ─────────────────────────
-        deferred_start = 3 + len(_NAV_ITEMS)
+        deferred_start = 4 + len(_NAV_ITEMS)
         for i, (key, label, _) in enumerate(_DEFERRED_ITEMS):
             btn = ctk.CTkButton(
                 sb,
@@ -208,9 +216,10 @@ class TradeWindsApp(ctk.CTk):
         sb.grid_rowconfigure(99, weight=1)
 
         # ── Footer ────────────────────────────────────────────────────
+        version = get_current_version()
         ctk.CTkLabel(
             sb,
-            text="Trade Winds  ·  2026",
+            text=f"Trade Winds  ·  {version}",
             font=FONT_SMALL,
             text_color=FG_DISABLED,
         ).grid(row=100, column=0, padx=10, pady=(0, 14), sticky="ew")
@@ -277,6 +286,16 @@ class TradeWindsApp(ctk.CTk):
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _round_corners(img: Image.Image, radius: int = 18) -> Image.Image:
+    """Apply rounded corners to a PIL image with transparency."""
+    w, h = img.size
+    mask = Image.new("L", (w, h), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.rounded_rectangle([0, 0, w, h], radius=radius, fill=255)
+    img.putalpha(mask)
+    return img
+
 
 def _set_app_icon(root: ctk.CTk):
     """Best-effort: set .icns or .png as the app/dock icon on macOS."""

@@ -170,8 +170,8 @@ class MoveEvaluatorApp(tk.Tk):
         self.title("Trade Winds Move Evaluator")
         self.configure(bg=BG)
         self.resizable(True, True)
-        self.geometry("900x780")
-        self.minsize(720, 620)
+        self.geometry("900x920")
+        self.minsize(720, 780)
 
         self._config: dict = self._load_config()
 
@@ -629,11 +629,11 @@ class MoveEvaluatorApp(tk.Tk):
 
         self._btn_cbs_fetch = tk.Button(
             cbs_btn_row,
-            text="Fetch CBS History + Retrain Bid Model",
+            text="Fetch All History + Retrain Bid Model",
             font=FONT_BODY, bg="#6a1b9a", fg="white",
             activebackground="#7b1fa2", activeforeground="white",
             relief=tk.FLAT, padx=14, pady=4,
-            command=self._run_cbs_history_fetch,
+            command=self._run_cbs_history_fetch_all,
         )
         self._btn_cbs_fetch.pack(side=tk.LEFT)
 
@@ -647,8 +647,8 @@ class MoveEvaluatorApp(tk.Tk):
         tk.Label(
             cbs_frame,
             text=(
-                "Fetches all Add transactions from ayrl.baseball.cbssports.com\n"
-                "and retrains the GBM bid prediction model from the updated history."
+                "Fetches Add transactions for 2021-2025 from ayrl.baseball.cbssports.com\n"
+                "(skips years already on disk) and retrains the bid model on all history."
             ),
             font=FONT_SMALL, bg=BG, fg=FG_DIM,
             justify=tk.LEFT, padx=8, pady=(0, 6),
@@ -1002,21 +1002,18 @@ class MoveEvaluatorApp(tk.Tk):
         except Exception:
             return "Bid model: status unknown"
 
-    def _run_cbs_history_fetch(self):
+    def _run_cbs_history_fetch_all(self):
         """
-        Fetch CBS transaction history for the selected year, save it to
-        data/league_history/, then retrain the bid model from all available
-        years.  Reads CBS credentials from ~/.ayrl_tool_config.json (the same
-        file the ayrl_tool app uses), or prompts once if missing.
+        Fetch CBS transaction history for all years 2021-2025, skipping years
+        where data already exists on disk. Then retrain the bid model on the
+        full dataset.
         """
-        year_str = self._entry_year_data.get().strip()
-        try:
-            year = int(year_str) if year_str else 2025
-        except ValueError:
-            messagebox.showerror("Invalid input", "Year must be an integer.")
-            return
+        from bid_history import HISTORY_DIR
 
-        # Read CBS credentials from ayrl_tool config
+        all_years = [2021, 2022, 2023, 2024, 2025]
+        missing = [y for y in all_years if not (HISTORY_DIR / f"transactions_{y}.json").exists()]
+
+        # Read CBS credentials
         ayrl_config_path = Path.home() / ".ayrl_tool_config.json"
         cbs_user = ""
         cbs_pass = ""
@@ -1029,83 +1026,103 @@ class MoveEvaluatorApp(tk.Tk):
             except Exception:
                 pass
 
-        if not cbs_user:
-            cbs_user = simpledialog.askstring(
-                "CBS Sports Login", "CBS Sports username (email):", parent=self,
-            )
+        # Only prompt for credentials if we actually need to fetch
+        if missing:
             if not cbs_user:
-                return
-        if not cbs_pass:
-            cbs_pass = simpledialog.askstring(
-                "CBS Sports Login", "CBS Sports password:", show="*", parent=self,
-            )
+                cbs_user = simpledialog.askstring(
+                    "CBS Sports Login", "CBS Sports username (email):", parent=self,
+                )
+                if not cbs_user:
+                    return
             if not cbs_pass:
-                return
+                cbs_pass = simpledialog.askstring(
+                    "CBS Sports Login", "CBS Sports password:", show="*", parent=self,
+                )
+                if not cbs_pass:
+                    return
 
         self._btn_cbs_fetch.config(state=tk.DISABLED)
-        self._cbs_status_var.set("Fetching CBS transactions...")
-        self._set_output(self._output_data, f"Logging into CBS Sports for year {year}...\n")
+
+        if not missing:
+            self._set_output(
+                self._output_data,
+                "All transaction files (2021-2025) already on disk.\n"
+                "Retraining bid model from all available history...\n",
+            )
+        else:
+            self._cbs_status_var.set(f"Fetching {len(missing)} years...")
+            self._set_output(
+                self._output_data,
+                f"Fetching CBS transaction history for years: {missing}\n"
+                f"(Skipping years with existing data on disk)\n\n",
+            )
 
         def worker():
             try:
-                # Import scraper from the sibling ayrl_tool package
-                import sys as _sys
-                ayrl_tool_dir = str(Path(__file__).parent.parent / "ayrl_tool")
-                if ayrl_tool_dir not in _sys.path:
-                    _sys.path.insert(0, ayrl_tool_dir)
-                from scraper import login as cbs_login, fetch_transactions, parse_transactions
+                total_txns = 0
 
-                session = cbs_login(cbs_user, cbs_pass)
+                # Fetch any missing years
+                if missing:
+                    import sys as _sys
+                    ayrl_tool_dir = str(Path(__file__).parent.parent / "ayrl_tool")
+                    if ayrl_tool_dir not in _sys.path:
+                        _sys.path.insert(0, ayrl_tool_dir)
+                    from scraper import login as cbs_login, fetch_transactions, parse_transactions
+                    from bid_history import save_transactions
+
+                    session = cbs_login(cbs_user, cbs_pass)
+                    self.after(0, lambda: self._append_output(
+                        self._output_data, "Logged in to CBS Sports.\n\n",
+                    ))
+
+                    for year in missing:
+                        self.after(0, lambda y=year: self._cbs_status_var.set(
+                            f"Fetching {y}...",
+                        ))
+                        self.after(0, lambda y=year: self._append_output(
+                            self._output_data, f"Fetching {y}... ",
+                        ))
+
+                        try:
+                            html = fetch_transactions(session, year=year)
+                            txns = parse_transactions(html)
+                            if txns:
+                                save_transactions(txns, year)
+                                total_txns += len(txns)
+                                self.after(0, lambda n=len(txns): self._append_output(
+                                    self._output_data, f"{n} transactions saved.\n",
+                                ))
+                            else:
+                                self.after(0, lambda: self._append_output(
+                                    self._output_data, "no transactions found.\n",
+                                ))
+                        except Exception as e:
+                            self.after(0, lambda err=str(e): self._append_output(
+                                self._output_data, f"error: {err}\n",
+                            ))
+
+                    msg = f"\nDone. {total_txns} total transactions across {len(missing)} years.\n"
+                    self.after(0, lambda: self._append_output(self._output_data, msg))
+
+                # Retrain bid model on all available history
+                self.after(0, lambda: self._cbs_status_var.set("Retraining bid model..."))
                 self.after(0, lambda: self._append_output(
-                    self._output_data, "Logged in. Fetching transactions...\n"
+                    self._output_data, "Retraining bid model from all available history...\n",
                 ))
 
-                html  = fetch_transactions(session, year=year)
-                txns  = parse_transactions(html)
-
-                if not txns:
-                    self.after(0, lambda: self._on_cbs_fetch_done(
-                        [], year, "No transactions found for this year."
-                    ))
-                    return
-
-                from bid_history import save_transactions
-                out_path = save_transactions(txns, year)
-
-                msg = (
-                    f"Saved {len(txns)} transactions to {out_path.name}\n"
-                    f"Retraining bid model from all available history...\n"
-                )
-                self.after(0, lambda: self._append_output(self._output_data, msg))
-                self.after(0, lambda: self._on_cbs_fetch_done(txns, year, None))
-
-            except Exception as exc:
-                err = str(exc)
-                self.after(0, lambda: self._on_cbs_fetch_error(err))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_cbs_fetch_done(self, txns: list, year: int, warn: str | None):
-        """Called after CBS history is saved; triggers bid model retrain."""
-        if warn:
-            self._append_output(self._output_data, f"[!] {warn}\n")
-            self._cbs_status_var.set(f"No data for {year}.")
-            self._btn_cbs_fetch.config(state=tk.NORMAL)
-            return
-
-        def retrain_worker():
-            try:
                 from bid_history import build_bid_training_frame
                 from bid_model import BidModel, invalidate_bid_model_cache
 
                 df = build_bid_training_frame()
                 if df.empty or len(df) < 30:
                     msg = (
-                        f"Only {len(df)} bid rows — need 30+ for model. "
+                        f"Only {len(df)} bid rows (need 30+). "
                         "Using heuristic fallback until more history is available.\n"
                     )
                     self.after(0, lambda: self._append_output(self._output_data, msg))
-                    self.after(0, lambda: self._cbs_status_var.set("Bid model: insufficient data (<30 rows)."))
+                    self.after(0, lambda: self._cbs_status_var.set(
+                        "Bid model: insufficient data (<30 rows).",
+                    ))
                 else:
                     BidModel.train_and_save(df)
                     invalidate_bid_model_cache()
@@ -1121,18 +1138,13 @@ class MoveEvaluatorApp(tk.Tk):
             except Exception as exc:
                 err = str(exc)
                 self.after(0, lambda: self._append_output(
-                    self._output_data, f"[!] Bid model retrain failed: {err}\n"
+                    self._output_data, f"CBS fetch error: {err}\n",
                 ))
-                self.after(0, lambda: self._cbs_status_var.set("Bid model: retrain failed."))
+                self.after(0, lambda: self._cbs_status_var.set("CBS fetch failed."))
             finally:
                 self.after(0, lambda: self._btn_cbs_fetch.config(state=tk.NORMAL))
 
-        threading.Thread(target=retrain_worker, daemon=True).start()
-
-    def _on_cbs_fetch_error(self, error: str):
-        self._append_output(self._output_data, f"CBS fetch error: {error}\n")
-        self._cbs_status_var.set("CBS fetch failed.")
-        self._btn_cbs_fetch.config(state=tk.NORMAL)
+        threading.Thread(target=worker, daemon=True).start()
 
     # ── Roster fetch (Phase 4A) ──────────────────────────────────────────────
 

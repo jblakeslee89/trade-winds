@@ -448,6 +448,78 @@ def get_roster(team: str, year: int) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# CBS available / free-agent players
+# ---------------------------------------------------------------------------
+
+_AVAILABLE_URLS = [
+    f"{CBS_BASE}/players/available?print_rows=9999",
+    f"{CBS_BASE}/available?print_rows=9999",
+    f"{CBS_BASE}/players?status=available&print_rows=9999",
+]
+
+
+def fetch_available_players(session, year: int = 2026) -> list[dict]:
+    """
+    Scrape the CBS available players page for AYRL.
+
+    Tries multiple URL patterns (CBS has changed their URL scheme over
+    the years). Reuses the same HTMLParser approach as the roster scraper.
+
+    Args:
+        session: authenticated requests.Session (from scraper.login)
+        year:    season year (for cache filename)
+
+    Returns:
+        list of player dicts: {player_name, position, mlb_team, on_il}
+        Empty list on failure.
+    """
+    html = None
+
+    for url in _AVAILABLE_URLS:
+        try:
+            resp = session.get(url, timeout=30)
+            if resp.status_code == 200 and len(resp.text) > 500:
+                html = resp.text
+                print(f"[available] Loaded available players from {url}")
+                break
+        except Exception:
+            continue
+
+    if html is None:
+        print("[available] Could not load available players page from CBS.")
+        return []
+
+    parser = _RosterParser()
+    parser.feed(html)
+    players = parser.parse_players()
+
+    print(f"[available] Parsed {len(players)} available players")
+    return players
+
+
+def save_available_players(players: list[dict], year: int) -> Path:
+    """Cache available players to data/rosters/available_{year}.json."""
+    ROSTER_DIR.mkdir(parents=True, exist_ok=True)
+    out = ROSTER_DIR / f"available_{year}.json"
+    with open(out, "w") as f:
+        json.dump(players, f, indent=2)
+    print(f"[available] Saved {len(players)} players to {out}")
+    return out
+
+
+def load_available_players(year: int) -> Optional[list[dict]]:
+    """Load cached available players. Returns None if no cache exists."""
+    path = ROSTER_DIR / f"available_{year}.json"
+    if not path.exists():
+        return None
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
 # CLI smoke test
 # ---------------------------------------------------------------------------
 

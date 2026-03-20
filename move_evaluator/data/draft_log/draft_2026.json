@@ -1,0 +1,71 @@
+{
+  "year": 2026,
+  "picks": [],
+  "teams": {
+    "Big Reds Roids": {
+      "name": "Big Reds Roids",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Bombers": {
+      "name": "Bombers",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Boulders": {
+      "name": "Boulders",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Gems": {
+      "name": "Gems",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Globetrotters": {
+      "name": "Globetrotters",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Hanover Shoes": {
+      "name": "Hanover Shoes",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Lancers": {
+      "name": "Lancers",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Legacy": {
+      "name": "Legacy",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "OGs": {
+      "name": "OGs",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Stompers": {
+      "name": "Stompers",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Trade Winds": {
+      "name": "Trade Winds",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "White Knights": {
+      "name": "White Knights",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Yankees": {
+      "name": "Yankees",
+      "budget_remaining": 260,
+      "roster": []
+    }
+  }
+}
