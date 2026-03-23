@@ -40,7 +40,6 @@ AYRL_TEAMS: list[str] = [
     "Stompers",
     "Trade Winds",
     "White Knights",
-    "Yankees",
 ]
 
 # ---------------------------------------------------------------------------
@@ -132,16 +131,42 @@ class TeamState:
 
     @property
     def positions_filled(self) -> dict[str, int]:
-        """Count of players at each position."""
-        counts: dict[str, int] = {}
+        """
+        Count of players filling each roster slot, using SLOT_ELIGIBILITY.
+
+        Assigns each player to their most specific open slot first (e.g. "SS"
+        before "Middle" before "DH"), so the counts reflect a realistic roster
+        build rather than just primary positions.
+        """
+        # Track how many of each slot are filled
+        filled: dict[str, int] = {slot: 0 for slot in REQUIRED_POSITIONS}
+
+        # Process pitchers first (simple: all go to "P"), then hitters
+        hitters = []
         for pick in self.roster:
             primary = _primary_pos(pick.position)
             side = pick.side or ("pitching" if primary in ("SP", "RP", "CL", "P") else "batting")
             if side == "pitching":
-                counts["P"] = counts.get("P", 0) + 1
+                filled["P"] = filled.get("P", 0) + 1
             else:
-                counts[primary] = counts.get(primary, 0) + 1
-        return counts
+                hitters.append(primary)
+
+        # Assign hitters to slots using eligibility, most specific first.
+        # Slot priority: named position > Corner/Middle > DH
+        _SLOT_PRIORITY = ["C", "1B", "2B", "SS", "3B", "OF", "Corner", "Middle", "DH"]
+        for pos in hitters:
+            eligible_slots = SLOT_ELIGIBILITY.get(pos, ["DH"])
+            assigned = False
+            for slot in _SLOT_PRIORITY:
+                if slot in eligible_slots and filled.get(slot, 0) < REQUIRED_POSITIONS.get(slot, 0):
+                    filled[slot] = filled.get(slot, 0) + 1
+                    assigned = True
+                    break
+            if not assigned:
+                # Overflow: count as DH even if DH is full (team is over-rostered)
+                filled["DH"] = filled.get("DH", 0) + 1
+
+        return filled
 
     def to_dict(self) -> dict:
         return {
@@ -191,6 +216,12 @@ class DraftTracker:
         self._values_df = values_df if values_df is not None else pd.DataFrame()
         self._drafted_names: set[str] = set()
 
+        # Pre-compute normalized names for O(1) lookups
+        if not self._values_df.empty and "player_name" in self._values_df.columns:
+            self._values_df["_norm_name"] = self._values_df["player_name"].apply(
+                _normalize_input_name
+            )
+
     @property
     def pick_count(self) -> int:
         return len(self.picks)
@@ -208,6 +239,11 @@ class DraftTracker:
         """
         if team not in self.teams:
             raise ValueError(f"Unknown team: {team}")
+        if price < MIN_BID:
+            raise ValueError(f"Minimum bid is ${MIN_BID}.")
+        norm_input = _normalize_input_name(player_name)
+        if norm_input in self._drafted_names:
+            raise ValueError(f"{player_name} has already been drafted.")
 
         ts = self.teams[team]
         if price > ts.max_bid:
@@ -222,11 +258,13 @@ class DraftTracker:
         dollar_value = 0.0
         position = ""
         side = ""
-        norm_input = _normalize_input_name(player_name)
         if not self._values_df.empty:
-            match = self._values_df[
-                self._values_df["player_name"].apply(_normalize_input_name) == norm_input
-            ]
+            if "_norm_name" in self._values_df.columns:
+                match = self._values_df[self._values_df["_norm_name"] == norm_input]
+            else:
+                match = self._values_df[
+                    self._values_df["player_name"].apply(_normalize_input_name) == norm_input
+                ]
             if not match.empty:
                 row = match.iloc[0]
                 dollar_value = float(row.get("dollar_value", 0))
@@ -288,7 +326,10 @@ class DraftTracker:
         df = self._values_df.copy()
 
         # Exclude drafted players (accent-normalized)
-        df = df[~df["player_name"].apply(_normalize_input_name).isin(self._drafted_names)]
+        if "_norm_name" in df.columns:
+            df = df[~df["_norm_name"].isin(self._drafted_names)]
+        else:
+            df = df[~df["player_name"].apply(_normalize_input_name).isin(self._drafted_names)]
 
         # Filter by side
         if side:
@@ -337,9 +378,14 @@ class DraftTracker:
         remaining_spots = sum(ts.spots_remaining for ts in self.teams.values())
 
         # Top N undrafted players by value, where N = remaining roster spots
-        available = self._values_df[
-            ~self._values_df["player_name"].apply(_normalize_input_name).isin(self._drafted_names)
-        ].copy()
+        if "_norm_name" in self._values_df.columns:
+            available = self._values_df[
+                ~self._values_df["_norm_name"].isin(self._drafted_names)
+            ].copy()
+        else:
+            available = self._values_df[
+                ~self._values_df["player_name"].apply(_normalize_input_name).isin(self._drafted_names)
+            ].copy()
         available = available.nlargest(remaining_spots, "dollar_value")
 
         projected_value = available["dollar_value"].sum()
@@ -441,7 +487,11 @@ class DraftTracker:
             total_spent += pick.price
             total_value += pick.dollar_value
 
-            match = vdf[vdf["player_name"].apply(_normalize_input_name) == _normalize_input_name(pick.player_name)]
+            norm = _normalize_input_name(pick.player_name)
+            if "_norm_name" in vdf.columns:
+                match = vdf[vdf["_norm_name"] == norm]
+            else:
+                match = vdf[vdf["player_name"].apply(_normalize_input_name) == norm]
             if match.empty:
                 continue
             row = match.iloc[0]
@@ -521,16 +571,22 @@ class DraftTracker:
         for cat in higher_better:
             vals = [(i, ts.get(cat, 0)) for i, ts in enumerate(team_stats)]
             vals.sort(key=lambda x: x[1], reverse=True)
-            for rank_idx, (orig_idx, _) in enumerate(vals):
-                team_stats[orig_idx][f"rank_{cat}"] = n - rank_idx  # best = n pts
+            _assign_roto_points(vals, team_stats, cat, n)
 
         for cat in lower_better:
-            vals = [(i, ts.get(cat, 99.0)) for i, ts in enumerate(team_stats)]
-            # Teams with 0 IP have era/whip = 0.0 which would rank first incorrectly
-            # Push them to the bottom
-            vals.sort(key=lambda x: (x[1] == 0, x[1]))
-            for rank_idx, (orig_idx, _) in enumerate(vals):
-                team_stats[orig_idx][f"rank_{cat}"] = n - rank_idx
+            # Teams with 0 IP (no pitchers drafted) get a high sentinel so they
+            # sort to the bottom. This covers both empty rosters (get() defaults
+            # to 99.0) and rosters with only batters (era/whip = 0.0, total_ip = 0).
+            _SENTINEL = 99.0
+            vals = []
+            for i, ts in enumerate(team_stats):
+                ip = ts.get("total_ip", 0)
+                if ip == 0:
+                    vals.append((i, _SENTINEL))
+                else:
+                    vals.append((i, ts.get(cat, _SENTINEL)))
+            vals.sort(key=lambda x: x[1])
+            _assign_roto_points(vals, team_stats, cat, n)
 
         # Total roto points
         all_cats = higher_better + lower_better
@@ -539,6 +595,115 @@ class DraftTracker:
 
         team_stats.sort(key=lambda x: x["total_pts"], reverse=True)
         return team_stats
+
+    def update_values(self, new_values_df: pd.DataFrame) -> None:
+        """
+        Swap in a fresh values DataFrame (e.g. after re-importing projections)
+        while preserving all draft state (picks, budgets, rosters).
+
+        Re-populates dollar_value/over_under for existing picks using the
+        new valuations.
+        """
+        self._values_df = new_values_df
+        if not new_values_df.empty and "player_name" in new_values_df.columns:
+            self._values_df["_norm_name"] = new_values_df["player_name"].apply(
+                _normalize_input_name
+            )
+
+        # Re-populate dollar_value for existing picks
+        for pick in self.picks:
+            norm = _normalize_input_name(pick.player_name)
+            if not self._values_df.empty:
+                if "_norm_name" in self._values_df.columns:
+                    match = self._values_df[self._values_df["_norm_name"] == norm]
+                else:
+                    match = self._values_df[
+                        self._values_df["player_name"].apply(_normalize_input_name) == norm
+                    ]
+                if not match.empty:
+                    row = match.iloc[0]
+                    pick.dollar_value = float(row.get("dollar_value", 0))
+                    pick.over_under = round(pick.price - pick.dollar_value, 1)
+                    pick.position = str(row.get("position", pick.position or ""))
+                    pick.side = str(row.get("side", pick.side or ""))
+
+    def compute_live_calibration(self, min_picks: int = 15) -> dict | None:
+        """
+        Fit a live calibration curve from the current draft's actual prices
+        vs. model dollar values. Blends with historical calibration as the
+        draft progresses.
+
+        Returns dict with keys 'batting' and 'pitching', each containing
+        (slope, intercept) tuples. Returns None if fewer than min_picks
+        picks have been made.
+        """
+        import numpy as np
+
+        if len(self.picks) < min_picks or self._values_df.empty:
+            return None
+
+        # Build arrays per side from picks with model values > 0
+        data: dict[str, tuple[list, list]] = {
+            "batting": ([], []),
+            "pitching": ([], []),
+        }
+        for pick in self.picks:
+            side = pick.side or ""
+            if side not in data:
+                continue
+            if pick.dollar_value > 0:
+                data[side][0].append(pick.dollar_value)  # x: model value
+                data[side][1].append(pick.price)          # y: actual price
+
+        result = {}
+        for side in ("batting", "pitching"):
+            xs, ys = data[side]
+            if len(xs) >= 8:
+                x = np.array(xs)
+                y = np.array(ys)
+                coeffs = np.polyfit(x, y, 1)
+                result[side] = (float(coeffs[0]), float(coeffs[1]))
+            else:
+                result[side] = None  # insufficient data for this side
+
+        return result if any(v is not None for v in result.values()) else None
+
+    def get_live_forecast(
+        self,
+        dollar_value: float,
+        side: str,
+        base_forecast: float,
+        inflation: float,
+    ) -> float:
+        """
+        Compute a live forecast price for a player, blending:
+          - Historical forecast (from draft_values.py calibration)
+          - Live recalibration (from this draft's actual prices)
+          - Current inflation factor
+
+        As more picks accumulate, the live calibration gets more weight.
+        """
+        live_cal = self.compute_live_calibration()
+
+        if live_cal is None or live_cal.get(side) is None:
+            # Not enough picks yet: use base forecast * inflation
+            return base_forecast * inflation
+
+        slope, intercept = live_cal[side]
+        live_pred = slope * dollar_value + intercept
+
+        # Blend: weight shifts from historical toward live as picks grow
+        n = len(self.picks)
+        # At 15 picks: 30% live / 70% historical
+        # At 50 picks: 60% live / 40% historical
+        # At 100+ picks: 80% live / 20% historical
+        live_weight = min(0.80, 0.30 + (n - 15) * 0.01)
+        hist_weight = 1.0 - live_weight
+
+        # Historical forecast gets inflation adjustment; live regression already
+        # reflects actual room prices (which embed inflation), so no adjustment.
+        blended = hist_weight * (base_forecast * inflation) + live_weight * live_pred
+        return max(1.0, blended)
 
     def reset(self) -> None:
         """Clear all picks and reset to initial state."""
@@ -555,6 +720,33 @@ def _primary_pos(position: str) -> str:
     if not position:
         return ""
     return position.split("/")[0].split(",")[0].strip()
+
+
+def _assign_roto_points(
+    sorted_vals: list[tuple[int, float]],
+    team_stats: list[dict],
+    cat: str,
+    n: int,
+) -> None:
+    """
+    Assign roto points for one category, splitting points for ties.
+
+    In roto scoring, if two teams are tied for 8th-9th, each gets 8.5 points.
+    If three teams tie for 7th-8th-9th, each gets 8.0 points.
+    """
+    i = 0
+    while i < len(sorted_vals):
+        # Find all teams tied at this value
+        j = i + 1
+        while j < len(sorted_vals) and sorted_vals[j][1] == sorted_vals[i][1]:
+            j += 1
+        # Positions i..j-1 are tied. Average their rank points.
+        # Position 0 gets n points, position 1 gets n-1, etc.
+        avg_pts = sum(n - k for k in range(i, j)) / (j - i)
+        for k in range(i, j):
+            orig_idx = sorted_vals[k][0]
+            team_stats[orig_idx][f"rank_{cat}"] = avg_pts
+        i = j
 
 
 # ---------------------------------------------------------------------------

@@ -412,3 +412,95 @@ For rate stats, the re-ranking accounts for the weighted-average nature of AVG, 
 **Standings impact computation:** Counting stats use direct addition/subtraction and re-sort. Rate stats use weighted-average marginal contribution: new_team_rate = (team_rate * team_denominator + player_rate * player_denominator) / (team_denominator + player_denominator), where denominator is PA for AVG or IP for ERA/WHIP. Default team mid-season estimates: 4,200 PA, 900 IP. Trade stat deltas are computed as two-step weighted averages: first remove the outgoing player's contribution, then add the incoming player's contribution, solving for an effective (rate, denominator) pair that correctly models the net shift.
 
 **Team profiling:** Each opponent's roster is aggregated to total SGP per category via `compute_player_sgp()`. Teams ranking in the bottom third (rank > n_teams * 2/3) are flagged weak. Profiles are cached to `data/rosters/profiles_{year}.json` and auto-invalidated when newer roster data arrives.
+
+---
+
+## 19. Closer Monkey Intelligence
+
+The tool integrates live data from Closer Monkey (closermonkey.com), a widely respected source for closer role information updated weekly. This data feeds into both the Draft Tracker and the in-season Move Evaluator.
+
+**What the scraper collects:**
+
+- **Depth charts:** For each AYRL-eligible MLB team, the current closer, 1st-in-line (the reliever who would inherit the role if the closer is injured or loses the job), and 2nd-in-line. Teams running a closer-by-committee situation are flagged.
+- **Rankings:** A ranked list of the top ~50 relievers for saves, plus "sleeper" candidates and "IL stash" relievers (injured closers worth monitoring for their return).
+
+**How it affects valuations:**
+
+Closer role intelligence adds an adjustment to a pitcher's unit value. This adjustment captures information that static projections miss: role security, handcuff upside, and committee risk.
+
+| Situation | Adjustment | Why |
+|-----------|-----------|-----|
+| Closer, ranked top 5 | +2.0 units | Role is locked down; saves projection is highly reliable |
+| Closer, ranked 6-10 | +1.5 units | Strong role, slight uncertainty |
+| Closer, ranked 11-20 | +1.0 units | Established closer with some risk |
+| Closer, committee | -1.5 units | Shared role; projected saves are less secure |
+| 1st in Line (CL2) | +2.0 units | Handcuff upside: probability of inheriting 20-30 saves if closer goes down |
+| 2nd in Line (CL3) | +0.5 units | Smaller handcuff upside (further from the role) |
+| IL Stash | +1.0 units | Injured closer who could return to the role mid-season |
+| Sleeper | +0.5 units | Speculative saves upside in a developing situation |
+
+The adjustment is additive to unit value, not a projection modifier. The raw SGP remains tied to the projection systems; the closer role premium or discount is applied separately so it's transparent in the output (displayed as "[+2.0 units adj.]" in the evaluation summary).
+
+**Committee vs. set-up distinction:** A "CL2" (1st in line) without a committee flag means the current closer has the job locked down, and this reliever is the clear next man up if injury strikes. A "CL*" (committee closer) means saves are being split; the projection's saves number is less secure. This distinction matters significantly for in-season FAAB: a CL2 on a team with a fragile closer is worth monitoring closely.
+
+**AYRL team filtering:** All closer data is filtered to the 22 AYRL-eligible MLB teams. Closers on excluded teams (Angels, Cardinals, Guardians, Rockies, Nationals, Marlins, White Sox, Rangers) are removed from the index entirely, since those players cannot contribute AYRL value.
+
+**Draft Tracker display:** The "Role" column shows abbreviated closer status: CL (closer), CL2 (1st in line), CL3 (2nd in line), SLP (sleeper), ILS (IL stash), or #N (ranked Nth overall). An asterisk suffix (e.g., CL*) indicates a committee situation. This appears alongside IL indicators so you can see at a glance whether a reliever has role security.
+
+**Data freshness:** Closer Monkey data is cached locally with a 12-hour TTL. The scraper discovers the latest article URLs from the homepage (articles follow a date-based URL pattern) and re-fetches when the cache expires or when you click "Refresh Projections" in the Draft Tracker.
+
+---
+
+## 20. Live Draft Forecast Recalibration
+
+During the live auction, the Draft Tracker adjusts its price forecasts based on how the room is actually bidding, not just historical patterns.
+
+**The problem:** Pre-draft forecasts are calibrated from past AYRL drafts, but every draft room behaves differently. If this year's room is aggressive on pitching, the historical calibration (which may have seen conservative pitching pricing) will underforecast pitcher prices.
+
+**The solution:** After a minimum of 15 picks, the tracker fits a live linear regression on the actual draft picks: model dollar value vs. actual draft price. This is done separately for hitters and pitchers (each requiring at least 8 picks on its side).
+
+**How the blending works:** The live calibration is blended with the historical forecast, with the live signal gaining weight as more picks accumulate:
+
+| Picks | Live Weight | Historical Weight |
+|-------|------------|------------------|
+| 15 | 30% | 70% |
+| 50 | 65% | 35% |
+| 100+ | 80% | 20% |
+
+The historical forecast is never fully abandoned because the live sample may be skewed by a few unusual picks. The blend ensures that early noise doesn't whipsaw the forecasts, while a deep sample (100+ picks) gives the live data the dominant voice.
+
+**Inflation interaction:** Both the historical and live components are multiplied by the inflation factor before blending. So if the room has been overpaying (inflation > 1.0), the forecast rises for all remaining players, and the live recalibration further adjusts the slope to reflect the room's specific pricing tendencies.
+
+The status bar shows "Live recal. (N picks)" when live calibration is active, or "Live in N picks" when waiting for enough data. During practice drafts (before going live), the `reset()` function clears all picks, which also resets the live calibration.
+
+---
+
+## 21. IL Status Indicators
+
+Both the Draft Tracker and the in-season dashboard show which players are currently on the Injured List.
+
+**Data source:** The MLB Stats API transactions endpoint, filtered for "placed on injured list" descriptions from the current season. This captures 10-day, 15-day, and 60-day IL placements.
+
+**In the Draft Tracker:** The "Role" column shows "IL" for players currently on the IL. If a player is also a closer (e.g., an injured closer), both indicators appear: "IL CL" or "IL ILS". IL players are displayed in red text.
+
+**In the Move Evaluator:** IL status feeds into the injury risk model as the "recent_il" feature, and the playing-time confidence model applies the appropriate PA/IP discount.
+
+**Cache:** IL data is cached for 4 hours (checked by file modification time), then re-fetched from the MLB API. The Draft Tracker refreshes IL data when "Refresh Projections" is clicked.
+
+---
+
+## 22. AYRL-Eligible Team Filtering
+
+The tool restricts all player pools to the 22 MLB teams whose players are eligible for the AYRL league. For 2026, the excluded teams are: Angels (LAA), Cardinals (STL), Guardians (CLE), Rockies (COL), Nationals (WSN), Marlins (MIA), White Sox (CHW), and Rangers (TEX).
+
+**Where filtering is applied:**
+
+1. **Projection pool:** When computing unit values, players on excluded teams are removed before determining replacement level. This is critical: using all 30 teams inflates the replacement-level SGP threshold, which suppresses the unit values of borderline starters.
+
+2. **Draft pool:** The Best Available table in the Draft Tracker only shows players from eligible teams.
+
+3. **Closer data:** Closer Monkey depth charts and rankings are filtered to eligible teams only. A closer on the Angels or Cardinals is irrelevant to AYRL.
+
+4. **CBS roster scraping:** When building team profiles for opponent weakness analysis, the tool only processes eligible-team players on each AYRL roster.
+
+**Configuration:** Eligible teams are defined in `league_config.py` with per-year configs (the eligible set can change when bylaws are updated). The 2026 config is confirmed from Section 4 of the 2026 AYRL Clean Bylaws.

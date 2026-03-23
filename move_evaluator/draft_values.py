@@ -508,8 +508,6 @@ def _load_draft_history() -> pd.DataFrame:
     Returns a DataFrame with columns: position, team, price, player_name, side.
     Empty DataFrame if no history exists.
     """
-    import glob
-
     csvs = sorted(DRAFT_LOG_DIR.glob("draft_*.csv"))
     if not csvs:
         return pd.DataFrame()

@@ -1,19 +1,18 @@
 """
-data_tab.py -- Data Refresh tab (Phase 6).
+data_tab.py -- Data Refresh tab.
 
-Ports all data management actions from move_evaluator/app_eval.py into the
-dashboard. Sections:
-  1. Stats data refresh (pybaseball / MLB API / NFBC)
-  2. Fangraphs full-season projection import (8 CSVs via requests + fg_uuid)
-  3. Fangraphs ROS projection import (6 CSVs)
-  4. CBS transaction history fetch + bid model retrain
-  5. CBS roster scrape + team profile rebuild
+Simplified UI with three clear steps:
+  Step 1  ▸  Update Projections  (Fangraphs)
+  Step 2  ▸  Update CBS Data     (rosters + transactions)
+  Step 3  ▸  Publish & Share     (push to GitHub so both owners see the same numbers)
 
-All backend calls are lazy-imported inside daemon threads.
+Advanced options (stats refresh, force re-download, ROS projections)
+are tucked into a collapsible section at the bottom.
 """
 
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import sys
 import threading
@@ -26,13 +25,13 @@ from dashboard.theme import (
     BLUE, GOLD, RED, NAVY,
     FG_PRIMARY, FG_DIM,
     POSITIVE, NEGATIVE,
-    FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
+    FONT_HEADER, FONT_SUBHEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
 )
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
-_ROOT    = Path(__file__).parent.parent.parent
-_ME_DIR  = _ROOT / "move_evaluator"
+_ROOT     = Path(__file__).parent.parent.parent
+_ME_DIR   = _ROOT / "move_evaluator"
 _AYRL_DIR = _ROOT / "ayrl_tool"
 _CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
 
@@ -42,7 +41,6 @@ def _ensure_me_path():
         if p not in sys.path:
             sys.path.insert(0, p)
 
-# ── Config helpers ────────────────────────────────────────────────────────────
 
 def _load_config() -> dict:
     if _CONFIG_PATH.exists():
@@ -56,21 +54,45 @@ def _load_config() -> dict:
 def _save_config(cfg: dict):
     _CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
 
-# ── Section card builder ──────────────────────────────────────────────────────
 
-def _section_card(parent, title: str) -> ctk.CTkFrame:
-    """Return a themed card frame with a blue title label already packed."""
+# ── Step card builder ────────────────────────────────────────────────────────
+
+def _step_card(parent, step_num: int, title: str, subtitle: str) -> ctk.CTkFrame:
+    """
+    Return a themed card with a step number badge, title, and subtitle.
+    """
     card = ctk.CTkFrame(parent, fg_color=BG_PANEL, corner_radius=10)
-    card.pack(fill="x", padx=0, pady=(0, 10))
+    card.pack(fill="x", padx=0, pady=(0, 12))
+
+    header = ctk.CTkFrame(card, fg_color="transparent")
+    header.pack(fill="x", padx=16, pady=(14, 4))
+
+    # Step badge
+    badge = ctk.CTkLabel(
+        header, text=f" {step_num} ",
+        font=("SF Pro Display", 13, "bold"),
+        fg_color=GOLD, text_color="#1B2A5E",
+        corner_radius=12, width=28, height=28,
+    )
+    badge.pack(side="left", padx=(0, 10))
+
+    # Title + subtitle stacked
+    text_frame = ctk.CTkFrame(header, fg_color="transparent")
+    text_frame.pack(side="left", fill="x", expand=True)
     ctk.CTkLabel(
-        card, text=title,
-        font=FONT_SMALL, text_color=BLUE, anchor="w",
-    ).pack(anchor="w", padx=14, pady=(10, 4))
+        text_frame, text=title,
+        font=FONT_SUBHEADER, text_color=FG_PRIMARY, anchor="w",
+    ).pack(anchor="w")
+    ctk.CTkLabel(
+        text_frame, text=subtitle,
+        font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+    ).pack(anchor="w")
+
     return card
 
 
 class DataTab(ctk.CTkFrame):
-    """Data Refresh — projection imports, roster scrape, model retraining."""
+    """Data Refresh: three simple steps to keep projections current."""
 
     def __init__(self, parent, **kwargs):
         super().__init__(parent, fg_color=BG_MAIN, corner_radius=0, **kwargs)
@@ -78,151 +100,147 @@ class DataTab(ctk.CTkFrame):
         self._cfg: dict = _load_config()
         self._build()
 
-    # ── Layout ───────────────────────────────────────────────────────────────
+    # ── Layout ────────────────────────────────────────────────────────────────
 
     def _build(self):
-        # ── Header ────────────────────────────────────────────────────────
+        # ── Header ────────────────────────────────────────────────────
         ctk.CTkLabel(
             self, text="Data Refresh",
             font=FONT_HEADER, text_color=GOLD,
-        ).pack(anchor="w", padx=30, pady=(22, 0))
+        ).pack(anchor="w", padx=30, pady=(22, 2))
 
-        # ── Top control row: year + force + refresh stats ─────────────────
-        ctrl = ctk.CTkFrame(self, fg_color="transparent")
-        ctrl.pack(fill="x", padx=30, pady=(10, 8))
-
-        ctk.CTkLabel(ctrl, text="Season:", font=FONT_BODY, text_color=FG_DIM).pack(side="left", padx=(0, 6))
-        self._year_var = ctk.StringVar(value="2026")
-        ctk.CTkEntry(
-            ctrl, textvariable=self._year_var, width=64, font=FONT_BODY,
-            fg_color=BG_INPUT, border_color=BG_HOVER, text_color=FG_PRIMARY,
-        ).pack(side="left", padx=(0, 16))
-
-        self._force_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(
-            ctrl, text="Force re-download (ignore cache)",
-            variable=self._force_var,
+        ctk.CTkLabel(
+            self, text="Keep projections and rosters up to date in three steps.",
             font=FONT_SMALL, text_color=FG_DIM,
-            fg_color=BLUE, hover_color=BG_HOVER, checkmark_color="white",
-        ).pack(side="left", padx=(0, 20))
+        ).pack(anchor="w", padx=30, pady=(0, 12))
 
-        self._btn_refresh = ctk.CTkButton(
-            ctrl, text="Refresh Stats Data",
-            width=160, font=FONT_BODY,
-            fg_color=BG_HOVER, hover_color=BG_PANEL, text_color=FG_PRIMARY,
-            command=self._run_refresh,
-        )
-        self._btn_refresh.pack(side="left")
-
-        # ── Scrollable body with sections ─────────────────────────────────
+        # ── Scrollable body ───────────────────────────────────────────
         scroll = ctk.CTkScrollableFrame(self, fg_color="transparent", corner_radius=0)
         scroll.pack(fill="both", expand=True, padx=30, pady=(0, 6))
 
-        self._build_fg_section(scroll)
-        self._build_ros_section(scroll)
-        self._build_cbs_history_section(scroll)
-        self._build_roster_section(scroll)
-        self._build_share_section(scroll)
+        self._build_step1_projections(scroll)
+        self._build_step2_cbs(scroll)
+        self._build_step3_publish(scroll)
+        self._build_advanced(scroll)
 
-        # ── Log output ────────────────────────────────────────────────────
+        # ── Log output ────────────────────────────────────────────────
         self._output = ctk.CTkTextbox(
             self, font=FONT_MONO,
             fg_color=BG_PANEL, text_color=FG_DIM,
             border_width=0, corner_radius=0,
-            wrap="word", state="disabled", height=120,
+            wrap="word", state="disabled", height=110,
         )
         self._output.pack(fill="x", padx=30, pady=(0, 12))
 
-    # ── Fangraphs full-season ─────────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════════════════════
+    # STEP 1: Update Projections
+    # ══════════════════════════════════════════════════════════════════════════
 
-    def _build_fg_section(self, parent):
-        card = _section_card(parent, "FANGRAPHS PROJECTIONS  (full-season)")
+    def _build_step1_projections(self, parent):
+        card = _step_card(
+            parent, 1,
+            "Update Projections",
+            "Import the latest player projections from Fangraphs.",
+        )
 
-        # fg_uuid row
-        uuid_row = ctk.CTkFrame(card, fg_color="transparent")
-        uuid_row.pack(fill="x", padx=14, pady=(0, 8))
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="x", padx=16, pady=(4, 14))
 
-        ctk.CTkLabel(
-            uuid_row, text="fg_uuid cookie:", font=FONT_SMALL, text_color=FG_DIM,
-        ).pack(side="left", padx=(0, 8))
-        self._uuid_var = ctk.StringVar(value=self._cfg.get("fg_uuid", ""))
-        ctk.CTkEntry(
-            uuid_row, textvariable=self._uuid_var,
-            width=320, font=FONT_SMALL, show="*",
+        # fg_uuid setup row (simplified)
+        cookie_row = ctk.CTkFrame(body, fg_color="transparent")
+        cookie_row.pack(fill="x", pady=(0, 8))
+
+        saved_uuid = self._cfg.get("fg_uuid", "")
+        if saved_uuid:
+            cookie_hint = "Fangraphs cookie saved  ✓"
+            cookie_color = POSITIVE
+        else:
+            cookie_hint = "Paste your Fangraphs cookie below (one-time setup):"
+            cookie_color = GOLD
+
+        self._cookie_hint_label = ctk.CTkLabel(
+            cookie_row, text=cookie_hint,
+            font=FONT_SMALL, text_color=cookie_color, anchor="w",
+        )
+        self._cookie_hint_label.pack(anchor="w", pady=(0, 2))
+
+        input_row = ctk.CTkFrame(body, fg_color="transparent")
+        input_row.pack(fill="x", pady=(0, 8))
+
+        self._uuid_var = ctk.StringVar(value=saved_uuid)
+        self._uuid_entry = ctk.CTkEntry(
+            input_row, textvariable=self._uuid_var,
+            font=FONT_SMALL, show="*",
             fg_color=BG_INPUT, border_color=BG_HOVER, text_color=FG_PRIMARY,
-            placeholder_text="paste from Chrome DevTools > Application > Cookies > fangraphs.com",
-        ).pack(side="left", padx=(0, 8))
+            placeholder_text="fg_uuid from Chrome > DevTools > Application > Cookies",
+        )
+        self._uuid_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+
         ctk.CTkButton(
-            uuid_row, text="Save",
-            width=60, height=28, font=FONT_SMALL,
+            input_row, text="Save Cookie",
+            width=100, height=30, font=FONT_SMALL,
             fg_color=BG_HOVER, hover_color=BG_PANEL, text_color=FG_DIM,
             command=self._save_fg_uuid,
         ).pack(side="left")
 
-        # Import button + status
-        btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=14, pady=(0, 6))
+        # Import button
+        btn_row = ctk.CTkFrame(body, fg_color="transparent")
+        btn_row.pack(fill="x", pady=(0, 0))
 
         self._btn_fg_import = ctk.CTkButton(
-            btn_row, text="Import from Fangraphs",
-            width=220, font=FONT_BODY,
+            btn_row, text="⬇  Import Projections",
+            width=220, height=38, font=FONT_BODY,
             fg_color="#2e7d32", hover_color="#1b5e20", text_color="white",
             command=self._run_fg_import,
         )
         self._btn_fg_import.pack(side="left", padx=(0, 16))
 
-        self._fg_status_var = ctk.StringVar(value="")
+        self._fg_status_var = ctk.StringVar(value=self._projection_status())
         ctk.CTkLabel(
             btn_row, textvariable=self._fg_status_var,
-            font=FONT_SMALL, text_color=GOLD, anchor="w",
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
         ).pack(side="left")
 
-        # Per-file progress grid
-        self._fg_file_labels: dict[str, ctk.CTkLabel] = {}
-        grid = ctk.CTkFrame(card, fg_color="transparent")
-        grid.pack(fill="x", padx=14, pady=(0, 12))
-        self._fg_grid = grid
-        self._build_fg_file_grid()
-
-    def _build_fg_file_grid(self):
+    @staticmethod
+    def _projection_status() -> str:
+        """Show how current the projection files are."""
         try:
-            from fangraphs_importer import describe_targets
-            targets = describe_targets()
+            import time as _t
+            proj_dir = _ME_DIR / "data" / "projections"
+            csvs = list(proj_dir.glob("*.csv"))
+            if not csvs:
+                return "No projections imported yet."
+            newest = max(csvs, key=lambda f: f.stat().st_mtime)
+            days = int((_t.time() - newest.stat().st_mtime) // 86400)
+            n = len(csvs)
+            if days == 0:
+                return f"{n} projection files (updated today)"
+            elif days == 1:
+                return f"{n} projection files (updated yesterday)"
+            else:
+                return f"{n} projection files (updated {days} days ago)"
         except Exception:
-            return
-        for widget in self._fg_grid.winfo_children():
-            widget.destroy()
-        self._fg_file_labels = {}
-        for i, t in enumerate(targets):
-            col = i % 2
-            row = i // 2
-            text  = ("OK " if t["exists"] else "-- ") + t["filename"]
-            color = POSITIVE if t["exists"] else FG_DIM
-            lbl = ctk.CTkLabel(
-                self._fg_grid, text=text, font=FONT_SMALL,
-                text_color=color, anchor="w", width=320,
-            )
-            lbl.grid(row=row, column=col, sticky="w", padx=(0, 12), pady=1)
-            self._fg_file_labels[t["filename"]] = lbl
+            return ""
 
     def _save_fg_uuid(self):
         uuid = self._uuid_var.get().strip()
+        if not uuid:
+            return
         self._cfg["fg_uuid"] = uuid
         _save_config(self._cfg)
-        self._append_log("fg_uuid saved to config.\n")
+        self._cookie_hint_label.configure(text="Fangraphs cookie saved  ✓", text_color=POSITIVE)
+        self._append_log("Fangraphs cookie saved.\n")
 
     def _run_fg_import(self):
         uuid = self._uuid_var.get().strip()
         if not uuid:
-            self._fg_status_var.set("Paste your fg_uuid first.")
+            self._fg_status_var.set("Paste your Fangraphs cookie first.")
             return
         self._cfg["fg_uuid"] = uuid
         _save_config(self._cfg)
         self._btn_fg_import.configure(state="disabled")
         self._fg_status_var.set("Importing...")
-        for lbl in self._fg_file_labels.values():
-            lbl.configure(text=".. " + lbl.cget("text").split(" ", 1)[-1], text_color=GOLD)
-        self._set_log("Connecting to Fangraphs API...\n")
+        self._set_log("Connecting to Fangraphs...\n")
         cookies = {"fg_uuid": uuid, "fg_is_member": "true"}
 
         def worker():
@@ -259,9 +277,9 @@ class DataTab(ctk.CTkFrame):
                         r = ImportResult(filename, fg_type, stats, False, 0, str(exc), dest)
                     results.append(r)
                     _r = r
-                    self.after(0, lambda res=_r: self._on_fg_file_done(res, full=True))
+                    self.after(0, lambda res=_r: self._on_fg_file_done(res))
                     _time.sleep(0.3)
-                self.after(0, lambda: self._on_fg_complete(results, full=True))
+                self.after(0, lambda: self._on_fg_import_complete(results))
             except Exception as e:
                 err = str(e)
                 self.after(0, lambda: self._append_log(f"Import error: {err}\n"))
@@ -269,109 +287,481 @@ class DataTab(ctk.CTkFrame):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_fg_file_done(self, result, full: bool):
-        labels = self._fg_file_labels if full else self._ros_file_labels
-        lbl = labels.get(result.filename)
-        if lbl:
-            if result.success:
-                lbl.configure(text="OK " + result.filename, text_color=POSITIVE)
-                self._append_log(f"[OK] {result.filename} ({result.rows} players)\n")
-            else:
-                lbl.configure(text="!! " + result.filename, text_color=NEGATIVE)
-                self._append_log(f"[!!] {result.filename} FAILED: {result.error}\n")
-
-    def _on_fg_complete(self, results, full: bool):
-        from fangraphs_importer import format_results_summary
-        summary = format_results_summary(results)
-        self._append_log("\n" + summary)
-        if full:
-            self._btn_fg_import.configure(state="normal")
-            self._build_fg_file_grid()
-            missing = [r for r in results if not r.success]
-            self._fg_status_var.set(
-                "All 8 files imported." if not missing
-                else f"{len(missing)} file(s) failed."
-            )
+    def _on_fg_file_done(self, result):
+        if result.success:
+            self._append_log(f"  ✓  {result.filename} ({result.rows} players)\n")
         else:
-            self._btn_ros_import.configure(state="normal")
-            self._build_ros_file_grid()
-            missing = [r for r in results if not r.success]
-            self._ros_status_var.set(
-                f"All {len(results)} ROS files imported." if not missing
-                else f"{len(missing)} file(s) failed."
-            )
-        # Invalidate rate baseline so next eval uses fresh projections
+            self._append_log(f"  ✗  {result.filename}: {result.error}\n")
+
+    def _on_fg_import_complete(self, results):
+        failed = [r for r in results if not r.success]
+        if not failed:
+            self._fg_status_var.set(f"All {len(results)} files imported  ✓")
+            self._append_log(f"\nDone! All {len(results)} projection files updated.\n")
+        else:
+            self._fg_status_var.set(f"{len(failed)} file(s) failed.")
+            self._append_log(f"\n{len(failed)} file(s) failed. Check the log above.\n")
+        self._btn_fg_import.configure(state="normal")
+        # Invalidate caches
         try:
             from sgp_engine import invalidate_rate_baseline_cache
             invalidate_rate_baseline_cache()
         except Exception:
             pass
 
-    # ── Fangraphs ROS ─────────────────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════════════════════
+    # STEP 2: Update CBS Data (rosters + transactions)
+    # ══════════════════════════════════════════════════════════════════════════
 
-    def _build_ros_section(self, parent):
-        card = _section_card(parent, "FANGRAPHS REST-OF-SEASON (ROS) PROJECTIONS")
+    def _build_step2_cbs(self, parent):
+        card = _step_card(
+            parent, 2,
+            "Update CBS Data",
+            "Fetch current rosters and transactions from CBS Sports.",
+        )
 
-        btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=14, pady=(0, 6))
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="x", padx=16, pady=(4, 14))
+
+        # CBS credentials status
+        cbs_user = self._cfg.get("username", "")
+        if cbs_user:
+            creds_text = f"Logged in as: {cbs_user}"
+            creds_color = POSITIVE
+        else:
+            creds_text = "No CBS credentials. Run setup.sh or enter them in Moves & Money settings."
+            creds_color = GOLD
+
+        ctk.CTkLabel(
+            body, text=creds_text,
+            font=FONT_SMALL, text_color=creds_color, anchor="w",
+        ).pack(anchor="w", pady=(0, 8))
+
+        # Two buttons side by side: Rosters + Transactions
+        btn_row = ctk.CTkFrame(body, fg_color="transparent")
+        btn_row.pack(fill="x", pady=(0, 4))
+
+        self._btn_cbs_all = ctk.CTkButton(
+            btn_row, text="⬇  Update Rosters & Transactions",
+            width=280, height=38, font=FONT_BODY,
+            fg_color="#00695c", hover_color="#004d40", text_color="white",
+            command=self._run_cbs_all,
+        )
+        self._btn_cbs_all.pack(side="left", padx=(0, 16))
+
+        self._cbs_status_var = ctk.StringVar(value=self._cbs_data_status())
+        ctk.CTkLabel(
+            btn_row, textvariable=self._cbs_status_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).pack(side="left")
+
+    def _cbs_data_status(self) -> str:
+        """Summarize how current the CBS data is."""
+        parts = []
+        try:
+            import time as _t
+            from roster import ROSTER_DIR
+            files = sorted(ROSTER_DIR.glob("rosters_*.json"), reverse=True)
+            if files:
+                days = int((_t.time() - files[0].stat().st_mtime) // 86400)
+                if days == 0:
+                    parts.append("Rosters: today")
+                elif days == 1:
+                    parts.append("Rosters: yesterday")
+                else:
+                    parts.append(f"Rosters: {days}d ago")
+            else:
+                parts.append("Rosters: not fetched")
+        except Exception:
+            pass
+
+        try:
+            import time as _t
+            from bid_history import HISTORY_DIR
+            cur_yr = _dt.datetime.now().year
+            txn_file = HISTORY_DIR / f"transactions_{cur_yr}.json"
+            if txn_file.exists():
+                days = int((_t.time() - txn_file.stat().st_mtime) // 86400)
+                if days == 0:
+                    parts.append("Transactions: today")
+                elif days == 1:
+                    parts.append("Transactions: yesterday")
+                else:
+                    parts.append(f"Transactions: {days}d ago")
+            else:
+                parts.append("Transactions: not fetched")
+        except Exception:
+            pass
+
+        return "  |  ".join(parts) if parts else ""
+
+    def _run_cbs_all(self):
+        """One button: fetch rosters + current-year transactions + retrain bid model."""
+        cbs_user = self._cfg.get("username", "")
+        cbs_pass = self._cfg.get("password", "")
+
+        if not cbs_user or not cbs_pass:
+            self._cbs_status_var.set("No CBS credentials. Run setup.sh first.")
+            return
+
+        try:
+            year = int(self._get_year())
+        except ValueError:
+            year = 2026
+
+        self._btn_cbs_all.configure(state="disabled")
+        self._cbs_status_var.set("Updating...")
+        self._set_log("Logging into CBS Sports...\n")
+
+        def worker():
+            try:
+                from scraper import login as cbs_login, fetch_transactions, parse_transactions
+                from bid_history import save_transactions
+
+                session = cbs_login(cbs_user, cbs_pass)
+                self.after(0, lambda: self._append_log("Logged in.\n\n"))
+
+                # ── Fetch rosters ──────────────────────────────────────────
+                self.after(0, lambda: self._cbs_status_var.set("Fetching rosters..."))
+                self.after(0, lambda: self._append_log("Fetching team rosters...\n"))
+
+                try:
+                    from roster import fetch_all_rosters, save_rosters
+                    rosters = fetch_all_rosters(session, year)
+                    if rosters:
+                        out_path = save_rosters(rosters, year)
+                        n_teams = len(rosters)
+                        n_players = sum(len(p) for p in rosters.values())
+                        self.after(0, lambda: self._append_log(
+                            f"  ✓  {n_teams} teams, {n_players} players saved.\n"
+                        ))
+
+                        # Build profiles
+                        self.after(0, lambda: self._append_log("  Building team profiles...\n"))
+                        from standings_context import load_current_standings
+                        standings = load_current_standings(year)
+                        from team_profile import build_all_profiles, save_profiles
+                        profiles = build_all_profiles(year, rosters, standings)
+                        save_profiles(profiles, year)
+                        self.after(0, lambda: self._append_log(
+                            f"  ✓  Profiles built for {len(profiles)} teams.\n\n"
+                        ))
+                        try:
+                            from evaluator import invalidate_roster_profile_cache
+                            invalidate_roster_profile_cache()
+                        except Exception:
+                            pass
+                    else:
+                        self.after(0, lambda: self._append_log(
+                            "  ✗  No roster data returned.\n\n"
+                        ))
+                except Exception as exc:
+                    self.after(0, lambda: self._append_log(
+                        f"  ✗  Roster fetch failed: {exc}\n\n"
+                    ))
+
+                # ── Fetch transactions ─────────────────────────────────────
+                self.after(0, lambda: self._cbs_status_var.set("Fetching transactions..."))
+                self.after(0, lambda: self._append_log("Fetching transactions...\n"))
+
+                try:
+                    html = fetch_transactions(session, year=year)
+                    txns = parse_transactions(html)
+                    if txns:
+                        save_transactions(txns, year)
+                        self.after(0, lambda: self._append_log(
+                            f"  ✓  {len(txns)} transactions saved for {year}.\n"
+                        ))
+                    else:
+                        self.after(0, lambda: self._append_log(
+                            f"  No transactions found for {year} (season may not have started).\n"
+                        ))
+                except Exception as exc:
+                    self.after(0, lambda: self._append_log(
+                        f"  ✗  Transaction fetch failed: {exc}\n"
+                    ))
+
+                # ── Retrain bid model ──────────────────────────────────────
+                self.after(0, lambda: self._cbs_status_var.set("Training bid model..."))
+                self.after(0, lambda: self._append_log("\nRetraining bid model...\n"))
+                self._retrain_bid_model_sync()
+
+                self.after(0, lambda: self._cbs_status_var.set(self._cbs_data_status()))
+                self.after(0, lambda: self._append_log("\nCBS data update complete.\n"))
+
+            except Exception as exc:
+                err = str(exc)
+                self.after(0, lambda: self._append_log(f"CBS error: {err}\n"))
+                self.after(0, lambda: self._cbs_status_var.set("Update failed."))
+            finally:
+                self.after(0, lambda: self._btn_cbs_all.configure(state="normal"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _retrain_bid_model_sync(self):
+        """Retrain bid model. Call from a background thread (not the main thread)."""
+        try:
+            from bid_history import build_bid_training_frame
+            from bid_model import BidModel, invalidate_bid_model_cache
+            df = build_bid_training_frame()
+            if df.empty or len(df) < 30:
+                msg = f"  {len(df)} bid rows (need 30+). Using heuristic fallback.\n"
+                self.after(0, lambda: self._append_log(msg))
+            else:
+                BidModel.train_and_save(df)
+                invalidate_bid_model_cache()
+                msg = f"  ✓  Bid model trained on {len(df)} transactions.\n"
+                self.after(0, lambda: self._append_log(msg))
+        except Exception as exc:
+            err = str(exc)
+            self.after(0, lambda: self._append_log(f"  ✗  Bid model training failed: {err}\n"))
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # STEP 3: Publish & Share
+    # ══════════════════════════════════════════════════════════════════════════
+
+    def _build_step3_publish(self, parent):
+        card = _step_card(
+            parent, 3,
+            "Publish & Share",
+            "Push your refreshed data so both owners see the same numbers.",
+        )
+
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="x", padx=16, pady=(4, 14))
+
+        btn_row = ctk.CTkFrame(body, fg_color="transparent")
+        btn_row.pack(fill="x")
+
+        self._btn_share = ctk.CTkButton(
+            btn_row, text="⬆  Publish Data",
+            width=180, height=38, font=FONT_BODY,
+            fg_color=GOLD, hover_color="#D4911F", text_color="#1B2A5E",
+            command=self._run_share,
+        )
+        self._btn_share.pack(side="left", padx=(0, 16))
+
+        self._share_status_var = ctk.StringVar(value=self._share_info())
+        ctk.CTkLabel(
+            btn_row, textvariable=self._share_status_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).pack(side="left")
+
+    @staticmethod
+    def _share_info() -> str:
+        """Show when data was last published."""
+        try:
+            import subprocess
+            result = subprocess.run(
+                ["git", "log", "-1", "--format=%cd", "--date=relative",
+                 "--", "move_evaluator/data/"],
+                cwd=str(_ROOT), capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return f"Last published: {result.stdout.strip()}"
+            return "Not published yet."
+        except Exception:
+            return ""
+
+    def _run_share(self):
+        """Commit and push only data files (projections, league history, draft log)."""
+        self._btn_share.configure(state="disabled")
+        self._share_status_var.set("Publishing...")
+        self._append_log("\nPublishing data...\n")
+
+        def worker():
+            import subprocess
+
+            def _git(*args, timeout=15):
+                r = subprocess.run(
+                    ["git"] + list(args),
+                    cwd=str(_ROOT), capture_output=True, text=True, timeout=timeout,
+                )
+                return r.returncode, (r.stdout + r.stderr).strip()
+
+            try:
+                # Check if remote exists
+                code, out = _git("remote")
+                if code != 0 or "origin" not in out:
+                    self.after(0, lambda: self._share_done(
+                        "No remote configured. Ask John to set up GitHub."
+                    ))
+                    return
+
+                # Stage ONLY data files (never code)
+                data_paths = [
+                    "move_evaluator/data/projections/",
+                    "move_evaluator/data/league_history/",
+                    "move_evaluator/data/draft_log/",
+                    "move_evaluator/data/il_history/",
+                    "move_evaluator/data/rosters/",
+                ]
+                for path in data_paths:
+                    _git("add", path)
+
+                # Check if there's anything to commit
+                code, diff = _git("diff", "--cached", "--stat")
+                if not diff.strip():
+                    self.after(0, lambda: self._share_done("Already up to date."))
+                    return
+
+                self.after(0, lambda: self._append_log(f"Changes:\n{diff}\n"))
+
+                # Commit
+                timestamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+                code, out = _git("commit", "-m", f"Data refresh ({timestamp})")
+                if code != 0:
+                    self.after(0, lambda: self._share_done(f"Commit failed: {out}"))
+                    return
+
+                self.after(0, lambda: self._append_log("Pushing to GitHub...\n"))
+
+                # Push (pull first if needed)
+                code, out = _git("push", "origin", "main", timeout=30)
+                if code != 0:
+                    self.after(0, lambda: self._append_log("Syncing with remote first...\n"))
+                    _git("pull", "--ff-only", "origin", "main", timeout=30)
+                    code, out = _git("push", "origin", "main", timeout=30)
+
+                if code == 0:
+                    self.after(0, lambda: self._share_done("Published  ✓"))
+                else:
+                    self.after(0, lambda: self._share_done(f"Push failed: {out}"))
+
+            except Exception as exc:
+                self.after(0, lambda: self._share_done(f"Error: {exc}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _share_done(self, msg: str):
+        self._btn_share.configure(state="normal")
+        self._share_status_var.set(msg)
+        self._append_log(f"{msg}\n")
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # ADVANCED (collapsible)
+    # ══════════════════════════════════════════════════════════════════════════
+
+    def _build_advanced(self, parent):
+        # Toggle button
+        self._adv_open = False
+        self._adv_toggle = ctk.CTkButton(
+            parent, text="▸  Advanced Options",
+            font=FONT_SMALL, text_color=FG_DIM,
+            fg_color="transparent", hover_color=BG_HOVER,
+            anchor="w", command=self._toggle_advanced,
+        )
+        self._adv_toggle.pack(anchor="w", pady=(4, 4))
+
+        # Collapsible frame (hidden by default)
+        self._adv_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        # Don't pack yet
+
+        self._build_adv_contents()
+
+    def _toggle_advanced(self):
+        self._adv_open = not self._adv_open
+        if self._adv_open:
+            self._adv_toggle.configure(text="▾  Advanced Options")
+            self._adv_frame.pack(fill="x", pady=(0, 8))
+        else:
+            self._adv_toggle.configure(text="▸  Advanced Options")
+            self._adv_frame.pack_forget()
+
+    def _build_adv_contents(self):
+        f = self._adv_frame
+
+        # ── Season year ───────────────────────────────────────────────
+        row1 = ctk.CTkFrame(f, fg_color=BG_PANEL, corner_radius=8)
+        row1.pack(fill="x", pady=(0, 8))
+        inner1 = ctk.CTkFrame(row1, fg_color="transparent")
+        inner1.pack(fill="x", padx=14, pady=10)
+
+        ctk.CTkLabel(inner1, text="Season:", font=FONT_BODY, text_color=FG_DIM).pack(side="left")
+        self._year_var = ctk.StringVar(value="2026")
+        ctk.CTkEntry(
+            inner1, textvariable=self._year_var, width=64, font=FONT_BODY,
+            fg_color=BG_INPUT, border_color=BG_HOVER, text_color=FG_PRIMARY,
+        ).pack(side="left", padx=(6, 20))
+
+        self._force_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(
+            inner1, text="Force re-download (ignore cache)",
+            variable=self._force_var,
+            font=FONT_SMALL, text_color=FG_DIM,
+            fg_color=BLUE, hover_color=BG_HOVER, checkmark_color="white",
+        ).pack(side="left", padx=(0, 20))
+
+        self._btn_refresh = ctk.CTkButton(
+            inner1, text="Refresh Stats Data",
+            width=160, font=FONT_BODY,
+            fg_color=BG_HOVER, hover_color=BG_PANEL, text_color=FG_PRIMARY,
+            command=self._run_refresh,
+        )
+        self._btn_refresh.pack(side="left")
+
+        # ── ROS Projections ───────────────────────────────────────────
+        row2 = ctk.CTkFrame(f, fg_color=BG_PANEL, corner_radius=8)
+        row2.pack(fill="x", pady=(0, 8))
+        inner2 = ctk.CTkFrame(row2, fg_color="transparent")
+        inner2.pack(fill="x", padx=14, pady=10)
 
         self._btn_ros_import = ctk.CTkButton(
-            btn_row, text="Import ROS from Fangraphs",
-            width=240, font=FONT_BODY,
+            inner2, text="Import ROS Projections",
+            width=200, font=FONT_BODY,
             fg_color="#1565c0", hover_color="#0d47a1", text_color="white",
             command=self._run_ros_import,
         )
-        self._btn_ros_import.pack(side="left", padx=(0, 16))
+        self._btn_ros_import.pack(side="left", padx=(0, 12))
 
         self._ros_status_var = ctk.StringVar(value="")
         ctk.CTkLabel(
-            btn_row, textvariable=self._ros_status_var,
-            font=FONT_SMALL, text_color=GOLD, anchor="w",
-        ).pack(side="left")
+            inner2, textvariable=self._ros_status_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).pack(side="left", padx=(0, 12))
 
         ctk.CTkLabel(
-            card,
-            text="Uses the same fg_uuid cookie as above. Available once the season starts.",
+            inner2, text="(Rest-of-season projections. Available once the season starts.)",
             font=FONT_SMALL, text_color=FG_DIM, anchor="w",
-        ).pack(anchor="w", padx=14, pady=(0, 6))
+        ).pack(side="left")
 
-        self._ros_file_labels: dict[str, ctk.CTkLabel] = {}
-        grid = ctk.CTkFrame(card, fg_color="transparent")
-        grid.pack(fill="x", padx=14, pady=(0, 12))
-        self._ros_grid = grid
-        self._build_ros_file_grid()
+        # ── Backfill historical transactions ──────────────────────────
+        row3 = ctk.CTkFrame(f, fg_color=BG_PANEL, corner_radius=8)
+        row3.pack(fill="x", pady=(0, 8))
+        inner3 = ctk.CTkFrame(row3, fg_color="transparent")
+        inner3.pack(fill="x", padx=14, pady=10)
 
-    def _build_ros_file_grid(self):
+        self._btn_cbs_backfill = ctk.CTkButton(
+            inner3, text="Backfill 2021-2025 Transactions",
+            width=260, font=FONT_BODY,
+            fg_color="#6a1b9a", hover_color="#4a148c", text_color="white",
+            command=self._run_cbs_history_fetch_all,
+        )
+        self._btn_cbs_backfill.pack(side="left", padx=(0, 12))
+
+        self._backfill_status_var = ctk.StringVar(value=self._cbs_model_status())
+        ctk.CTkLabel(
+            inner3, textvariable=self._backfill_status_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).pack(side="left")
+
+    def _get_year(self) -> str:
+        """Get year from the advanced field, defaulting to 2026."""
         try:
-            from fangraphs_importer import describe_ros_targets
-            targets = describe_ros_targets()
+            return self._year_var.get().strip() or "2026"
         except Exception:
-            return
-        for widget in self._ros_grid.winfo_children():
-            widget.destroy()
-        self._ros_file_labels = {}
-        for i, t in enumerate(targets):
-            col = i % 2
-            row = i // 2
-            text  = ("OK " if t["exists"] else "-- ") + t["filename"]
-            color = POSITIVE if t["exists"] else FG_DIM
-            lbl = ctk.CTkLabel(
-                self._ros_grid, text=text, font=FONT_SMALL,
-                text_color=color, anchor="w", width=320,
-            )
-            lbl.grid(row=row, column=col, sticky="w", padx=(0, 12), pady=1)
-            self._ros_file_labels[t["filename"]] = lbl
+            return "2026"
+
+    # ── ROS import ────────────────────────────────────────────────────────────
 
     def _run_ros_import(self):
         uuid = self._uuid_var.get().strip()
         if not uuid:
-            self._ros_status_var.set("Paste your fg_uuid first (in the full-season section above).")
+            self._ros_status_var.set("Paste your fg_uuid cookie first (Step 1).")
             return
         self._btn_ros_import.configure(state="disabled")
         self._ros_status_var.set("Importing ROS...")
-        for lbl in self._ros_file_labels.values():
-            lbl.configure(text=".. " + lbl.cget("text").split(" ", 1)[-1], text_color=GOLD)
-        self._append_log("Connecting to Fangraphs API (ROS projections)...\n")
+        self._append_log("Importing ROS projections from Fangraphs...\n")
         cookies = {"fg_uuid": uuid, "fg_is_member": "true"}
 
         def worker():
@@ -408,9 +798,9 @@ class DataTab(ctk.CTkFrame):
                         r = ImportResult(filename, fg_type, stats, False, 0, str(exc), dest)
                     results.append(r)
                     _r = r
-                    self.after(0, lambda res=_r: self._on_fg_file_done(res, full=False))
+                    self.after(0, lambda res=_r: self._on_fg_file_done(res))
                     _time.sleep(0.3)
-                self.after(0, lambda: self._on_fg_complete(results, full=False))
+                self.after(0, lambda: self._on_ros_complete(results))
             except Exception as e:
                 err = str(e)
                 self.after(0, lambda: self._append_log(f"ROS import error: {err}\n"))
@@ -418,46 +808,20 @@ class DataTab(ctk.CTkFrame):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    # ── CBS Transaction History + Bid Model ───────────────────────────────────
+    def _on_ros_complete(self, results):
+        failed = [r for r in results if not r.success]
+        if not failed:
+            self._ros_status_var.set(f"All {len(results)} ROS files imported  ✓")
+        else:
+            self._ros_status_var.set(f"{len(failed)} file(s) failed.")
+        self._btn_ros_import.configure(state="normal")
+        try:
+            from sgp_engine import invalidate_rate_baseline_cache
+            invalidate_rate_baseline_cache()
+        except Exception:
+            pass
 
-    def _build_cbs_history_section(self, parent):
-        card = _section_card(parent, "CBS TRANSACTION HISTORY  (bid model training)")
-
-        btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=14, pady=(0, 4))
-
-        self._btn_cbs_fetch = ctk.CTkButton(
-            btn_row, text="Fetch All History + Retrain",
-            width=260, font=FONT_BODY,
-            fg_color="#6a1b9a", hover_color="#4a148c", text_color="white",
-            command=self._run_cbs_history_fetch_all,
-        )
-        self._btn_cbs_fetch.pack(side="left", padx=(0, 10))
-
-        import datetime as _dt
-        _cur_yr = _dt.datetime.now().year
-        self._btn_cbs_refresh = ctk.CTkButton(
-            btn_row, text=f"Refresh {_cur_yr} + Retrain",
-            width=200, font=FONT_BODY,
-            fg_color="#1b5e20", hover_color="#2e7d32", text_color="white",
-            command=self._run_cbs_refresh_current,
-        )
-        self._btn_cbs_refresh.pack(side="left", padx=(0, 16))
-
-        self._cbs_status_var = ctk.StringVar(value=self._cbs_model_status())
-        ctk.CTkLabel(
-            btn_row, textvariable=self._cbs_status_var,
-            font=FONT_SMALL, text_color=GOLD, anchor="w",
-        ).pack(side="left")
-
-        ctk.CTkLabel(
-            card,
-            text=(
-                "Fetch All History: backfills 2021-2025 (skips years on disk), retrains.\n"
-                f"Refresh {_cur_yr}: fetches current-season transactions, overwrites, retrains on all data."
-            ),
-            font=FONT_SMALL, text_color=FG_DIM, anchor="w", justify="left",
-        ).pack(anchor="w", padx=14, pady=(0, 12))
+    # ── Backfill historical transactions ──────────────────────────────────────
 
     @staticmethod
     def _cbs_model_status() -> str:
@@ -466,10 +830,10 @@ class DataTab(ctk.CTkFrame):
             if MODEL_PATH.exists():
                 import time as _t
                 days = int((_t.time() - MODEL_PATH.stat().st_mtime) // 86400)
-                return f"Bid model: present (updated {days}d ago)"
+                return f"Bid model: trained ({days}d ago)"
             return "Bid model: not trained yet"
         except Exception:
-            return "Bid model: status unknown"
+            return ""
 
     def _run_cbs_history_fetch_all(self):
         from bid_history import HISTORY_DIR
@@ -481,22 +845,19 @@ class DataTab(ctk.CTkFrame):
         cbs_pass = self._cfg.get("password", "")
 
         if missing and (not cbs_user or not cbs_pass):
-            self._cbs_status_var.set("No CBS credentials. Enter them in Moves & Money > Settings first.")
+            self._backfill_status_var.set("No CBS credentials.")
             return
 
-        self._btn_cbs_fetch.configure(state="disabled")
+        self._btn_cbs_backfill.configure(state="disabled")
 
         if not missing:
             self._set_log(
                 "All transaction files (2021-2025) already on disk.\n"
-                "Retraining bid model from all available history...\n"
+                "Retraining bid model...\n"
             )
         else:
-            self._cbs_status_var.set(f"Fetching {len(missing)} years...")
-            self._set_log(
-                f"Fetching CBS transaction history for years: {missing}\n"
-                f"(Skipping years with existing data on disk)\n\n"
-            )
+            self._backfill_status_var.set(f"Fetching {len(missing)} years...")
+            self._set_log(f"Fetching CBS transaction history: {missing}\n\n")
 
         def worker():
             try:
@@ -507,11 +868,11 @@ class DataTab(ctk.CTkFrame):
                     from bid_history import save_transactions
 
                     session = cbs_login(cbs_user, cbs_pass)
-                    self.after(0, lambda: self._append_log("Logged in to CBS Sports.\n\n"))
+                    self.after(0, lambda: self._append_log("Logged in.\n\n"))
 
                     for year in missing:
-                        self.after(0, lambda y=year: self._cbs_status_var.set(f"Fetching {y}..."))
-                        self.after(0, lambda y=year: self._append_log(f"Fetching {y}... "))
+                        self.after(0, lambda y=year: self._backfill_status_var.set(f"Fetching {y}..."))
+                        self.after(0, lambda y=year: self._append_log(f"  {y}... "))
 
                         try:
                             html = fetch_transactions(session, year=year)
@@ -519,361 +880,32 @@ class DataTab(ctk.CTkFrame):
                             if txns:
                                 save_transactions(txns, year)
                                 total_txns += len(txns)
-                                self.after(0, lambda n=len(txns): self._append_log(
-                                    f"{n} transactions saved.\n",
-                                ))
+                                self.after(0, lambda n=len(txns): self._append_log(f"{n} saved.\n"))
                             else:
-                                self.after(0, lambda: self._append_log("no transactions found.\n"))
+                                self.after(0, lambda: self._append_log("none found.\n"))
                         except Exception as e:
                             self.after(0, lambda err=str(e): self._append_log(f"error: {err}\n"))
 
-                    msg = f"\nDone. {total_txns} total transactions across {len(missing)} years.\n"
-                    self.after(0, lambda: self._append_log(msg))
-
-                # Retrain on everything
-                self.after(0, lambda: self._cbs_status_var.set("Retraining bid model..."))
-                self.after(0, lambda: self._append_log("Retraining bid model from all history...\n"))
-                self._retrain_bid_model_sync()
-
-            except Exception as exc:
-                err = str(exc)
-                self.after(0, lambda: self._append_log(f"CBS fetch error: {err}\n"))
-                self.after(0, lambda: self._cbs_status_var.set("CBS fetch failed."))
-            finally:
-                self.after(0, lambda: self._btn_cbs_fetch.configure(state="normal"))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _run_cbs_refresh_current(self):
-        """Fetch current season's transactions, overwrite JSON, retrain on all data."""
-        import datetime as _dt
-        current_year = _dt.datetime.now().year
-
-        cbs_user = self._cfg.get("username", "")
-        cbs_pass = self._cfg.get("password", "")
-
-        if not cbs_user or not cbs_pass:
-            self._cbs_status_var.set("No CBS credentials. Enter them in Moves & Money > Settings first.")
-            return
-
-        self._btn_cbs_refresh.configure(state="disabled")
-        self._set_log(f"Refreshing {current_year} transactions from CBS...\n")
-
-        def worker():
-            try:
-                from scraper import login as cbs_login, fetch_transactions, parse_transactions
-                from bid_history import save_transactions
-
-                session = cbs_login(cbs_user, cbs_pass)
-                self.after(0, lambda: self._append_log("Logged in to CBS Sports.\n"))
-
-                self.after(0, lambda: self._cbs_status_var.set(f"Fetching {current_year}..."))
-                html = fetch_transactions(session, year=current_year)
-                txns = parse_transactions(html)
-
-                if txns:
-                    save_transactions(txns, current_year)
-                    msg = f"{len(txns)} transactions saved for {current_year}.\n"
-                else:
-                    msg = f"No transactions found for {current_year}.\n"
-
-                self.after(0, lambda: self._append_log(msg))
-
-                # Retrain on all available data (historical + current)
-                self.after(0, lambda: self._cbs_status_var.set("Retraining bid model..."))
-                self.after(0, lambda: self._append_log("Retraining bid model from all history...\n"))
-                self._retrain_bid_model_sync()
-
-            except Exception as exc:
-                err = str(exc)
-                self.after(0, lambda: self._append_log(f"Refresh error: {err}\n"))
-                self.after(0, lambda: self._cbs_status_var.set("Refresh failed."))
-            finally:
-                self.after(0, lambda: self._btn_cbs_refresh.configure(state="normal"))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _retrain_bid_model_sync(self):
-        """Retrain bid model. Call from a background thread (not the main thread)."""
-        try:
-            from bid_history import build_bid_training_frame
-            from bid_model import BidModel, invalidate_bid_model_cache
-            df = build_bid_training_frame()
-            if df.empty or len(df) < 30:
-                msg = (
-                    f"Only {len(df)} bid rows (need 30+). "
-                    "Heuristic fallback active.\n"
-                )
-                self.after(0, lambda: self._append_log(msg))
-                self.after(0, lambda: self._cbs_status_var.set("Bid model: insufficient data."))
-            else:
-                BidModel.train_and_save(df)
-                invalidate_bid_model_cache()
-                years = sorted(df["year"].dropna().astype(int).unique().tolist())
-                msg = f"Bid model retrained on {len(df)} rows ({', '.join(map(str, years))}).\n"
-                self.after(0, lambda: self._append_log(msg))
-                self.after(0, lambda: self._cbs_status_var.set(self._cbs_model_status()))
-        except Exception as exc:
-            err = str(exc)
-            self.after(0, lambda: self._append_log(f"Bid model retrain failed: {err}\n"))
-            self.after(0, lambda: self._cbs_status_var.set("Bid model: retrain failed."))
-
-    # ── CBS Roster Fetch + Team Profiles ─────────────────────────────────────
-
-    def _build_roster_section(self, parent):
-        card = _section_card(parent, "CBS ROSTERS + TEAM PROFILES  (opponent weakness)")
-
-        btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=14, pady=(0, 4))
-
-        self._btn_roster = ctk.CTkButton(
-            btn_row, text="Refresh Rosters + Build Profiles",
-            width=260, font=FONT_BODY,
-            fg_color="#00695c", hover_color="#004d40", text_color="white",
-            command=self._run_roster_fetch,
-        )
-        self._btn_roster.pack(side="left", padx=(0, 16))
-
-        self._roster_status_var = ctk.StringVar(value=self._roster_status())
-        ctk.CTkLabel(
-            btn_row, textvariable=self._roster_status_var,
-            font=FONT_SMALL, text_color=GOLD, anchor="w",
-        ).pack(side="left")
-
-        ctk.CTkLabel(
-            card,
-            text=(
-                "Scrapes active rosters from ayrl.baseball.cbssports.com\n"
-                "and builds per-team SGP weakness profiles used in opponent analysis."
-            ),
-            font=FONT_SMALL, text_color=FG_DIM, anchor="w", justify="left",
-        ).pack(anchor="w", padx=14, pady=(0, 12))
-
-    @staticmethod
-    def _roster_status() -> str:
-        try:
-            import re as _re, time as _t
-            from roster import ROSTER_DIR
-            files = sorted(ROSTER_DIR.glob("rosters_*.json"), reverse=True)
-            if not files:
-                return "Rosters: not fetched yet"
-            newest = files[0]
-            m = _re.search(r"rosters_(\d{4})\.json", newest.name)
-            yr = m.group(1) if m else "?"
-            days = int((_t.time() - newest.stat().st_mtime) // 86400)
-            has_profiles = (ROSTER_DIR / f"profiles_{yr}.json").exists()
-            note = " + profiles" if has_profiles else " (profiles not built)"
-            return f"Rosters {yr}: fetched {days}d ago{note}"
-        except Exception:
-            return "Rosters: status unknown"
-
-    def _run_roster_fetch(self):
-        try:
-            year = int(self._year_var.get().strip())
-        except ValueError:
-            self._roster_status_var.set("Invalid year.")
-            return
-
-        cbs_user = self._cfg.get("username", "")
-        cbs_pass = self._cfg.get("password", "")
-        if not cbs_user or not cbs_pass:
-            self._roster_status_var.set("No CBS credentials — enter them in Moves & Money > Settings first.")
-            return
-
-        self._btn_roster.configure(state="disabled")
-        self._roster_status_var.set(f"Fetching rosters for {year}...")
-        self._set_log(f"Logging into CBS Sports (year {year})...\n")
-
-        def worker():
-            try:
-                from scraper import login as cbs_login
-                session = cbs_login(cbs_user, cbs_pass)
-                self.after(0, lambda: self._append_log("Logged in. Fetching team rosters...\n"))
-
-                from roster import fetch_all_rosters, save_rosters
-                rosters = fetch_all_rosters(session, year)
-                if not rosters:
                     self.after(0, lambda: self._append_log(
-                        "No roster data returned. CBS page format may have changed.\n"
+                        f"\n{total_txns} total transactions across {len(missing)} years.\n"
                     ))
-                    self.after(0, lambda: self._roster_status_var.set("Roster fetch failed."))
-                    self.after(0, lambda: self._btn_roster.configure(state="normal"))
-                    return
 
-                out_path = save_rosters(rosters, year)
-                n_teams   = len(rosters)
-                n_players = sum(len(p) for p in rosters.values())
-                msg = (
-                    f"Saved {n_teams} team rosters ({n_players} players total) "
-                    f"to {out_path.name}\nBuilding team SGP profiles...\n"
-                )
-                self.after(0, lambda: self._append_log(msg))
-
-                from standings_context import load_current_standings
-                standings = load_current_standings(year)
-                from team_profile import build_all_profiles, save_profiles
-                profiles = build_all_profiles(year, rosters, standings)
-                profiles_path = save_profiles(profiles, year)
-
-                try:
-                    from evaluator import invalidate_roster_profile_cache
-                    invalidate_roster_profile_cache()
-                except Exception:
-                    pass
-
-                n_with_proj = sum(p.n_players for p in profiles.values())
-                done_msg = (
-                    f"Team profiles built for {len(profiles)} teams "
-                    f"({n_with_proj} players with projections).\n"
-                    f"Profiles saved to {profiles_path.name}\n"
-                )
-                self.after(0, lambda: self._append_log(done_msg))
-                self.after(0, lambda: self._roster_status_var.set(self._roster_status()))
-                self.after(0, lambda: self._btn_roster.configure(state="normal"))
+                # Retrain
+                self.after(0, lambda: self._backfill_status_var.set("Retraining..."))
+                self.after(0, lambda: self._append_log("Retraining bid model...\n"))
+                self._retrain_bid_model_sync()
+                self.after(0, lambda: self._backfill_status_var.set(self._cbs_model_status()))
 
             except Exception as exc:
                 err = str(exc)
-                self.after(0, lambda: self._append_log(f"Roster fetch error: {err}\n"))
-                self.after(0, lambda: self._roster_status_var.set("Roster fetch failed."))
-                self.after(0, lambda: self._btn_roster.configure(state="normal"))
+                self.after(0, lambda: self._append_log(f"Error: {err}\n"))
+                self.after(0, lambda: self._backfill_status_var.set("Fetch failed."))
+            finally:
+                self.after(0, lambda: self._btn_cbs_backfill.configure(state="normal"))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    # ── Share Updates (git commit + push data only) ────────────────────────────
-
-    def _build_share_section(self, parent):
-        card = _section_card(parent, "SHARE DATA UPDATES")
-
-        ctk.CTkLabel(
-            card,
-            text=(
-                "After refreshing projections, rosters, or transactions, publish\n"
-                "the updated data so both owners see the same numbers."
-            ),
-            font=FONT_SMALL, text_color=FG_DIM, anchor="w", justify="left",
-        ).pack(anchor="w", padx=14, pady=(0, 6))
-
-        btn_row = ctk.CTkFrame(card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=14, pady=(0, 4))
-
-        self._btn_share = ctk.CTkButton(
-            btn_row, text="Publish Data Updates",
-            width=220, font=FONT_BODY,
-            fg_color=GOLD, hover_color="#D4911F", text_color="#1B2A5E",
-            command=self._run_share,
-        )
-        self._btn_share.pack(side="left", padx=(0, 16))
-
-        self._share_status_var = ctk.StringVar(value="")
-        ctk.CTkLabel(
-            btn_row, textvariable=self._share_status_var,
-            font=FONT_SMALL, text_color=GOLD, anchor="w",
-        ).pack(side="left")
-
-        # Show last sync info
-        self._share_info_var = ctk.StringVar(value=self._share_info())
-        ctk.CTkLabel(
-            card, textvariable=self._share_info_var,
-            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
-        ).pack(anchor="w", padx=14, pady=(0, 12))
-
-    @staticmethod
-    def _share_info() -> str:
-        """Show when data was last published."""
-        try:
-            import subprocess
-            result = subprocess.run(
-                ["git", "log", "-1", "--format=%cd", "--date=relative",
-                 "--", "move_evaluator/data/"],
-                cwd=str(_ROOT), capture_output=True, text=True, timeout=5,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                return f"Data last published: {result.stdout.strip()}"
-            return "Data has not been published yet."
-        except Exception:
-            return ""
-
-    def _run_share(self):
-        """Commit and push only data files (projections, league history, draft log)."""
-        self._btn_share.configure(state="disabled")
-        self._share_status_var.set("Publishing...")
-        self._append_log("\nPublishing data updates...\n")
-
-        def worker():
-            import subprocess
-
-            def _git(*args, timeout=15):
-                r = subprocess.run(
-                    ["git"] + list(args),
-                    cwd=str(_ROOT), capture_output=True, text=True, timeout=timeout,
-                )
-                return r.returncode, (r.stdout + r.stderr).strip()
-
-            try:
-                # Check if remote exists
-                code, out = _git("remote")
-                if code != 0 or "origin" not in out:
-                    self.after(0, lambda: self._share_done(
-                        "No remote configured. Ask John to set up GitHub."
-                    ))
-                    return
-
-                # Stage ONLY data files (never code)
-                data_paths = [
-                    "move_evaluator/data/projections/",
-                    "move_evaluator/data/league_history/",
-                    "move_evaluator/data/draft_log/",
-                    "move_evaluator/data/il_history/",
-                ]
-                staged_any = False
-                for path in data_paths:
-                    code, _ = _git("add", path)
-                    if code == 0:
-                        staged_any = True
-
-                # Check if there's anything to commit
-                code, diff = _git("diff", "--cached", "--stat")
-                if not diff.strip():
-                    self.after(0, lambda: self._share_done("Already up to date. No new data to publish."))
-                    return
-
-                self.after(0, lambda: self._append_log(f"Staged changes:\n{diff}\n"))
-
-                # Commit with descriptive message
-                import datetime as _dt
-                timestamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-                code, out = _git("commit", "-m", f"Data refresh ({timestamp})")
-                if code != 0:
-                    self.after(0, lambda: self._share_done(f"Commit failed: {out}"))
-                    return
-
-                self.after(0, lambda: self._append_log("Committed. Pushing to GitHub...\n"))
-
-                # Push
-                code, out = _git("push", "origin", "main", timeout=30)
-                if code != 0:
-                    # Try pulling first then pushing (in case other user pushed)
-                    self.after(0, lambda: self._append_log("Push failed. Pulling latest first...\n"))
-                    _git("pull", "--ff-only", "origin", "main", timeout=30)
-                    code, out = _git("push", "origin", "main", timeout=30)
-
-                if code == 0:
-                    self.after(0, lambda: self._share_done("Data published successfully."))
-                else:
-                    self.after(0, lambda: self._share_done(f"Push failed: {out}"))
-
-            except Exception as exc:
-                self.after(0, lambda: self._share_done(f"Error: {exc}"))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _share_done(self, msg: str):
-        self._btn_share.configure(state="normal")
-        self._share_status_var.set(msg)
-        self._share_info_var.set(self._share_info())
-        self._append_log(f"{msg}\n")
-
-    # ── Stats refresh (pybaseball / MLB API / NFBC) ───────────────────────────
+    # ── Stats refresh ─────────────────────────────────────────────────────────
 
     def _run_refresh(self):
         try:
@@ -895,7 +927,7 @@ class DataTab(ctk.CTkFrame):
                 log = buf.getvalue()
                 lines = [log, "\n--- Summary ---"]
                 for src, result in status.items():
-                    icon = "OK" if result.startswith("ok") else ("!!" if "MISSING" in result else "XX")
+                    icon = "✓" if result.startswith("ok") else ("!" if "MISSING" in result else "✗")
                     lines.append(f"  [{icon}] {src}: {result}")
                 self.after(0, lambda: self._set_log("\n".join(lines)))
             except Exception as exc:

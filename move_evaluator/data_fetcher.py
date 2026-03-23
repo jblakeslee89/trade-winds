@@ -445,7 +445,8 @@ def fetch_current_il_list(year: int = 2026) -> set[str]:
                     )
                     if not name:
                         continue
-                    if "placed on" in desc and ("injured" in desc or "il" in desc):
+                    # Match: "placed ... on the 60-day injured list" etc.
+                    if "placed" in desc and ("injured list" in desc or "disabled list" in desc):
                         placed.add(name)
                     elif "activated" in desc or "reinstated" in desc:
                         activated.add(name)

@@ -1,0 +1,772 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{parskip}
+
+% Colors
+\definecolor{ayrlblue}{HTML}{4fc3f7}
+\definecolor{darkblue}{HTML}{1e2230}
+\definecolor{gold}{HTML}{ffa726}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=darkblue,
+  urlcolor=ayrlblue,
+}
+
+\setlength{\headheight}{14pt}
+\addtolength{\topmargin}{-2pt}
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\textit{Trade Winds}}
+\lhead{\textit{Mathematical Foundations}}
+\cfoot{\thepage}
+
+\title{\textbf{Trade Winds: Mathematical Foundations}\\[0.5em]
+\large A Teaching Guide to the Models Behind\\the AYRL Draft Tracker and Move Evaluator}
+\author{John Blakeslee}
+\date{March 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% ==========================================================================
+\section{Introduction}
+% ==========================================================================
+
+This document explains the mathematical models underlying the Trade Winds
+system, which evaluates players and moves for the AYRL fantasy baseball
+league. The system chains together several models: projection blending,
+standings gain points (SGP), unit value conversion, auction pricing, injury
+risk, and opponent bid prediction. Each section presents the model, its
+equations, the intuition behind them, and the key parameters.
+
+Think of the whole pipeline as a sequence of transformations:
+\[
+\text{Raw projections} \;\xrightarrow{\text{blend}}\;
+\text{Blended stats} \;\xrightarrow{\text{SGP}}\;
+\text{Standings value} \;\xrightarrow{\text{unit value}}\;
+\text{Dollar value} \;\xrightarrow{\text{calibrate}}\;
+\text{Forecast price}
+\]
+
+Each arrow is a model with its own equations, and each one builds on the
+output of the previous step.
+
+% ==========================================================================
+\section{Projection Blending}
+% ==========================================================================
+
+We have three expert forecasting systems for each player's stats.
+The blend is a weighted average:
+\begin{equation}
+\hat{y}_c = w_{\text{ATC}} \cdot y_c^{\text{ATC}}
+           + w_{\text{Steamer}} \cdot y_c^{\text{Steamer}}
+           + w_{\text{ZiPS}} \cdot y_c^{\text{ZiPS}}
+\label{eq:blend}
+\end{equation}
+where $\hat{y}_c$ is the blended projection for category $c$ (e.g.,\ HR,
+ERA), and the weights are:
+\[
+w_{\text{ATC}} = 0.45, \quad
+w_{\text{Steamer}} = 0.35, \quad
+w_{\text{ZiPS}} = 0.20
+\]
+
+\subsection{Handling Missing Systems}
+
+Not every player appears in all three systems. If a player is missing from
+one system, we renormalize the remaining weights:
+\[
+w_i' = \frac{w_i}{\sum_{j \in \text{available}} w_j}
+\]
+
+\textbf{Example:} A player covered only by Steamer and ZiPS gets weights
+$w_{\text{Steamer}}' = 0.35 / (0.35 + 0.20) = 0.636$ and
+$w_{\text{ZiPS}}' = 0.20 / (0.35 + 0.20) = 0.364$.
+
+\subsection{Why Blend?}
+
+The motivation is the same as portfolio diversification or ensemble
+learning. If each system has an idiosyncratic error $\epsilon_i$ with
+variance $\sigma_i^2$, and the errors are less than perfectly correlated,
+the variance of the blend is:
+\[
+\text{Var}(\hat{y}) = \sum_i w_i^2 \sigma_i^2 + 2\sum_{i<j} w_i w_j \rho_{ij} \sigma_i \sigma_j
+\]
+When $\rho_{ij} < 1$, the blend variance is strictly less than any
+individual system's variance. In practice, projection blends consistently
+outperform individual systems in accuracy tests.
+
+% ==========================================================================
+\section{Standings Gain Points (SGP)}
+% ==========================================================================
+
+SGP is the core valuation framework. It converts raw projected stats
+into ``how many places in the standings does this player move your team?''
+
+\subsection{SGP Denominators}
+
+An SGP denominator for category $c$ is the average gap between adjacent
+teams in the final standings:
+\begin{equation}
+d_c = \frac{1}{N-1} \sum_{i=1}^{N-1} \left| S_{c}^{(i)} - S_{c}^{(i+1)} \right|
+\label{eq:denom}
+\end{equation}
+where $S_c^{(i)}$ is the $i$-th ranked team's season total in category $c$,
+and $N$ is the number of teams. We average this across multiple years
+(2021--2025) for stability.
+
+\textbf{Intuition:} If the average gap between adjacent teams in HR is 10,
+then one SGP in HR equals approximately 10 home runs. A player who projects
+for 30 HR contributes $30/10 = 3$ SGP in the HR category.
+
+\subsection{Counting Stats}
+
+For counting categories $c \in \{\text{HR, R, RBI, SB, W, K, SV}\}$:
+\begin{equation}
+\text{SGP}_c = \frac{y_c}{d_c}
+\label{eq:sgp_counting}
+\end{equation}
+
+This is straightforward: more is better, and each unit of the stat
+contributes $1/d_c$ standings gain points.
+
+\subsection{Rate Stats (AVG)}
+
+Batting average is a rate stat. A player's contribution to team AVG
+depends on how many plate appearances they get. The formula computes
+the \emph{marginal} improvement to a representative team:
+\begin{equation}
+\text{SGP}_{\text{AVG}} = \frac{(\text{BA}_{\text{player}} - \text{BA}_{\text{league}}) \cdot \text{PA}_{\text{player}}}{\text{PA}_{\text{team}} \cdot d_{\text{AVG}}}
+\label{eq:sgp_avg}
+\end{equation}
+where:
+\begin{itemize}[nosep]
+  \item $\text{BA}_{\text{league}} = 0.251$ (PA-weighted average of the top 276 rostered hitters)
+  \item $\text{PA}_{\text{team}} = 5{,}500$ (representative full-season team plate appearances)
+  \item $d_{\text{AVG}} = 0.0025$ (AYRL calibrated)
+\end{itemize}
+
+\textbf{Intuition:} A .300 hitter with 600 PA raises your team AVG more
+than a .300 hitter with 200 PA. The formula captures this by weighting the
+marginal batting average by the fraction of team plate appearances the
+player represents.
+
+\textbf{Connection to econometrics:} This is analogous to a weighted
+treatment effect. The ``treatment'' is replacing a league-average batter
+with this player, and the ``dosage'' is proportional to their share of team
+PA. The denominator $d_c$ normalizes to standings-point units.
+
+\subsection{Rate Stats (ERA, WHIP)}
+
+These are lower-is-better rate stats for pitchers:
+\begin{equation}
+\text{SGP}_{\text{ERA}} = \frac{(\text{ERA}_{\text{league}} - \text{ERA}_{\text{player}}) \cdot \text{IP}_{\text{player}}}{\text{IP}_{\text{team}} \cdot d_{\text{ERA}}}
+\label{eq:sgp_era}
+\end{equation}
+where:
+\begin{itemize}[nosep]
+  \item $\text{ERA}_{\text{league}} = 3.90$ (IP-weighted average of top 120 pitchers)
+  \item $\text{IP}_{\text{team}} = 1{,}440$ (representative full-season team innings pitched)
+  \item The subtraction is reversed (league minus player) so that a lower ERA produces positive SGP
+\end{itemize}
+
+WHIP uses the identical structure with $\text{WHIP}_{\text{league}} = 1.225$.
+
+\subsection{Total SGP}
+
+A player's total value is the sum across all relevant categories:
+\begin{equation}
+\text{SGP}_{\text{total}} = \sum_{c \in \mathcal{C}} \text{SGP}_c
+\label{eq:sgp_total}
+\end{equation}
+where $\mathcal{C}$ is the set of 5 batting categories (for hitters) or 5
+pitching categories (for pitchers).
+
+% ==========================================================================
+\section{Unit Value Conversion}
+% ==========================================================================
+
+Unit value converts SGP into AYRL dollars (or FAAB units). The logic
+follows the standard ``SGP-to-dollar'' methodology used throughout fantasy
+baseball analytics.
+
+\subsection{Replacement Level}
+
+In a league with $T$ teams and $R$ roster spots per side (e.g., $R = 168$
+hitter slots total), the \emph{replacement-level player} is the $(R+1)$-th
+best player by total SGP. Everyone above replacement level gets drafted;
+everyone below is a free agent.
+
+\begin{equation}
+\text{SGP}_{\text{repl}} = \text{SGP}_{\text{total}}^{(R+1)}
+\quad \text{(the $(R{+}1)$-th ranked player's total SGP)}
+\label{eq:replacement}
+\end{equation}
+
+\textbf{Intuition from labor economics:} Replacement level is analogous to
+the reservation wage. Just as a worker's value to a firm is measured
+relative to what a replacement hire would produce, a player's fantasy value
+is measured relative to the best free agent available. A player with exactly
+replacement-level SGP is worth the minimum bid (\$1 in auctions, 1 unit in
+FAAB).
+
+\subsection{Above-Replacement SGP}
+
+\begin{equation}
+\text{ARSGP}_i = \max\!\left(0,\; \text{SGP}_{\text{total},i} - \text{SGP}_{\text{repl}}\right)
+\label{eq:arsgp}
+\end{equation}
+
+Players below replacement level have $\text{ARSGP} = 0$ and receive zero
+value.
+
+\subsection{Dollar Allocation}
+
+The total league budget $B$ is split between batting ($B_{\text{bat}}$)
+and pitching ($B_{\text{pit}}$) pools:
+\[
+B_{\text{bat}} = 0.67 \cdot B, \qquad B_{\text{pit}} = 0.33 \cdot B
+\]
+where $B = T \times U$ (total teams $\times$ units per team). For AYRL 2026:
+$B = 12 \times 100 = 1{,}200$ FAAB units (or $12 \times 260 = 3{,}120$
+draft dollars).
+
+Within each pool, discretionary dollars (total pool minus the \$1 minimums
+reserved for each roster spot) are allocated proportionally:
+\begin{equation}
+V_i = 1 + \frac{\text{ARSGP}_i}{\sum_{j=1}^{R} \text{ARSGP}_j} \cdot (B_{\text{pool}} - R)
+\label{eq:unit_value}
+\end{equation}
+
+Each player's share of the budget is proportional to their share of total
+above-replacement SGP. The ``$+1$'' ensures every drafted player is worth
+at least the minimum bid.
+
+\textbf{Connection to general equilibrium:} This is effectively a
+competitive equilibrium price. The budget constraint (league-wide dollars)
+and the demand (each player's marginal SGP contribution) determine the
+clearing price. If you replace the SGP production function with a standard
+CES production function, you recover a Walrasian equilibrium where prices
+equate marginal products to costs.
+
+% ==========================================================================
+\section{Positional Scarcity Adjustment}
+% ==========================================================================
+
+Not all positions are equally deep. The scarcity adjustment is a simple
+multiplicative factor:
+\begin{equation}
+V_i^{\text{adj}} = V_i \cdot \mu_{\text{pos}(i)}
+\label{eq:scarcity}
+\end{equation}
+where $\mu_{\text{pos}}$ is a position-specific multiplier:
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Position & $\mu$ & Rationale \\
+\midrule
+C  & 1.15 & Thinnest position; few catchers produce above replacement \\
+SS & 1.05 & Historically thin at the top \\
+2B & 1.02 & Slight premium \\
+3B & 1.00 & Average depth \\
+1B & 0.98 & Deep; many capable hitters \\
+OF & 1.00 & Five roster spots dilute scarcity \\
+DH & 0.95 & No positional flexibility; easiest to replace \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Microeconomic intuition:} Scarce positions have steeper supply
+curves. A catcher's marginal value is amplified because the alternative
+(the next-best catcher on the waiver wire) is significantly worse. This is
+the same logic as skill premiums in labor markets with inelastic supply.
+
+% ==========================================================================
+\section{Volatility Discount (Consensus Grades)}
+% ==========================================================================
+
+This model captures asymmetric risk for expensive players when the
+projection systems disagree.
+
+\subsection{Cross-System Disagreement (Signal 1)}
+
+For each roto category $c$, compute the standard deviation of SGP across
+the three projection systems:
+\begin{equation}
+\sigma_{c}^{\text{cross}} = \frac{1}{d_c} \cdot \text{SD}\!\left(y_c^{\text{ATC}}, y_c^{\text{Steamer}}, y_c^{\text{ZiPS}}\right)
+\label{eq:cross_sys}
+\end{equation}
+
+Then average across categories and percentile-rank within the player pool:
+\begin{equation}
+s_1 = F_n\!\left(\frac{1}{|\mathcal{C}|}\sum_{c \in \mathcal{C}} \sigma_c^{\text{cross}}\right)
+\label{eq:signal1}
+\end{equation}
+where $F_n$ is the empirical CDF (percentile rank, 0 to 1).
+
+\subsection{Steamer Prediction Interval (Signal 2)}
+
+Steamer publishes 10th and 90th percentile outcomes. The width of this
+interval, percentile-ranked:
+\begin{equation}
+s_2 = F_n\!\left(q_{90} - q_{10}\right)
+\label{eq:signal2}
+\end{equation}
+
+\subsection{Composite Score}
+
+\begin{equation}
+\text{composite} = 0.60 \cdot s_1 + 0.40 \cdot s_2 + \text{coverage\_penalty}
+\label{eq:composite}
+\end{equation}
+where the coverage penalty is 0.15 for players in only 1 system, 0.05 for
+2 systems, and 0 for 3 systems.
+
+\subsection{Tier-Dependent Discount}
+
+The discount is largest for expensive players and zero for cheap ones:
+\begin{equation}
+\tau(V) = \begin{cases}
+1.0 & \text{if } V \geq 25 \\[3pt]
+0.5 + 0.5 \cdot \dfrac{V - 15}{10} & \text{if } 15 \leq V < 25 \\[3pt]
+0.5 \cdot \dfrac{V - 5}{10} & \text{if } 5 \leq V < 15 \\[3pt]
+0 & \text{if } V < 5
+\end{cases}
+\label{eq:tier_mult}
+\end{equation}
+
+The discounted value:
+\begin{equation}
+V^{\text{disc}} = V \cdot \left(1 - \tau(V) \cdot \text{composite} \cdot 0.12\right)
+\label{eq:discount}
+\end{equation}
+
+The maximum effective discount is roughly 12\% of dollar value, applied to
+the most volatile elite players.
+
+\textbf{Intuition from option pricing:} An expensive player is like a call
+option at a high strike. The asymmetric payoff means that when uncertainty
+(volatility) increases, the expected loss from the downside scenarios
+outweighs the expected gain from the upside scenarios. The discount
+captures this convexity effect. For cheap players (low strike), the payoff
+is convex in the opposite direction: more uncertainty means more upside
+(the player can't fall below \$0 but can surprise to the upside).
+
+\subsection{Consensus Grade}
+
+The composite score maps to letter grades by quartile:
+\begin{center}
+\begin{tabular}{cl}
+\toprule
+Grade & Composite Percentile \\
+\midrule
+A & $\leq 0.25$ (most consensus) \\
+B & $0.25 < \cdot \leq 0.50$ \\
+C & $0.50 < \cdot \leq 0.75$ \\
+D & $> 0.75$ (least consensus) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ==========================================================================
+\section{Forecast Calibration}
+% ==========================================================================
+
+The dollar value tells you what a player is \emph{worth}. The forecast
+tells you what a player will \emph{cost} in the AYRL auction, based on
+historical pricing patterns.
+
+\subsection{Historical Calibration (Pre-Draft)}
+
+Match historical draft prices to current model values by player name, then
+fit a linear regression separately for hitters and pitchers:
+\begin{equation}
+\hat{P}_i = \beta_0 + \beta_1 \cdot V_i + \epsilon_i
+\label{eq:forecast_fit}
+\end{equation}
+where $\hat{P}_i$ is the predicted draft price, $V_i$ is the model dollar
+value, and the coefficients $(\beta_0, \beta_1)$ are estimated by OLS.
+
+For the 2025 AYRL draft data:
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Side & $\hat{\beta}_1$ (slope) & $\hat{\beta}_0$ (intercept) & $R^2$ \\
+\midrule
+Hitters  & 1.14 & 2.4 & 0.68 \\
+Pitchers & 0.77 & 5.0 & 0.49 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{What the coefficients tell you:}
+\begin{itemize}[nosep]
+  \item \textbf{Hitters:} slope $> 1$ means the league pays \emph{more}
+        than model value for hitters, especially expensive ones. The positive
+        intercept means even cheap hitters get bid up above \$1.
+  \item \textbf{Pitchers:} slope $< 1$ means the league \emph{compresses}
+        pitcher prices (underpays aces, overpays back-end arms). The larger
+        intercept means there is a price floor effect for cheap pitchers.
+\end{itemize}
+
+\subsection{Live Recalibration (During the Draft)}
+\label{sec:live_recal}
+
+Once the draft begins, actual prices provide real-time calibration data.
+After a minimum of 15 picks (with at least 8 per side), we fit a new
+regression on the live data:
+\begin{equation}
+\hat{P}_i^{\text{live}} = \gamma_0 + \gamma_1 \cdot V_i
+\label{eq:live_fit}
+\end{equation}
+where $(\gamma_0, \gamma_1)$ are estimated from the picks made so far in
+this specific draft.
+
+\subsection{Blended Forecast}
+
+The live and historical forecasts are blended with a weight that shifts
+as more picks accumulate:
+\begin{equation}
+\hat{P}_i^{\text{blend}} = (1 - \alpha_n) \cdot \hat{P}_i^{\text{hist}} \cdot \pi
++ \alpha_n \cdot \hat{P}_i^{\text{live}} \cdot \pi
+\label{eq:blend_forecast}
+\end{equation}
+where $\pi$ is the inflation factor (Section~\ref{sec:inflation}) and
+$\alpha_n$ is the live weight:
+\begin{equation}
+\alpha_n = \min\!\left(0.80,\; 0.30 + 0.01 \cdot (n - 15)\right)
+\label{eq:alpha}
+\end{equation}
+
+\begin{center}
+\begin{tabular}{ccc}
+\toprule
+Picks ($n$) & Live weight ($\alpha_n$) & Historical weight \\
+\midrule
+15 & 0.30 & 0.70 \\
+30 & 0.45 & 0.55 \\
+50 & 0.65 & 0.35 \\
+80 & 0.80 & 0.20 \\
+100+ & 0.80 & 0.20 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Bayesian intuition:} This is essentially a Bayesian update. The
+historical calibration is the prior distribution over the price function.
+Each live pick is a new observation. The posterior (blended forecast)
+shifts toward the live data as evidence accumulates, with $\alpha_n$
+playing the role of a precision-weighted update. The prior is never
+fully abandoned ($\alpha_n \leq 0.80$) because the live sample may be
+unrepresentative (a few unusual early picks could skew the fit).
+
+% ==========================================================================
+\section{Inflation Factor}
+\label{sec:inflation}
+% ==========================================================================
+
+Inflation captures the real-time supply/demand imbalance in the draft room:
+\begin{equation}
+\pi = \frac{\sum_{t=1}^{T} B_t^{\text{remaining}}}{\sum_{k=1}^{K} V_k^{\text{model}}}
+\label{eq:inflation}
+\end{equation}
+where $B_t^{\text{remaining}}$ is team $t$'s remaining budget and the
+denominator sums the model dollar values of the $K$ best undrafted players
+(where $K$ equals the number of remaining roster spots across all teams).
+
+\begin{itemize}[nosep]
+  \item $\pi > 1$: the room has been finding bargains; remaining dollars
+        chase fewer valuable players, so prices should rise.
+  \item $\pi < 1$: the room has been overpaying; remaining players are
+        worth more than the remaining dollars, so prices should fall.
+  \item $\pi = 1$: spending is on pace with projections.
+\end{itemize}
+
+\textbf{Connection to monetary theory:} This is a version of the quantity
+theory of money applied to an auction. $MV = PQ$ becomes ``dollars chasing
+player-value = prices.'' When $M$ (remaining dollars) grows relative to
+$Q$ (remaining player value), prices inflate.
+
+% ==========================================================================
+\section{Injury Risk Model}
+% ==========================================================================
+
+The injury risk model is a GradientBoosting regressor that predicts a 0--10
+risk score from a 9-dimensional feature vector.
+
+\subsection{Feature Vector}
+
+\begin{equation}
+\mathbf{x} = \begin{bmatrix}
+\text{IL stints (capped at 6)} \\
+\mathbb{1}[\text{IL stint in past 12 months}] \\
+\text{position\_risk} \in \{1, 2, 3, 4, 5\} \\
+\max(0, (\text{age} - 25)) / 10 \\
+\min(\text{workload} / \text{full\_season}, 1.5) \\
+\mathbb{1}[\text{is starting pitcher}] \\
+\mathbb{1}[\text{is catcher}] \\
+\text{IL stints} \times \text{workload} \\
+\text{IL stints} \times \text{age\_factor}
+\end{bmatrix}
+\label{eq:injury_features}
+\end{equation}
+
+Features 8 and 9 are interaction terms that capture compounding risk: an
+older player with many IL stints, or a high-workload pitcher with injury
+history, faces disproportionately elevated risk.
+
+\subsection{Training}
+
+The model is trained on synthetic data generated from baseball injury
+epidemiology. The ground truth risk score follows:
+\begin{equation}
+r = \underbrace{b(s)}_{\text{base}} + 0.7 \cdot \mathbb{1}_{\text{recent}}
+    + 0.4 \cdot (p - 2) + 0.8 \cdot a + 0.5 \cdot w \cdot \mathbb{1}_{\text{SP}}
+    + 0.4 \cdot \mathbb{1}_{\text{C}} + 0.3 \cdot s \cdot w + \epsilon
+\label{eq:risk_score}
+\end{equation}
+where $s$ = IL stints, $a$ = age factor, $p$ = position risk tier,
+$w$ = workload, $\epsilon \sim N(0, 0.16)$, and $b(s)$ is a base score:
+\[
+b(s) = \begin{cases}
+1.0 & s = 0 \\
+3.0 & s = 1 \\
+5.5 & s = 2 \\
+7.0 & s = 3 \\
+8.5 & s \geq 4
+\end{cases}
+\]
+
+The result is clipped to $[0, 10]$ and labeled:
+
+\begin{center}
+\begin{tabular}{ccl}
+\toprule
+Score Range & Label & PA/IP Discount \\
+\midrule
+$[0, 2.5)$ & Low & 1.00$\times$ \\
+$[2.5, 4.5)$ & Moderate & 0.95$\times$ \\
+$[4.5, 6.5)$ & Elevated & 0.88$\times$ \\
+$[6.5, 8.0)$ & High & 0.78$\times$ \\
+$[8.0, 10]$ & Severe & 0.65$\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The PA/IP discount scales down counting stats proportionally. A player
+with 600 projected PA and ``High'' risk is evaluated at
+$600 \times 0.78 = 468$ adjusted PA.
+
+% ==========================================================================
+\section{Playing Time Confidence}
+% ==========================================================================
+
+This is a rule-based scoring model (not machine-learned) that estimates
+confidence in a player's projected playing time on a 0--100 scale.
+
+\subsection{Hitter Scoring}
+
+Starting from a baseline of 50:
+\begin{equation}
+\text{conf} = 50 + \Delta_{\text{PA}} + \Delta_{\text{lineup}} + \Delta_{\text{DC}} + \Delta_{\text{injury}} + \Delta_{\text{pos}}
+\label{eq:pt_hitter}
+\end{equation}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Component & Value \\
+\midrule
+$\Delta_{\text{PA}}$: 550+ PA & $+20$ \\
+$\Delta_{\text{PA}}$: 450--549 PA & $+10$ \\
+$\Delta_{\text{PA}}$: 350--449 PA & $0$ \\
+$\Delta_{\text{PA}}$: $<350$ PA & $-15$ \\
+$\Delta_{\text{lineup}}$: batting 1st--3rd & $+10$ \\
+$\Delta_{\text{lineup}}$: batting 7th--9th & $-10$ \\
+$\Delta_{\text{DC}}$: DC PA $< 0.80 \times$ blend PA & $-10$ \\
+$\Delta_{\text{injury}}$: injury discount & $-(1 - d_{\text{inj}}) \times 60$ \\
+$\Delta_{\text{pos}}$: catcher & $-5$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Clamped to $[0, 100]$, then mapped to tiers: High ($\geq 72$),
+Moderate ($\geq 52$), Low ($\geq 35$), Speculative ($< 35$).
+
+\subsection{Pitcher Scoring}
+
+Similar structure with IP-based and role-based components. Relievers
+receive a volatility penalty ($-4$ for closers, $-8$ for non-closers)
+reflecting the instability of bullpen roles during the season.
+
+% ==========================================================================
+\section{Opponent Bid Prediction}
+% ==========================================================================
+
+The bid model predicts how many FAAB units each opponent team would bid on
+a given player.
+
+\subsection{Model}
+
+GradientBoosting regressor with 17 features:
+\begin{equation}
+\hat{b}_{t,p} = f_{\text{GBM}}(\mathbf{x}_{t,p})
+\label{eq:bid_model}
+\end{equation}
+where $\mathbf{x}_{t,p}$ includes team $t$'s budget fraction, player $p$'s
+ADP score, ownership percentage, position indicators, closer flag, season
+timing, and team identity.
+
+Key feature transformations:
+\begin{align}
+\text{budget\_fraction} &= \frac{\text{units\_remaining}}{100} \label{eq:budget_frac} \\
+\text{adp\_score} &= 1 - \frac{\min(\text{ADP}, 300) - 1}{299} \label{eq:adp_score}
+\end{align}
+
+\subsection{Heuristic Fallback}
+
+When training data is insufficient ($< 30$ transactions):
+\begin{equation}
+\hat{b} = \min\!\left(0.40 \cdot V_{\text{player}},\; \text{units\_remaining}\right)
+\label{eq:heuristic}
+\end{equation}
+
+\textbf{Intuition:} opponents bid approximately 40\% of a player's
+estimated unit value on average. This is a surprisingly robust heuristic
+that was validated against the 2025 transaction data before the full model
+was trained.
+
+% ==========================================================================
+\section{Expected Value (EV)}
+% ==========================================================================
+
+The EV of a move is the difference between what you gain and what you spend:
+\begin{equation}
+\text{EV} = V_{\text{in}} - V_{\text{out}} - \text{bid}
+\label{eq:ev}
+\end{equation}
+
+The verdict:
+\[
+\text{verdict} = \begin{cases}
+\text{Positive EV} & \text{EV} > 3 \\
+\text{Negative EV} & \text{EV} < -3 \\
+\text{Fair value} & \text{otherwise}
+\end{cases}
+\]
+
+The $\pm 3$ unit dead zone reflects the inherent uncertainty in unit value
+estimates. A player worth 15 units that you bid 13 on ($\text{EV} = +2$) is
+essentially a fair deal given model imprecision.
+
+% ==========================================================================
+\section{Closer Role Adjustment}
+% ==========================================================================
+
+Closer Monkey intelligence provides real-time closer role data that
+static projections may not capture. The adjustment is additive to unit
+value:
+\begin{equation}
+V_i^{\text{final}} = V_i + \underbrace{\delta_{\text{role}}}_{\text{role adj.}} + \underbrace{\delta_{\text{rank}}}_{\text{rank premium}} + \underbrace{\delta_{\text{comm}}}_{\text{committee disc.}}
+\label{eq:closer_adj}
+\end{equation}
+
+\begin{center}
+\begin{tabular}{lrl}
+\toprule
+Component & Value & Condition \\
+\midrule
+$\delta_{\text{role}}$ (Closer) & $0.0$ & Base projection already reflects role \\
+$\delta_{\text{role}}$ (1st in Line) & $+2.0$ & Handcuff upside \\
+$\delta_{\text{role}}$ (2nd in Line) & $+0.5$ & Smaller handcuff \\
+$\delta_{\text{role}}$ (IL Stash) & $+1.0$ & Return potential \\
+$\delta_{\text{role}}$ (Sleeper) & $+0.5$ & Speculative \\
+$\delta_{\text{rank}}$ (ranks 1--5) & $+2.0$ & Role locked down \\
+$\delta_{\text{rank}}$ (ranks 6--10) & $+1.5$ & Strong role \\
+$\delta_{\text{rank}}$ (ranks 11--20) & $+1.0$ & Established \\
+$\delta_{\text{rank}}$ (ranks 21--35) & $+0.5$ & Moderate confidence \\
+$\delta_{\text{comm}}$ & $-1.5$ & Committee closer only \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Example:} Matt Brash, SEA 1st-in-line, ranked \#8.
+$V^{\text{final}} = V + 2.0 + 1.5 + 0 = V + 3.5$. He gets the CL2
+handcuff premium plus a strong rank bonus. If Andr\'es Mu\~noz (SEA closer)
+goes down, Brash inherits 20--30 saves.
+
+\textbf{Example:} Griffin Jax, TBR committee closer, ranked \#12.
+$V^{\text{final}} = V + 0.0 + 1.0 + (-1.5) = V - 0.5$. The committee
+discount outweighs his rank premium because the saves are shared.
+
+% ==========================================================================
+\section{Standings Impact Model}
+% ==========================================================================
+
+The standings impact tells you whether SGP gains translate into actual
+standings points, given the current gaps between teams.
+
+\subsection{Counting Stats}
+
+For each counting category:
+\begin{enumerate}[nosep]
+  \item Add the stat delta ($\Delta y_c$) to your team's current total
+  \item Re-sort all teams by the new totals
+  \item Find your new rank; compute $\Delta r_c = r_c^{\text{old}} - r_c^{\text{new}}$
+  \item Each rank gained = 1 standings point
+\end{enumerate}
+
+\subsection{Rate Stats}
+
+Team rate after adding a player:
+\begin{equation}
+\bar{x}_{\text{new}} = \frac{\bar{x}_{\text{team}} \cdot D_{\text{team}} + x_{\text{player}} \cdot D_{\text{player}}}{D_{\text{team}} + D_{\text{player}}}
+\label{eq:rate_impact}
+\end{equation}
+where $D$ is the denominator (PA for AVG, IP for ERA/WHIP). This is a
+weighted average that correctly accounts for the player's contribution
+proportional to their playing time.
+
+For trades (removing + adding):
+\begin{equation}
+\bar{x}_{\text{net}} = \frac{x_{\text{in}} \cdot D_{\text{in}} - x_{\text{out}} \cdot D_{\text{out}}}{D_{\text{in}} - D_{\text{out}}}
+\label{eq:rate_trade}
+\end{equation}
+This effective rate and its denominator are then passed to the team-level
+weighted average to compute the new team rate.
+
+% ==========================================================================
+\section{Summary: The Full Pipeline}
+% ==========================================================================
+
+\begin{enumerate}
+\item \textbf{Blend} three projection systems (Eq.~\ref{eq:blend})
+\item \textbf{Compute SGP} for each player (Eqs.~\ref{eq:sgp_counting}--\ref{eq:sgp_era})
+\item \textbf{Determine replacement level} from the eligible player pool (Eq.~\ref{eq:replacement})
+\item \textbf{Convert to dollar values} proportionally (Eq.~\ref{eq:unit_value})
+\item \textbf{Apply scarcity adjustment} by position (Eq.~\ref{eq:scarcity})
+\item \textbf{Apply volatility discount} for expensive uncertain players (Eq.~\ref{eq:discount})
+\item \textbf{Apply closer role adjustment} from Closer Monkey (Eq.~\ref{eq:closer_adj})
+\item \textbf{Calibrate to forecast price} from historical drafts (Eq.~\ref{eq:forecast_fit})
+\item \textbf{Adjust in real time} via inflation (Eq.~\ref{eq:inflation}) and live recalibration (Eq.~\ref{eq:blend_forecast})
+\item \textbf{For moves}: compute EV (Eq.~\ref{eq:ev}), injury risk (Eq.~\ref{eq:risk_score}), and standings impact (Eq.~\ref{eq:rate_impact})
+\end{enumerate}
+
+The system is modular: each step can be tested, calibrated, and improved
+independently. The SGP framework provides a common currency that connects
+raw stats to standings to dollars to bid strategy.
+
+\end{document}

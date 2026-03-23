@@ -486,7 +486,7 @@ class ForecastTab(ctk.CTkFrame):
             w    = _fmt(row.get("w"),    "{:.0f}")
             k    = _fmt(row.get("k"),    "{:.0f}")
             sv   = _fmt(row.get("sv"),   "{:.0f}")
-            stag = "tw" if team == "Trade Winds" else ()
+            tags = ("tw",) if team == "Trade Winds" else ()
             self._stat_tree.insert("", "end", values=(
                 team, hr, rbi, r, sb, avg, era, whip, w, k, sv
-            ), tags=(stag,))
+            ), tags=tags)

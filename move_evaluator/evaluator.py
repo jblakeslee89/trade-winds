@@ -95,6 +95,11 @@ class PlayerEval:
     nfbc_ownership:      Optional[float] = None  # percent
     prospect_fv:         Optional[int]   = None  # 20-80 FV grade, if minor leaguer
     is_prospect:         bool            = False
+    closer_role:         str             = ""     # "Closer", "1st in Line", "2nd in Line", etc.
+    closer_rank:         Optional[int]   = None   # Closer Monkey overall rank (1 = top)
+    closer_committee:    bool            = False   # True if team uses committee
+    closer_team:         str             = ""      # team abbreviation from Closer Monkey
+    closer_adj:          float           = 0.0     # unit value adjustment from closer role
     raw_projection:      dict            = field(default_factory=dict)
 
 
@@ -137,7 +142,8 @@ def _load_ayrl_team_balances() -> dict[str, dict]:
         try:
             with open(AYRL_CONFIG_PATH) as f:
                 config = json.load(f)
-            return config.get("team_balances", {})
+            # Dashboard saves under "balances", legacy code used "team_balances"
+            return config.get("balances", config.get("team_balances", {}))
         except Exception:
             pass
     return {}
@@ -331,6 +337,65 @@ def _ev_verdict(ev_units: Optional[float]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Closer role value adjustment
+# ---------------------------------------------------------------------------
+# Closer Monkey intelligence tells us about saves-opportunity security that
+# static projections may not capture. A ranked closer (#1-10) has a more
+# certain saves stream than #40. A 1st-in-line (CL2) has handcuff upside:
+# if the closer goes down, they inherit 20-30 saves. CL3 has that upside
+# but behind another guy.
+#
+# The adjustment is additive to unit value, NOT a projection modifier,
+# because we want the raw SGP to remain tied to the projection system.
+# This premium/discount is labeled separately so the user sees why.
+#
+# Committee situations apply a discount: the closer role is shared, so
+# projected saves are less secure.
+
+_CLOSER_ROLE_ADJUSTMENTS: dict[str, float] = {
+    "Closer":       0.0,   # base projection already reflects closer role
+    "1st in Line":  2.0,   # handcuff upside: probability of inheriting saves
+    "2nd in Line":  0.5,   # smaller handcuff upside (further from the role)
+    "Sleeper":      0.5,   # speculative saves upside
+    "IL Stash":     1.0,   # injured closer who could return to the role
+    "Ranked":       0.0,   # ranked but not in a depth chart role
+}
+
+# Committee discount: applied to closers in committee situations.
+# Their projected saves are less secure than a locked-in closer.
+_COMMITTEE_DISCOUNT = -1.5
+
+# Rank-based premium for top closers (Closer Monkey ranking 1-50).
+# Top-10 closers get a small premium reflecting role security.
+def _closer_rank_premium(rank: Optional[int]) -> float:
+    """Small premium for highly ranked closers (top 10 get up to +2 units)."""
+    if not rank or rank <= 0:
+        return 0.0
+    if rank <= 5:
+        return 2.0
+    if rank <= 10:
+        return 1.5
+    if rank <= 20:
+        return 1.0
+    if rank <= 35:
+        return 0.5
+    return 0.0
+
+
+def _compute_closer_adjustment(closer_role: str, closer_rank: Optional[int],
+                                closer_committee: bool) -> float:
+    """
+    Compute the total unit value adjustment for a player's closer role.
+    Returns the adjustment (can be positive or negative).
+    """
+    adj = _CLOSER_ROLE_ADJUSTMENTS.get(closer_role, 0.0)
+    adj += _closer_rank_premium(closer_rank)
+    if closer_committee and closer_role == "Closer":
+        adj += _COMMITTEE_DISCOUNT
+    return adj
+
+
+# ---------------------------------------------------------------------------
 # Player evaluation
 # ---------------------------------------------------------------------------
 
@@ -342,6 +407,7 @@ def evaluate_player(
     il_summary: Optional[pd.DataFrame] = None,
     denominators: Optional[dict] = None,
     use_ros: bool = False,
+    year: Optional[int] = None,
 ) -> Optional[PlayerEval]:
     """
     Build a full PlayerEval for one player.
@@ -446,6 +512,28 @@ def evaluate_player(
     cats = BATTING_CATS if side == "batting" else PITCHING_CATS
     sgp_by_cat = {c: sgp.get(c, 0.0) for c in cats}
 
+    # Closer Monkey role lookup + value adjustment (pitchers only)
+    cl_role = ""
+    cl_rank = None
+    cl_committee = False
+    cl_team = ""
+    cl_adj = 0.0
+    if side == "pitching":
+        try:
+            from closer_monkey import get_closer_role as _get_closer_role
+            from league_config import get_league_config as _get_lc
+            eligible = _get_lc(year).eligible_mlb_teams if year else None
+            cr = _get_closer_role(player_name, eligible_teams=eligible)
+            if cr:
+                cl_role = cr.role
+                cl_rank = cr.rank if cr.rank else None
+                cl_committee = cr.committee
+                cl_team = cr.team
+                cl_adj = _compute_closer_adjustment(cl_role, cl_rank, cl_committee)
+                unit_value = max(0.0, unit_value + cl_adj)
+        except Exception:
+            pass
+
     return PlayerEval(
         name                = player_name,
         side                = side,
@@ -465,6 +553,11 @@ def evaluate_player(
         il_stints           = il_stints,
         nfbc_adp            = nfbc_adp,
         nfbc_ownership      = nfbc_own,
+        closer_role         = cl_role,
+        closer_rank         = cl_rank,
+        closer_committee    = cl_committee,
+        closer_team         = cl_team,
+        closer_adj          = cl_adj,
         raw_projection      = {k: v for k, v in proj.items() if not k.startswith("_")},
     )
 
@@ -677,6 +770,16 @@ def _append_player_detail_lines(lines: list[str], p: "PlayerEval") -> None:
         own_str = f"  /  {p.nfbc_ownership:.0f}% owned" if p.nfbc_ownership else ""
         lines.append(f"  NFBC ADP:      {p.nfbc_adp:.1f}{own_str}")
 
+    # Closer role intelligence (Closer Monkey)
+    if p.closer_role:
+        comm_str = " (committee)" if p.closer_committee else ""
+        rank_str = f"  Ranked #{p.closer_rank}" if p.closer_rank else ""
+        adj_str = ""
+        if p.closer_adj != 0:
+            sign = "+" if p.closer_adj > 0 else ""
+            adj_str = f"  [{sign}{p.closer_adj:.1f} units adj.]"
+        lines.append(f"  Closer role:   {p.closer_role}{comm_str}{rank_str}{adj_str}")
+
 
 def _build_summary(result: EvalResult) -> list[str]:
     lines = []
@@ -751,7 +854,7 @@ def evaluate_move(
     bid_cost:        Optional[int] = None,
     move_type:       str = "pickup",
     active_teams:    Optional[list[str]] = None,
-    year:            int = 2025,
+    year:            int = 2026,
     use_ros:         bool = False,
 ) -> EvalResult:
     """
@@ -782,7 +885,7 @@ def evaluate_move(
     batting_df  = get_blended_batting_ros()  if use_ros else get_blended_batting()
     pitching_df = get_blended_pitching_ros() if use_ros else get_blended_pitching()
     if not batting_df.empty and not pitching_df.empty:
-        unit_table = compute_all_unit_values(batting_df, pitching_df, denominators)
+        unit_table = compute_all_unit_values(batting_df, pitching_df, denominators, year=year)
     else:
         unit_table = pd.DataFrame()
         warns.append("Projection data missing. Import Fangraphs CSVs for accurate unit values.")
@@ -797,6 +900,7 @@ def evaluate_move(
             il_summary=il_summary,
             denominators=denominators,
             use_ros=use_ros,
+            year=year,
         )
         if p_in is None:
             warns.append(
@@ -814,6 +918,7 @@ def evaluate_move(
             il_summary=il_summary,
             denominators=denominators,
             use_ros=use_ros,
+            year=year,
         )
         if p_out is None:
             warns.append(
@@ -947,7 +1052,7 @@ def evaluate_move(
 def evaluate_trade(
     your_players_out: list[str],
     their_players_in:  list[str],
-    year: int = 2025,
+    year: int = 2026,
     use_ros: bool = False,
     other_team: Optional[str] = None,
 ) -> dict:
@@ -974,7 +1079,7 @@ def evaluate_trade(
     batting_df  = get_blended_batting_ros()  if use_ros else get_blended_batting()
     pitching_df = get_blended_pitching_ros() if use_ros else get_blended_pitching()
     unit_table  = (
-        compute_all_unit_values(batting_df, pitching_df, denominators)
+        compute_all_unit_values(batting_df, pitching_df, denominators, year=year)
         if not batting_df.empty and not pitching_df.empty
         else pd.DataFrame()
     )
@@ -984,14 +1089,14 @@ def evaluate_trade(
     warns       = []
 
     for name in your_players_out:
-        p = evaluate_player(name, unit_table, nfbc_df, None, il_summary, denominators, use_ros=use_ros)
+        p = evaluate_player(name, unit_table, nfbc_df, None, il_summary, denominators, use_ros=use_ros, year=year)
         if p:
             your_evals.append(p)
         else:
             warns.append(f"'{name}' not found in projections.")
 
     for name in their_players_in:
-        p = evaluate_player(name, unit_table, nfbc_df, None, il_summary, denominators, use_ros=use_ros)
+        p = evaluate_player(name, unit_table, nfbc_df, None, il_summary, denominators, use_ros=use_ros, year=year)
         if p:
             their_evals.append(p)
         else:

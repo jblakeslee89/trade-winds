@@ -1,0 +1,41 @@
+\contentsline {section}{\numberline {1}Introduction}{3}{section.1}%
+\contentsline {section}{\numberline {2}Projection Blending}{3}{section.2}%
+\contentsline {subsection}{\numberline {2.1}Handling Missing Systems}{3}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Why Blend?}{3}{subsection.2.2}%
+\contentsline {section}{\numberline {3}Standings Gain Points (SGP)}{3}{section.3}%
+\contentsline {subsection}{\numberline {3.1}SGP Denominators}{4}{subsection.3.1}%
+\contentsline {subsection}{\numberline {3.2}Counting Stats}{4}{subsection.3.2}%
+\contentsline {subsection}{\numberline {3.3}Rate Stats (AVG)}{4}{subsection.3.3}%
+\contentsline {subsection}{\numberline {3.4}Rate Stats (ERA, WHIP)}{4}{subsection.3.4}%
+\contentsline {subsection}{\numberline {3.5}Total SGP}{5}{subsection.3.5}%
+\contentsline {section}{\numberline {4}Unit Value Conversion}{5}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Replacement Level}{5}{subsection.4.1}%
+\contentsline {subsection}{\numberline {4.2}Above-Replacement SGP}{5}{subsection.4.2}%
+\contentsline {subsection}{\numberline {4.3}Dollar Allocation}{5}{subsection.4.3}%
+\contentsline {section}{\numberline {5}Positional Scarcity Adjustment}{6}{section.5}%
+\contentsline {section}{\numberline {6}Volatility Discount (Consensus Grades)}{6}{section.6}%
+\contentsline {subsection}{\numberline {6.1}Cross-System Disagreement (Signal 1)}{6}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Steamer Prediction Interval (Signal 2)}{7}{subsection.6.2}%
+\contentsline {subsection}{\numberline {6.3}Composite Score}{7}{subsection.6.3}%
+\contentsline {subsection}{\numberline {6.4}Tier-Dependent Discount}{7}{subsection.6.4}%
+\contentsline {subsection}{\numberline {6.5}Consensus Grade}{7}{subsection.6.5}%
+\contentsline {section}{\numberline {7}Forecast Calibration}{8}{section.7}%
+\contentsline {subsection}{\numberline {7.1}Historical Calibration (Pre-Draft)}{8}{subsection.7.1}%
+\contentsline {subsection}{\numberline {7.2}Live Recalibration (During the Draft)}{8}{subsection.7.2}%
+\contentsline {subsection}{\numberline {7.3}Blended Forecast}{8}{subsection.7.3}%
+\contentsline {section}{\numberline {8}Inflation Factor}{9}{section.8}%
+\contentsline {section}{\numberline {9}Injury Risk Model}{9}{section.9}%
+\contentsline {subsection}{\numberline {9.1}Feature Vector}{9}{subsection.9.1}%
+\contentsline {subsection}{\numberline {9.2}Training}{10}{subsection.9.2}%
+\contentsline {section}{\numberline {10}Playing Time Confidence}{10}{section.10}%
+\contentsline {subsection}{\numberline {10.1}Hitter Scoring}{10}{subsection.10.1}%
+\contentsline {subsection}{\numberline {10.2}Pitcher Scoring}{11}{subsection.10.2}%
+\contentsline {section}{\numberline {11}Opponent Bid Prediction}{11}{section.11}%
+\contentsline {subsection}{\numberline {11.1}Model}{11}{subsection.11.1}%
+\contentsline {subsection}{\numberline {11.2}Heuristic Fallback}{11}{subsection.11.2}%
+\contentsline {section}{\numberline {12}Expected Value (EV)}{11}{section.12}%
+\contentsline {section}{\numberline {13}Closer Role Adjustment}{12}{section.13}%
+\contentsline {section}{\numberline {14}Standings Impact Model}{12}{section.14}%
+\contentsline {subsection}{\numberline {14.1}Counting Stats}{12}{subsection.14.1}%
+\contentsline {subsection}{\numberline {14.2}Rate Stats}{12}{subsection.14.2}%
+\contentsline {section}{\numberline {15}Summary: The Full Pipeline}{13}{section.15}%

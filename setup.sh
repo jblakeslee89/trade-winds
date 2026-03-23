@@ -74,8 +74,22 @@ SHORTCUT="$HOME/Desktop/Trade Winds Dashboard.command"
 cat > "$SHORTCUT" << 'LAUNCHER'
 #!/bin/bash
 cd "$HOME/trade-winds"
-# Auto-pull latest updates before launching
-git pull --ff-only origin main 2>/dev/null &
+
+# --- Auto-update (like updating an app on your phone) ---
+echo "Checking for updates..."
+PULL_OUTPUT=$(git pull --ff-only origin main 2>&1) || true
+
+if echo "$PULL_OUTPUT" | grep -q "Already up to date"; then
+    echo "Up to date."
+elif echo "$PULL_OUTPUT" | grep -q "files changed\|insertions\|deletions"; then
+    echo "Updated! Installing any new dependencies..."
+    pip3 install --quiet -r requirements.txt 2>/dev/null || \
+        pip3 install --quiet --user -r requirements.txt 2>/dev/null || true
+    echo "Ready."
+else
+    echo "Offline or no remote configured. Running local version."
+fi
+
 python3 -m dashboard.main
 LAUNCHER
 chmod +x "$SHORTCUT"
@@ -86,7 +100,22 @@ DRAFT_SHORTCUT="$HOME/Desktop/AYRL Draft Tracker.command"
 cat > "$DRAFT_SHORTCUT" << 'LAUNCHER2'
 #!/bin/bash
 cd "$HOME/trade-winds"
-git pull --ff-only origin main 2>/dev/null &
+
+# --- Auto-update ---
+echo "Checking for updates..."
+PULL_OUTPUT=$(git pull --ff-only origin main 2>&1) || true
+
+if echo "$PULL_OUTPUT" | grep -q "Already up to date"; then
+    echo "Up to date."
+elif echo "$PULL_OUTPUT" | grep -q "files changed\|insertions\|deletions"; then
+    echo "Updated! Installing any new dependencies..."
+    pip3 install --quiet -r requirements.txt 2>/dev/null || \
+        pip3 install --quiet --user -r requirements.txt 2>/dev/null || true
+    echo "Ready."
+else
+    echo "Offline or no remote configured. Running local version."
+fi
+
 cd move_evaluator
 python3 app_draft.py
 LAUNCHER2

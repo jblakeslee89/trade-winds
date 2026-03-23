@@ -24,6 +24,7 @@ from draft_tracker import (
     DraftTracker,
     ROSTER_SIZE,
 )
+from projections import _normalize_input_name
 
 # ---------------------------------------------------------------------------
 # Style constants (shared with app_eval.py aesthetic)
@@ -69,9 +70,15 @@ class DraftApp(tk.Tk):
         # Load values in background, show loading state
         self._tracker: DraftTracker | None = None
         self._values_loaded = False
+        self._il_names: set[str] = set()  # normalized names of players on the IL
+        self._closer_roles: dict = {}     # normalized name -> CloserRole
 
         self._build_ui()
         self._load_data_async()
+
+        # Keyboard shortcuts
+        self.bind_all("<Command-z>", lambda _: self._do_undo())
+        self.bind_all("<Control-z>", lambda _: self._do_undo())
 
     # ------------------------------------------------------------------
     # Data loading
@@ -86,22 +93,61 @@ class DraftApp(tk.Tk):
                 from draft_values import compute_draft_values
                 values_df = compute_draft_values(year=2026)
             except Exception as e:
-                self.after(0, lambda: self._set_status(f"Error loading projections: {e}"))
-                values_df = None
+                import traceback
+                traceback.print_exc()
+                self.after(0, lambda err=e: self._set_status(
+                    f"⚠ Projections failed: {err}. Import from Fangraphs first."
+                ))
                 import pandas as pd
                 values_df = pd.DataFrame()
+
+            # Fetch current IL list from MLB Stats API
+            il_names: set[str] = set()
+            try:
+                from data_fetcher import fetch_current_il_list
+                il_names = fetch_current_il_list(year=2026)
+            except Exception:
+                pass
+
+            # Fetch Closer Monkey data (filtered to AYRL-eligible teams)
+            closer_roles: dict = {}
+            try:
+                from closer_monkey import get_all_closer_roles
+                from league_config import get_league_config
+                eligible = get_league_config(2026).eligible_mlb_teams
+                closer_roles = get_all_closer_roles(eligible_teams=eligible)
+            except Exception:
+                pass
 
             tracker = DraftTracker(year=2026, values_df=values_df)
             tracker.load_state()  # load any saved picks
 
-            self._tracker = tracker
-            self._values_loaded = True
-            self.after(0, self._on_data_loaded)
+            # Pass everything to the main thread for assignment
+            def _apply(t=tracker, il=il_names, cl=closer_roles):
+                self._tracker = t
+                self._il_names = il
+                self._closer_roles = cl
+                self._values_loaded = True
+                self._on_data_loaded()
+
+            self.after(0, _apply)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_data_loaded(self) -> None:
-        self._set_status("Ready")
+        if self._tracker and not self._tracker._values_df.empty:
+            n_bat = (self._tracker._values_df["side"] == "batting").sum()
+            n_pit = (self._tracker._values_df["side"] == "pitching").sum()
+            picks = self._tracker.pick_count
+            status = f"Ready. {n_bat} hitters, {n_pit} pitchers"
+            if picks > 0:
+                status += f", {picks} picks loaded"
+            self._set_status(status)
+        elif self._tracker:
+            # Values are empty but no error was set yet
+            current = self._status_lbl.cget("text")
+            if "failed" not in current.lower() and "error" not in current.lower():
+                self._set_status("⚠ No projection data. Import from Fangraphs first.")
         self._refresh_all()
 
     # ------------------------------------------------------------------
@@ -125,6 +171,12 @@ class DraftApp(tk.Tk):
 
         self._status_lbl = tk.Label(top, text="Loading...", font=FONT_SMALL, bg=BG, fg=FG_DIM)
         self._status_lbl.pack(side="right", padx=(0, 16))
+
+        ttk.Button(
+            btn_frame, text="Refresh Projections",
+            style="Export.TButton",
+            command=self._refresh_projections,
+        ).pack(side="left", padx=4)
 
         ttk.Button(
             btn_frame, text="Export Cheat Sheet",
@@ -180,7 +232,12 @@ class DraftApp(tk.Tk):
             side="left", padx=(8, 4),
         )
         self._search_var = tk.StringVar()
-        self._search_var.trace_add("write", lambda *_: self._refresh_available())
+        self._search_debounce_id: str | None = None
+        def _on_search_change(*_):
+            if self._search_debounce_id:
+                self.after_cancel(self._search_debounce_id)
+            self._search_debounce_id = self.after(150, self._refresh_available)
+        self._search_var.trace_add("write", _on_search_change)
         search_entry = tk.Entry(
             bar, textvariable=self._search_var, font=FONT_BODY,
             bg=BG_INPUT, fg=FG, insertbackground=FG, relief="flat", width=20,
@@ -222,13 +279,14 @@ class DraftApp(tk.Tk):
         tree_frame = tk.Frame(parent, bg=BG)
         tree_frame.pack(fill="both", expand=True, padx=4, pady=2)
 
-        cols = ("player", "pos", "team", "value", "mkt", "adj", "stat1", "stat2", "stat3", "stat4", "stat5", "sgp")
+        cols = ("player", "il", "pos", "team", "value", "mkt", "adj", "stat1", "stat2", "stat3", "stat4", "stat5", "sgp")
         self._avail_tree = ttk.Treeview(
             tree_frame, columns=cols, show="headings", height=18,
         )
         tree = self._avail_tree
 
         tree.heading("player", text="Player")
+        tree.heading("il", text="Role")
         tree.heading("pos", text="Pos")
         tree.heading("team", text="Team")
         tree.heading("value", text="$Val")
@@ -241,7 +299,8 @@ class DraftApp(tk.Tk):
         tree.heading("stat5", text="")
         tree.heading("sgp", text="SGP")
 
-        tree.column("player", width=195, anchor="w")
+        tree.column("player", width=185, anchor="w")
+        tree.column("il", width=48, anchor="center")
         tree.column("pos", width=50, anchor="center")
         tree.column("team", width=45, anchor="center")
         tree.column("value", width=50, anchor="center")
@@ -620,20 +679,23 @@ class DraftApp(tk.Tk):
         elif side_choice == "Pitchers":
             side_filter = "pitching"
 
+        # Load the full pool so any player called during the draft can be found
         df = self._tracker.get_best_available(
-            position=pos_filter, side=side_filter, limit=500,
+            position=pos_filter, side=side_filter, limit=9999,
         )
 
         if df.empty:
             return
 
-        # Apply search filter
+        # Search narrows the full pool; browsing caps at 500 for performance
         if search:
             df = df[df["player_name"].str.lower().str.contains(search, na=False)]
+        else:
+            df = df.head(500)
 
         # Sort by selected column
         _COL_MAP = {
-            "player": "player_name", "pos": "position", "team": "team",
+            "player": "player_name", "il": None, "pos": "position", "team": "team",
             "value": "dollar_value", "mkt": "market_value", "adj": "forecast_value",
             "sgp": "total_sgp",
             "stat1": None, "stat2": None, "stat3": None, "stat4": None, "stat5": None,
@@ -668,7 +730,7 @@ class DraftApp(tk.Tk):
             tree.heading(f"stat{i+1}", text=h)
 
         # Update sort indicator on column headers (after stat headers are set)
-        for cid in ("player", "pos", "team", "value", "mkt", "adj",
+        for cid in ("player", "il", "pos", "team", "value", "mkt", "adj",
                      "stat1", "stat2", "stat3", "stat4", "stat5", "sgp"):
             base = tree.heading(cid, "text").rstrip(" \u25b2\u25bc")
             if cid == sort_key:
@@ -682,10 +744,17 @@ class DraftApp(tk.Tk):
             pos_str = row.get("position", "")
             team = row.get("team", "")
             val = int(row.get("dollar_value", 0))
-            fcst_base = int(row.get("forecast_value", val))
-            fcst = int(round(fcst_base * infl))
-            sgp = round(float(row.get("total_sgp", 0)), 1)
+            fcst_base = float(row.get("forecast_value", val))
             side = row.get("side", "")
+            # Live forecast: blends historical calibration + live recalibration + inflation
+            live_fcst = self._tracker.get_live_forecast(
+                dollar_value=float(val),
+                side=side,
+                base_forecast=fcst_base,
+                inflation=infl,
+            )
+            fcst = int(round(live_fcst))
+            sgp = round(float(row.get("total_sgp", 0)), 1)
 
             # Prepend consensus grade + positive skew flag
             grade = str(row.get("consensus_grade", ""))
@@ -701,7 +770,7 @@ class DraftApp(tk.Tk):
                 )
             elif side == "pitching":
                 stats = (
-                    _fmt(row, "w", 1), _fmt(row, "k", 0), _fmt(row, "sv", 0),
+                    _fmt(row, "w", 0), _fmt(row, "k", 0), _fmt(row, "sv", 0),
                     _fmt(row, "era", 2), _fmt(row, "whip", 2),
                 )
             else:
@@ -709,13 +778,47 @@ class DraftApp(tk.Tk):
 
             mkt = int(row.get("market_value", 0))
 
-            tag = "bat" if side == "batting" else "pit"
+            # IL + Closer role status
+            raw_name = row.get("player_name", "")
+            norm_name = _normalize_input_name(raw_name)
+            is_il = norm_name in self._il_names
+
+            # Build status text: IL status and/or closer role
+            status_parts = []
+            if is_il:
+                status_parts.append("IL")
+            closer_role = self._closer_roles.get(norm_name)
+            if closer_role:
+                role_abbrev = {
+                    "Closer": "CL",
+                    "1st in Line": "CL2",
+                    "2nd in Line": "CL3",
+                    "Sleeper": "SLP",
+                    "IL Stash": "ILS",
+                    "Ranked": f"#{closer_role.rank}" if closer_role.rank else "",
+                }.get(closer_role.role, "")
+                # Mark committee situations with * suffix
+                if role_abbrev and closer_role.committee:
+                    role_abbrev += "*"
+                if role_abbrev:
+                    status_parts.append(role_abbrev)
+            status_text = " ".join(status_parts)
+
+            # Tag for row color
+            if is_il:
+                tag = "il"
+            elif side == "batting":
+                tag = "bat"
+            else:
+                tag = "pit"
+
             tree.insert("", "end", values=(
-                name, pos_str, team, f"${val}", f"${mkt}", f"${fcst}", *stats, sgp,
+                name, status_text, pos_str, team, f"${val}", f"${mkt}", f"${fcst}", *stats, sgp,
             ), tags=(tag,))
 
         tree.tag_configure("bat", foreground=FG)
         tree.tag_configure("pit", foreground="#b0c4de")
+        tree.tag_configure("il", foreground=RED)
 
     def _update_inflation_display(self, infl: float) -> None:
         """Update the inflation label in the title bar."""
@@ -732,6 +835,17 @@ class DraftApp(tk.Tk):
         else:
             text = "Inflation: 0%"
             color = FG_DIM
+
+        # Show live calibration status
+        live_cal = self._tracker.compute_live_calibration()
+        if live_cal is not None:
+            n = len(self._tracker.picks)
+            text += f"  |  $Live recal. ({n} picks)"
+        else:
+            remaining = 15 - len(self._tracker.picks)
+            if remaining > 0:
+                text += f"  |  $Live in {remaining} picks"
+
         self._inflation_lbl.config(text=text, fg=color)
 
     def _refresh_budgets(self) -> None:
@@ -810,7 +924,6 @@ class DraftApp(tk.Tk):
 
         # Build roster rows into the correct treeview
         for pick in ts.roster:
-            from projections import _normalize_input_name
             match = vdf[vdf["player_name"].apply(_normalize_input_name) == _normalize_input_name(pick.player_name)]
             ov = pick.over_under
             ov_str = f"+{ov:.0f}" if ov > 0 else f"{ov:.0f}"
@@ -839,7 +952,7 @@ class DraftApp(tk.Tk):
                 if not match.empty:
                     row = match.iloc[0]
                     stats = (
-                        _fmt(row, "w", 1), _fmt(row, "k", 0), _fmt(row, "sv", 0),
+                        _fmt(row, "w", 0), _fmt(row, "k", 0), _fmt(row, "sv", 0),
                         _fmt(row, "era", 2), _fmt(row, "whip", 2),
                     )
                 else:
@@ -1026,6 +1139,59 @@ class DraftApp(tk.Tk):
                 player_name = player_name.split("] ", 1)[1]
             self._draft_player_var.set(player_name)
             self._draft_player_entry.focus_set()
+
+    def _refresh_projections(self) -> None:
+        """Re-import projections and recompute values without losing draft state."""
+        if not self._tracker:
+            self._set_status("Draft tracker not loaded yet.")
+            return
+
+        self._set_status("Refreshing projections...")
+
+        def worker():
+            try:
+                from sgp_engine import invalidate_rate_baseline_cache
+                invalidate_rate_baseline_cache()
+            except Exception:
+                pass
+
+            try:
+                from draft_values import compute_draft_values
+                new_values = compute_draft_values(year=2026)
+            except Exception as e:
+                self.after(0, lambda: self._set_status(f"Refresh failed: {e}"))
+                return
+
+            # Also refresh IL list + Closer Monkey
+            il_names = self._il_names  # keep existing on failure
+            closer_roles = self._closer_roles
+            try:
+                from data_fetcher import fetch_current_il_list
+                il_names = fetch_current_il_list(year=2026)
+            except Exception:
+                pass
+            try:
+                from closer_monkey import get_all_closer_roles, invalidate_closer_cache
+                from league_config import get_league_config
+                invalidate_closer_cache()
+                eligible = get_league_config(2026).eligible_mlb_teams
+                closer_roles = get_all_closer_roles(eligible_teams=eligible)
+            except Exception:
+                pass
+
+            def _apply(nv=new_values, il=il_names, cl=closer_roles):
+                self._tracker.update_values(nv)
+                self._il_names = il
+                self._closer_roles = cl
+                self._on_projections_refreshed()
+
+            self.after(0, _apply)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_projections_refreshed(self) -> None:
+        self._set_status("Projections refreshed. Values updated.")
+        self._refresh_all()
 
     def _export_cheat_sheet(self) -> None:
         if not self._tracker or self._tracker._values_df.empty:

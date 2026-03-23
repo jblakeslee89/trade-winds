@@ -900,10 +900,10 @@ class MovesTab(ctk.CTkFrame):
                 f"${unit_val}", f"{total_sgp:.1f}",
             ), tags=tag)
 
-        tree.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-
         sb = ttk.Scrollbar(popup, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        tree.pack(side="left", fill="both", expand=True, padx=8, pady=(0, 8))
 
         def on_double_click(event):
             item = tree.focus()

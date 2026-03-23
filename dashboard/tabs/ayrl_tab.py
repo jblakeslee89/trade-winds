@@ -709,8 +709,9 @@ class AyrlTab(ctk.CTkFrame):
             messagebox.showinfo("Nothing Selected",
                                 "Click a payment row first, then click Remove.")
             return
-        for item in selected:
-            idx = self._dep_tree.index(item)
+        # Collect indices first, then remove in reverse order to avoid shifting
+        items_with_idx = [(self._dep_tree.index(item), item) for item in selected]
+        for idx, item in sorted(items_with_idx, reverse=True):
             self._dep_tree.delete(item)
             if idx < len(self._deposit_payments):
                 self._deposit_payments.pop(idx)
