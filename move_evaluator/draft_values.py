@@ -640,24 +640,24 @@ def export_cheat_sheet(
     # Column selections
     hit_cols = [
         "player_name", "consensus_grade", "position", "team",
-        "dollar_value", "forecast_value",
+        "dollar_value", "market_value", "forecast_value",
         "pa", "avg", "hr", "rbi", "r", "sb",
         "total_sgp", "injury_risk_label", "pa_confidence_tier",
     ]
     pit_cols = [
         "player_name", "consensus_grade", "position", "team",
-        "dollar_value", "forecast_value",
+        "dollar_value", "market_value", "forecast_value",
         "ip", "era", "whip", "w", "k", "sv",
         "total_sgp", "injury_risk_label", "pa_confidence_tier",
     ]
 
     hit_headers = [
-        "Player", "Gr", "Pos", "Team", "$Value", "$Forecast",
+        "Player", "Gr", "Pos", "Team", "$Value", "Mkt$", "$Forecast",
         "PA", "AVG", "HR", "RBI", "R", "SB",
         "SGP", "Injury", "Confidence",
     ]
     pit_headers = [
-        "Player", "Gr", "Pos", "Team", "$Value", "$Forecast",
+        "Player", "Gr", "Pos", "Team", "$Value", "Mkt$", "$Forecast",
         "IP", "ERA", "WHIP", "W", "K", "SV",
         "SGP", "Injury", "Confidence",
     ]
