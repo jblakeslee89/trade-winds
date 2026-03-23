@@ -504,3 +504,30 @@ The tool restricts all player pools to the 22 MLB teams whose players are eligib
 4. **CBS roster scraping:** When building team profiles for opponent weakness analysis, the tool only processes eligible-team players on each AYRL roster.
 
 **Configuration:** Eligible teams are defined in `league_config.py` with per-year configs (the eligible set can change when bylaws are updated). The 2026 config is confirmed from Section 4 of the 2026 AYRL Clean Bylaws.
+
+---
+
+## Roadmap: 2027 Draft Tracker
+
+### Cross-market category arbitrage (FAAB vs. Draft pricing)
+
+**Status:** Data collection wired in for 2026 season. Build the model after the 2026 season ends.
+
+**The idea:** The draft and the FAAB wire are two separate auctions for the same underlying stats. If saves are cheap at the draft but FAAB owners spend heavily chasing closers all season, the draft is underpricing saves. The gap reveals category-level market inefficiency.
+
+**Data collection (active now):** Every FAAB pickup evaluated through the move evaluator logs its per-category SGP decomposition alongside the bid amount to `data/league_history/faab_sgp_log.jsonl`. Each entry records: date, player, side, bid, unit_value, total_sgp, and individual category SGP values (sgp_hr, sgp_r, sgp_rbi, sgp_sb, sgp_avg, sgp_w, sgp_k, sgp_sv, sgp_era, sgp_whip).
+
+**2027 build plan:**
+1. Load the full 2026 `faab_sgp_log.jsonl` and compute the implied FAAB price per SGP point by category (bid / sgp_cat for the dominant category in each pickup)
+2. Compare to the draft's implied price per SGP point by category (from `draft_2026.csv` matched to model values)
+3. Categories where FAAB price >> draft price are being undervalued at the draft; categories where FAAB price << draft price are being overvalued
+4. Feed this ratio back into `draft_values.py` as a category-level scarcity adjustment on top of the existing SGP framework
+5. The adjustment nudges dollar values: if FAAB data says saves are expensive in-season, the 2027 draft model should value closers higher
+
+**Module:** `market_efficiency.py` (not yet created)
+
+### Other planned improvements
+- Historical draft price calibration with 2+ years of data (2025 + 2026)
+- Prospect FV-to-stat curve for minor leaguers (`prospect.py`, listed in README but not built)
+- Roster-need features in opponent bid model (per-team SGP category deficits)
+- Closer/IL news features in bid model (closer role status, IL status at time of bid)

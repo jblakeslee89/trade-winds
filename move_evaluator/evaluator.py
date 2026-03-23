@@ -64,6 +64,7 @@ def _get_injury_model():
 
 BASE_DIR  = Path(__file__).parent
 DATA_DIR  = BASE_DIR / "data"
+FAAB_SGP_LOG = DATA_DIR / "league_history" / "faab_sgp_log.jsonl"
 
 # Path to ayrl_tool config (shares credentials + team balances)
 AYRL_CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
@@ -1046,7 +1047,53 @@ def evaluate_move(
     )
 
     result.summary_lines = _build_summary(result)
+
+    # Log SGP decomposition for every FAAB pickup. This data feeds the
+    # cross-market arbitrage model planned for the 2027 Draft Tracker:
+    # comparing "price of a stat at the draft" vs "price on the FAAB wire"
+    # to find category-level market inefficiencies.
+    if move_type == "pickup" and p_in and bid_cost is not None:
+        _log_faab_sgp(result, year)
+
     return result
+
+
+def _log_faab_sgp(result: EvalResult, year: int) -> None:
+    """
+    Append one line to faab_sgp_log.jsonl with the per-category SGP
+    decomposition for this FAAB pickup.
+
+    Schema per line:
+      date, player, side, bid, unit_value, total_sgp,
+      sgp_hr, sgp_r, sgp_rbi, sgp_sb, sgp_avg,       (batting)
+      sgp_w, sgp_k, sgp_sv, sgp_era, sgp_whip,        (pitching)
+      projection_mode, year
+    """
+    try:
+        p = result.player_in
+        if p is None:
+            return
+
+        entry = {
+            "date": str(_date.today()),
+            "player": p.name,
+            "side": p.side,
+            "bid": result.bid_cost,
+            "unit_value": round(p.unit_value, 1),
+            "total_sgp": round(p.total_sgp, 2),
+            "projection_mode": result.projection_mode,
+            "year": year,
+        }
+
+        # Per-category SGP (from the player eval, not the delta)
+        for cat, val in p.sgp_by_cat.items():
+            entry[f"sgp_{cat}"] = round(val, 3)
+
+        FAAB_SGP_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(FAAB_SGP_LOG, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass  # never let logging break a move evaluation
 
 
 def evaluate_trade(
