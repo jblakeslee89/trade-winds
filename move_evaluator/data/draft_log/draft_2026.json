@@ -1,6 +1,127 @@
 {
   "year": 2026,
-  "picks": [],
+  "picks": [
+    {
+      "pick_number": 1,
+      "player_name": "Bobby Witt Jr.",
+      "position": "SS",
+      "team": "Trade Winds",
+      "price": 52,
+      "dollar_value": 35.0,
+      "over_under": 17.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 2,
+      "player_name": "Kyle Tucker",
+      "position": "OF",
+      "team": "Trade Winds",
+      "price": 41,
+      "dollar_value": 28.0,
+      "over_under": 13.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 3,
+      "player_name": "Vladimir Guerrero Jr.",
+      "position": "1B",
+      "team": "Trade Winds",
+      "price": 37,
+      "dollar_value": 27.0,
+      "over_under": 10.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 4,
+      "player_name": "Junior Caminero",
+      "position": "3B",
+      "team": "Trade Winds",
+      "price": 34,
+      "dollar_value": 26.0,
+      "over_under": 8.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 5,
+      "player_name": "Tarik Skubal",
+      "position": "SP",
+      "team": "Trade Winds",
+      "price": 37,
+      "dollar_value": 33.0,
+      "over_under": 4.0,
+      "side": "pitching"
+    },
+    {
+      "pick_number": 6,
+      "player_name": "Julio Rodr\u00edguez",
+      "position": "OF",
+      "team": "OGs",
+      "price": 43,
+      "dollar_value": 30.0,
+      "over_under": 13.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 7,
+      "player_name": "Aaron Judge",
+      "position": "OF",
+      "team": "Gems",
+      "price": 50,
+      "dollar_value": 33.0,
+      "over_under": 17.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 8,
+      "player_name": "Shohei Ohtani",
+      "position": "DH",
+      "team": "Legacy",
+      "price": 54,
+      "dollar_value": 37.0,
+      "over_under": 17.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 9,
+      "player_name": "Paul Skenes",
+      "position": "SP",
+      "team": "Legacy",
+      "price": 34,
+      "dollar_value": 27.0,
+      "over_under": 7.0,
+      "side": "pitching"
+    },
+    {
+      "pick_number": 10,
+      "player_name": "Garrett Crochet",
+      "position": "SP",
+      "team": "Stompers",
+      "price": 33,
+      "dollar_value": 30.0,
+      "over_under": 3.0,
+      "side": "pitching"
+    },
+    {
+      "pick_number": 11,
+      "player_name": "Juan Soto",
+      "position": "OF",
+      "team": "Boulders",
+      "price": 45,
+      "dollar_value": 33.0,
+      "over_under": 12.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 12,
+      "player_name": "Yordan Alvarez",
+      "position": "DH/OF",
+      "team": "White Knights",
+      "price": 27,
+      "dollar_value": 19.0,
+      "over_under": 8.0,
+      "side": "batting"
+    }
+  ],
   "teams": {
     "Big Reds Roids": {
       "name": "Big Reds Roids",
@@ -14,13 +135,35 @@
     },
     "Boulders": {
       "name": "Boulders",
-      "budget_remaining": 260,
-      "roster": []
+      "budget_remaining": 215,
+      "roster": [
+        {
+          "pick_number": 11,
+          "player_name": "Juan Soto",
+          "position": "OF",
+          "team": "Boulders",
+          "price": 45,
+          "dollar_value": 33.0,
+          "over_under": 12.0,
+          "side": "batting"
+        }
+      ]
     },
     "Gems": {
       "name": "Gems",
-      "budget_remaining": 260,
-      "roster": []
+      "budget_remaining": 210,
+      "roster": [
+        {
+          "pick_number": 7,
+          "player_name": "Aaron Judge",
+          "position": "OF",
+          "team": "Gems",
+          "price": 50,
+          "dollar_value": 33.0,
+          "over_under": 17.0,
+          "side": "batting"
+        }
+      ]
     },
     "Globetrotters": {
       "name": "Globetrotters",
@@ -39,28 +182,133 @@
     },
     "Legacy": {
       "name": "Legacy",
-      "budget_remaining": 260,
-      "roster": []
+      "budget_remaining": 172,
+      "roster": [
+        {
+          "pick_number": 8,
+          "player_name": "Shohei Ohtani",
+          "position": "DH",
+          "team": "Legacy",
+          "price": 54,
+          "dollar_value": 37.0,
+          "over_under": 17.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 9,
+          "player_name": "Paul Skenes",
+          "position": "SP",
+          "team": "Legacy",
+          "price": 34,
+          "dollar_value": 27.0,
+          "over_under": 7.0,
+          "side": "pitching"
+        }
+      ]
     },
     "OGs": {
       "name": "OGs",
-      "budget_remaining": 260,
-      "roster": []
+      "budget_remaining": 217,
+      "roster": [
+        {
+          "pick_number": 6,
+          "player_name": "Julio Rodr\u00edguez",
+          "position": "OF",
+          "team": "OGs",
+          "price": 43,
+          "dollar_value": 30.0,
+          "over_under": 13.0,
+          "side": "batting"
+        }
+      ]
     },
     "Stompers": {
       "name": "Stompers",
-      "budget_remaining": 260,
-      "roster": []
+      "budget_remaining": 227,
+      "roster": [
+        {
+          "pick_number": 10,
+          "player_name": "Garrett Crochet",
+          "position": "SP",
+          "team": "Stompers",
+          "price": 33,
+          "dollar_value": 30.0,
+          "over_under": 3.0,
+          "side": "pitching"
+        }
+      ]
     },
     "Trade Winds": {
       "name": "Trade Winds",
-      "budget_remaining": 260,
-      "roster": []
+      "budget_remaining": 59,
+      "roster": [
+        {
+          "pick_number": 1,
+          "player_name": "Bobby Witt Jr.",
+          "position": "SS",
+          "team": "Trade Winds",
+          "price": 52,
+          "dollar_value": 35.0,
+          "over_under": 17.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 2,
+          "player_name": "Kyle Tucker",
+          "position": "OF",
+          "team": "Trade Winds",
+          "price": 41,
+          "dollar_value": 28.0,
+          "over_under": 13.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 3,
+          "player_name": "Vladimir Guerrero Jr.",
+          "position": "1B",
+          "team": "Trade Winds",
+          "price": 37,
+          "dollar_value": 27.0,
+          "over_under": 10.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 4,
+          "player_name": "Junior Caminero",
+          "position": "3B",
+          "team": "Trade Winds",
+          "price": 34,
+          "dollar_value": 26.0,
+          "over_under": 8.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 5,
+          "player_name": "Tarik Skubal",
+          "position": "SP",
+          "team": "Trade Winds",
+          "price": 37,
+          "dollar_value": 33.0,
+          "over_under": 4.0,
+          "side": "pitching"
+        }
+      ]
     },
     "White Knights": {
       "name": "White Knights",
-      "budget_remaining": 260,
-      "roster": []
+      "budget_remaining": 233,
+      "roster": [
+        {
+          "pick_number": 12,
+          "player_name": "Yordan Alvarez",
+          "position": "DH/OF",
+          "team": "White Knights",
+          "price": 27,
+          "dollar_value": 19.0,
+          "over_under": 8.0,
+          "side": "batting"
+        }
+      ]
     }
   }
 }

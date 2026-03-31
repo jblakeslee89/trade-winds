@@ -1,0 +1,148 @@
+{
+  "year": 9988,
+  "picks": [
+    {
+      "pick_number": 1,
+      "player_name": "Cat1",
+      "position": "C",
+      "team": "Trade Winds",
+      "price": 5,
+      "dollar_value": 10.0,
+      "over_under": -5.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 2,
+      "player_name": "Cat2",
+      "position": "C",
+      "team": "Trade Winds",
+      "price": 5,
+      "dollar_value": 10.0,
+      "over_under": -5.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 3,
+      "player_name": "1B1",
+      "position": "1B",
+      "team": "Trade Winds",
+      "price": 5,
+      "dollar_value": 10.0,
+      "over_under": -5.0,
+      "side": "batting"
+    },
+    {
+      "pick_number": 4,
+      "player_name": "1B2",
+      "position": "1B",
+      "team": "Trade Winds",
+      "price": 5,
+      "dollar_value": 10.0,
+      "over_under": -5.0,
+      "side": "batting"
+    }
+  ],
+  "teams": {
+    "Big Reds Roids": {
+      "name": "Big Reds Roids",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Bombers": {
+      "name": "Bombers",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Boulders": {
+      "name": "Boulders",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Gems": {
+      "name": "Gems",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Globetrotters": {
+      "name": "Globetrotters",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Hanover Shoes": {
+      "name": "Hanover Shoes",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Lancers": {
+      "name": "Lancers",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Legacy": {
+      "name": "Legacy",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "OGs": {
+      "name": "OGs",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Stompers": {
+      "name": "Stompers",
+      "budget_remaining": 260,
+      "roster": []
+    },
+    "Trade Winds": {
+      "name": "Trade Winds",
+      "budget_remaining": 240,
+      "roster": [
+        {
+          "pick_number": 1,
+          "player_name": "Cat1",
+          "position": "C",
+          "team": "Trade Winds",
+          "price": 5,
+          "dollar_value": 10.0,
+          "over_under": -5.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 2,
+          "player_name": "Cat2",
+          "position": "C",
+          "team": "Trade Winds",
+          "price": 5,
+          "dollar_value": 10.0,
+          "over_under": -5.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 3,
+          "player_name": "1B1",
+          "position": "1B",
+          "team": "Trade Winds",
+          "price": 5,
+          "dollar_value": 10.0,
+          "over_under": -5.0,
+          "side": "batting"
+        },
+        {
+          "pick_number": 4,
+          "player_name": "1B2",
+          "position": "1B",
+          "team": "Trade Winds",
+          "price": 5,
+          "dollar_value": 10.0,
+          "over_under": -5.0,
+          "side": "batting"
+        }
+      ]
+    },
+    "White Knights": {
+      "name": "White Knights",
+      "budget_remaining": 260,
+      "roster": []
+    }
+  }
+}

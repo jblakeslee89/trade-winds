@@ -1,0 +1,1008 @@
+[
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "OGs",
+    "players": [
+      {
+        "player_name": "Kody Clemens",
+        "position": "1B,2B,OF",
+        "mlb_team": "MIN",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "OGs",
+    "players": [
+      {
+        "player_name": "Dominic Smith",
+        "position": "1B",
+        "mlb_team": "ATL",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "OGs",
+    "players": [
+      {
+        "player_name": "Jake Bauers",
+        "position": "1B,OF",
+        "mlb_team": "MIL",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Hurston Waldrep",
+        "position": "P",
+        "mlb_team": "ATL",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "OGs",
+    "players": [
+      {
+        "player_name": "Nolan Arenado",
+        "position": "3B",
+        "mlb_team": "ARI",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Zach Eflin",
+        "position": "P",
+        "mlb_team": "BAL",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Zach Eflin",
+        "position": "P",
+        "mlb_team": "BAL",
+        "action_type": "Add",
+        "units_bid": 0
+      },
+      {
+        "player_name": "Blake Snell",
+        "position": "P",
+        "mlb_team": "LAD",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Stompers",
+    "players": [
+      {
+        "player_name": "Taylor Walls",
+        "position": "SS",
+        "mlb_team": "TB",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Globetrotters",
+    "players": [
+      {
+        "player_name": "Mark Vientos",
+        "position": "3B",
+        "mlb_team": "NYM",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Globetrotters",
+    "players": [
+      {
+        "player_name": "Mark Vientos",
+        "position": "3B",
+        "mlb_team": "NYM",
+        "action_type": "Add",
+        "units_bid": 0
+      },
+      {
+        "player_name": "Jackson Holliday",
+        "position": "2B",
+        "mlb_team": "BAL",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "OGs",
+    "players": [
+      {
+        "player_name": "Colt Keith",
+        "position": "1B,2B,3B",
+        "mlb_team": "DET",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Gems",
+    "players": [
+      {
+        "player_name": "Clarke Schmidt",
+        "position": "P",
+        "mlb_team": "NYY",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Legacy",
+    "players": [
+      {
+        "player_name": "Tyler O'Neill",
+        "position": "OF",
+        "mlb_team": "BAL",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Legacy",
+    "players": [
+      {
+        "player_name": "Tyler O'Neill",
+        "position": "OF",
+        "mlb_team": "BAL",
+        "action_type": "Add",
+        "units_bid": 0
+      },
+      {
+        "player_name": "Seiya Suzuki",
+        "position": "OF",
+        "mlb_team": "CHC",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Ronel Blanco",
+        "position": "P",
+        "mlb_team": "HOU",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Stompers",
+    "players": [
+      {
+        "player_name": "Ha-seong Kim",
+        "position": "SS",
+        "mlb_team": "ATL",
+        "action_type": "Add",
+        "units_bid": 0
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Globetrotters",
+    "players": [
+      {
+        "player_name": "Taj Bradley",
+        "position": "P",
+        "mlb_team": "MIN",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Globetrotters",
+    "players": [
+      {
+        "player_name": "Taj Bradley",
+        "position": "P",
+        "mlb_team": "MIN",
+        "action_type": "Add",
+        "units_bid": 1
+      },
+      {
+        "player_name": "Zack Wheeler",
+        "position": "P",
+        "mlb_team": "PHI",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Globetrotters",
+    "players": [
+      {
+        "player_name": "Grant Holmes",
+        "position": "P",
+        "mlb_team": "ATL",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Globetrotters",
+    "players": [
+      {
+        "player_name": "Grant Holmes",
+        "position": "P",
+        "mlb_team": "ATL",
+        "action_type": "Add",
+        "units_bid": 1
+      },
+      {
+        "player_name": "Corbin Burnes",
+        "position": "P",
+        "mlb_team": "ARI",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Hanover Shoes",
+    "players": [
+      {
+        "player_name": "Cole Sands",
+        "position": "P",
+        "mlb_team": "MIN",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Globetrotters",
+    "players": [
+      {
+        "player_name": "Quinn Priester",
+        "position": "P",
+        "mlb_team": "MIL",
+        "action_type": "Add",
+        "units_bid": 1
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Bombers",
+    "players": [
+      {
+        "player_name": "Carmen Mlodzinski",
+        "position": "P",
+        "mlb_team": "PIT",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Hanover Shoes",
+    "players": [
+      {
+        "player_name": "Cole Sands",
+        "position": "P",
+        "mlb_team": "MIN",
+        "action_type": "Add",
+        "units_bid": 1
+      },
+      {
+        "player_name": "Ryan Pepiot",
+        "position": "P",
+        "mlb_team": "TB",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Bombers",
+    "players": [
+      {
+        "player_name": "Carmen Mlodzinski",
+        "position": "P",
+        "mlb_team": "PIT",
+        "action_type": "Add",
+        "units_bid": 1
+      },
+      {
+        "player_name": "Shane Bieber",
+        "position": "P",
+        "mlb_team": "TOR",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "OGs",
+    "players": [
+      {
+        "player_name": "Max Muncy",
+        "position": "2B,3B",
+        "mlb_team": "ATH",
+        "action_type": "Add",
+        "units_bid": 1
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Jonathan India",
+        "position": "2B,3B,OF",
+        "mlb_team": "KC",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "J.P. Crawford",
+        "position": "SS",
+        "mlb_team": "SEA",
+        "action_type": "Add",
+        "units_bid": 2
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Jonathan India",
+        "position": "2B,3B,OF",
+        "mlb_team": "KC",
+        "action_type": "Add",
+        "units_bid": 2
+      },
+      {
+        "player_name": "Scott Kingery",
+        "position": "2B",
+        "mlb_team": "CHC",
+        "action_type": "Drop",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 25.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Gems",
+    "players": [
+      {
+        "player_name": "Ryne Nelson",
+        "position": "P",
+        "mlb_team": "ARI",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Legacy",
+    "players": [
+      {
+        "player_name": "Hogan Harris",
+        "position": "P",
+        "mlb_team": "ATH",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Gems",
+    "players": [
+      {
+        "player_name": "Ryne Nelson",
+        "position": "P",
+        "mlb_team": "ARI",
+        "action_type": "Add",
+        "units_bid": 2
+      },
+      {
+        "player_name": "Carlos Rodon",
+        "position": "P",
+        "mlb_team": "NYY",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Legacy",
+    "players": [
+      {
+        "player_name": "Hogan Harris",
+        "position": "P",
+        "mlb_team": "ATH",
+        "action_type": "Add",
+        "units_bid": 2
+      },
+      {
+        "player_name": "Trey Yesavage",
+        "position": "P",
+        "mlb_team": "TOR",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Ryan Weathers",
+        "position": "P",
+        "mlb_team": "NYY",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Big Reds Roids",
+    "players": [
+      {
+        "player_name": "Edwin Uceta",
+        "position": "P",
+        "mlb_team": "TB",
+        "action_type": "Add",
+        "units_bid": 3
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Ryan Weathers",
+        "position": "P",
+        "mlb_team": "NYY",
+        "action_type": "Add",
+        "units_bid": 4
+      },
+      {
+        "player_name": "Pablo Lopez",
+        "position": "P",
+        "mlb_team": "MIN",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Big Reds Roids",
+    "players": [
+      {
+        "player_name": "Justin Steele",
+        "position": "P",
+        "mlb_team": "CHC",
+        "action_type": "Add",
+        "units_bid": 4
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Bryce Miller",
+        "position": "P",
+        "mlb_team": "SEA",
+        "action_type": "Add",
+        "units_bid": 5
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Jared Jones",
+        "position": "P",
+        "mlb_team": "PIT",
+        "action_type": "Add",
+        "units_bid": 5
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Lourdes Gurriel",
+        "position": "OF",
+        "mlb_team": "ARI",
+        "action_type": "Add",
+        "units_bid": 5
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Gems",
+    "players": [
+      {
+        "player_name": "Spencer Schwellenbach",
+        "position": "P",
+        "mlb_team": "ATL",
+        "action_type": "Add",
+        "units_bid": 5
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Mick Abel",
+        "position": "P",
+        "mlb_team": "MIN",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Chris Bassitt",
+        "position": "P",
+        "mlb_team": "BAL",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Mick Abel",
+        "position": "P",
+        "mlb_team": "MIN",
+        "action_type": "Add",
+        "units_bid": 6
+      },
+      {
+        "player_name": "Josh Hader",
+        "position": "P",
+        "mlb_team": "HOU",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Chris Bassitt",
+        "position": "P",
+        "mlb_team": "BAL",
+        "action_type": "Add",
+        "units_bid": 6
+      },
+      {
+        "player_name": "Gerrit Cole",
+        "position": "P",
+        "mlb_team": "NYY",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Anthony Volpe",
+        "position": "SS",
+        "mlb_team": "NYY",
+        "action_type": "Add",
+        "units_bid": 6
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Big Reds Roids",
+    "players": [
+      {
+        "player_name": "Andrew Vaughn",
+        "position": "1B",
+        "mlb_team": "MIL",
+        "action_type": "Add",
+        "units_bid": 6
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Kris Bubic",
+        "position": "P",
+        "mlb_team": "KC",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Boulders",
+    "players": [
+      {
+        "player_name": "Kris Bubic",
+        "position": "P",
+        "mlb_team": "KC",
+        "action_type": "Add",
+        "units_bid": 6
+      },
+      {
+        "player_name": "Joe Musgrove",
+        "position": "P",
+        "mlb_team": "SD",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Hunter Greene",
+        "position": "P",
+        "mlb_team": "CIN",
+        "action_type": "Add",
+        "units_bid": 7
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Big Reds Roids",
+    "players": [
+      {
+        "player_name": "Lucas Erceg",
+        "position": "P",
+        "mlb_team": "KC",
+        "action_type": "Activated",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Lancers",
+    "players": [
+      {
+        "player_name": "Merrill Kelly",
+        "position": "P",
+        "mlb_team": "ARI",
+        "action_type": "Add",
+        "units_bid": 9
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 0.0,
+    "year": 2026
+  },
+  {
+    "date_str": "3/30/26\u00a06:34\u00a0AM\u00a0ET",
+    "date_dt": "2026-03-30T06:34:00",
+    "team": "Big Reds Roids",
+    "players": [
+      {
+        "player_name": "Lucas Erceg",
+        "position": "P",
+        "mlb_team": "KC",
+        "action_type": "Add",
+        "units_bid": 16
+      },
+      {
+        "player_name": "Nick Lodolo",
+        "position": "P",
+        "mlb_team": "CIN",
+        "action_type": "IL",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "3/30/26",
+    "cost": 5.0,
+    "year": 2026
+  }
+]
