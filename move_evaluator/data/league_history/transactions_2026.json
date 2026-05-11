@@ -1,5 +1,22 @@
 [
   {
+    "date_str": "4/27/26\u00a07:39\u00a0PM\u00a0ET",
+    "date_dt": "2026-04-27T19:39:00",
+    "team": "OGs",
+    "players": [
+      {
+        "player_name": "Royce Lewis",
+        "position": "3B",
+        "mlb_team": "MIN",
+        "action_type": "Drop",
+        "units_bid": null
+      }
+    ],
+    "effective_str": "4/28/26",
+    "cost": 25.0,
+    "year": 2026
+  },
+  {
     "date_str": "4/27/26\u00a08:59\u00a0AM\u00a0ET",
     "date_dt": "2026-04-27T08:59:00",
     "team": "Legacy",
@@ -129,7 +146,7 @@
     "players": [
       {
         "player_name": "Ronny Mauricio",
-        "position": "3B",
+        "position": "3B,SS",
         "mlb_team": "NYM",
         "action_type": "Activated",
         "units_bid": null
@@ -163,7 +180,7 @@
     "players": [
       {
         "player_name": "Ronny Mauricio",
-        "position": "3B",
+        "position": "3B,SS",
         "mlb_team": "NYM",
         "action_type": "Add",
         "units_bid": 1
@@ -1630,7 +1647,7 @@
     "players": [
       {
         "player_name": "Jose Fernandez",
-        "position": "1B,SS",
+        "position": "1B,3B,SS",
         "mlb_team": "ARI",
         "action_type": "Activated",
         "units_bid": null
@@ -1647,7 +1664,7 @@
     "players": [
       {
         "player_name": "Jose Fernandez",
-        "position": "1B,SS",
+        "position": "1B,3B,SS",
         "mlb_team": "ARI",
         "action_type": "Add",
         "units_bid": 0
