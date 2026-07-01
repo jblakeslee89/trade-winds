@@ -67,3 +67,13 @@ move_evaluator/data/nfbc_adp/
 
 # Node artifacts (from docx builder)
 node_modules/
+
+# Scraper debug output (large, regenerated on failure)
+move_evaluator/data/debug_html/
+
+# Ad-hoc fix backups and tool logs
+.forecast_fix_backups/
+ayrl_tool/logs/
+
+# Model backups
+move_evaluator/models/*.bak
