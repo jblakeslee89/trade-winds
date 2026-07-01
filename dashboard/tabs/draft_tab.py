@@ -49,7 +49,7 @@ def _ensure_me_path():
 TEAMS = [
     "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
     "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
-    "Trade Winds", "White Knights", "Yankees",
+    "Trade Winds", "Yankees",
 ]
 UNITS_PER_TEAM = 100
 
@@ -519,9 +519,27 @@ class DraftTab(ctk.CTkFrame):
         self._log = log
         self._load_btn.configure(state="normal")
 
-        # Remove already-drafted players from available list
-        drafted_names = {p["player_name"] for p in log.get("picks", [])}
-        self._all_players = [p for p in players if p["player_name"] not in drafted_names]
+        # Remove already-drafted players from available list, keyed on
+        # (name, side) so the undrafted half of a two-way player (e.g.
+        # Ohtani) stays available. Legacy picks without a side claim
+        # every side of that name (falling back to the position string).
+        drafted_pairs: set[tuple[str, str]] = set()
+        drafted_all_sides: set[str] = set()
+        for pk in log.get("picks", []):
+            side = pk.get("side") or ""
+            if not side and _is_pitcher(pk.get("position", "")):
+                side = "pitching"
+            elif not side and pk.get("position"):
+                side = "batting"
+            if side:
+                drafted_pairs.add((pk["player_name"], side))
+            else:
+                drafted_all_sides.add(pk["player_name"])
+        self._all_players = [
+            p for p in players
+            if p["player_name"] not in drafted_all_sides
+            and (p["player_name"], p.get("side", "batting")) not in drafted_pairs
+        ]
 
         # Rebuild drafted list in UI
         for row in self._drafted_tree.get_children():
@@ -719,10 +737,14 @@ class DraftTab(ctk.CTkFrame):
         self._log["picks"].append(pick)
         _save_draft_log(self._year, self._log)
 
-        # Remove from available list
+        # Remove only the drafted (name, side) row, so the other half of a
+        # two-way player stays available
         self._all_players = [
             pl for pl in self._all_players
-            if pl["player_name"] != p["player_name"]
+            if not (
+                pl["player_name"] == p["player_name"]
+                and pl.get("side", "batting") == p.get("side", "batting")
+            )
         ]
         self._selected_player = None
         self._selected_label.configure(text="— select a player —", text_color=FG_DIM)

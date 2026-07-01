@@ -13,8 +13,8 @@ bid, and returns a training DataFrame with:
   year            - season year
   week            - approximate week-of-season (1-26)
   units_remaining - team's remaining budget at time of bid (feature)
-  nfbc_adp        - NFBC ADP at time of season (static per year, best available)
-  nfbc_ownership  - NFBC ownership % (static per year)
+  nfbc_adp        - NFBC ADP from a same-season snapshot (None if no snapshot)
+  nfbc_ownership  - NFBC ownership % (same-season snapshot only)
   position_tier   - coarse position bucket: C/MI/CI/OF/SP/RP
   is_closer       - 1 if position == CL/CLOSER
   month           - calendar month (proxy for roster desperation)
@@ -31,9 +31,12 @@ from typing import Optional
 
 import pandas as pd
 
-# League bid range (shared with bid_model.py)
+# League bid range (shared with bid_model.py).
+# BID_MAX is the full 100-unit FAAB budget: real winning bids of 81, 85, and
+# 90 exist in league history, so anything <= 100 is a legitimate bid and only
+# bids above the budget are treated as data errors.
 BID_MIN: int = 1
-BID_MAX: int = 80
+BID_MAX: int = 100
 
 BASE_DIR     = Path(__file__).parent
 DATA_DIR     = BASE_DIR / "data"
@@ -74,9 +77,22 @@ def _is_closer(pos: str) -> int:
 # NFBC lookup helper
 # ---------------------------------------------------------------------------
 
-def _load_nfbc_for_year(year: int) -> pd.DataFrame:
-    """Load the most recent NFBC ADP snapshot (not year-specific — best available)."""
-    files = sorted(NFBC_DIR.glob("nfbc_adp_*.csv"), reverse=True)
+def _load_nfbc_for_year(year: Optional[int]) -> pd.DataFrame:
+    """Load the most recent NFBC ADP snapshot belonging to the given season.
+
+    Snapshot files are named nfbc_adp_YYYY-MM-DD.csv.  Only snapshots dated
+    within the requested season are used: as of 2026 the only snapshots on
+    disk are 2026 files, so historical (2021-2025) bids get NO ADP feature
+    rather than being scored against current-season ADP (which would be
+    anachronistic).  Rows without ADP fall through to the bid model's
+    missing-value imputation.
+
+    Returns an empty DataFrame if year is None or no matching snapshot exists.
+    """
+    if year is None:
+        return pd.DataFrame()
+    # Newest matching snapshot first
+    files = sorted(NFBC_DIR.glob(f"nfbc_adp_{year}-*.csv"), reverse=True)
     if not files:
         return pd.DataFrame()
     try:
@@ -262,11 +278,17 @@ def _units_remaining_at_date(
     date_dt,
     all_transactions: list[dict],
     starting_units: int = 100,
+    year: Optional[int] = None,
 ) -> Optional[int]:
     """
     Compute a team's remaining units at the moment of a given transaction,
     by replaying all Add transactions for that team that occurred BEFORE the
-    given date.
+    given date, WITHIN the same season.
+
+    The 100-unit FAAB budget resets every season, so when `year` is given the
+    replay only counts transactions stamped with that same year.  Without this
+    scoping, a 2026 bid would replay five seasons of spending and collapse the
+    remaining budget to 0.
 
     This is an approximation because we don't have per-bid starting balances
     in historical data; we assume everyone starts at 100 and accumulate bids.
@@ -287,6 +309,9 @@ def _units_remaining_at_date(
     units_spent = 0
     for tx in all_transactions:
         if tx.get("team") != team:
+            continue
+        # Budget resets each season: only replay same-season spending
+        if year is not None and tx.get("year") != year:
             continue
         tx_dt = tx.get("date_dt")
         if isinstance(tx_dt, str):
@@ -330,10 +355,18 @@ def build_bid_training_frame(
     if not raw:
         return pd.DataFrame()
 
-    # Load NFBC snapshot once (only the most recent file exists; no per-year files)
-    nfbc_df = _load_nfbc_for_year(0)  # year arg unused; loads latest file
+    # NFBC ADP snapshots are loaded per season and cached; seasons with no
+    # snapshot on disk (2021-2025 as of this writing) get an empty frame and
+    # their rows fall through to the model's missing-value imputation.
+    nfbc_cache: dict[Optional[int], pd.DataFrame] = {}
+
+    def _nfbc_for(y: Optional[int]) -> pd.DataFrame:
+        if y not in nfbc_cache:
+            nfbc_cache[y] = _load_nfbc_for_year(y)
+        return nfbc_cache[y]
 
     rows = []
+    n_rejected_over_max = 0
     for tx in raw:
         year = tx.get("year")
         date_dt = tx.get("date_dt")
@@ -356,17 +389,23 @@ def build_bid_training_frame(
             bid = player.get("units_bid") or 0
             if bid < min_bid:
                 continue
-            # Reject bids above the league maximum (data quality guard)
+            # Reject bids above the 100-unit budget (data errors only;
+            # count them so bad data is visible instead of silent)
             if bid > BID_MAX:
+                n_rejected_over_max += 1
+                print(
+                    f"[bid_history] Rejected bid > {BID_MAX}: "
+                    f"{team} bid {bid} on {player.get('player_name', '?')} ({year})"
+                )
                 continue
 
             pos = player.get("position", "")
             pname = player.get("player_name", "")
 
-            nfbc_adp, nfbc_own = _lookup_nfbc(pname, nfbc_df)
+            nfbc_adp, nfbc_own = _lookup_nfbc(pname, _nfbc_for(year))
 
-            # Units remaining at time of this bid (approximate replay)
-            units_rem = _units_remaining_at_date(team, date_dt, raw)
+            # Units remaining at time of this bid (same-season replay)
+            units_rem = _units_remaining_at_date(team, date_dt, raw, year=year)
 
             rows.append({
                 "team":            team,
@@ -383,6 +422,12 @@ def build_bid_training_frame(
                 "position_tier":   _position_tier(pos),
                 "is_closer":       _is_closer(pos),
             })
+
+    if n_rejected_over_max:
+        print(
+            f"[bid_history] {n_rejected_over_max} row(s) rejected for "
+            f"units_bid > {BID_MAX} (see above)."
+        )
 
     if not rows:
         return pd.DataFrame()

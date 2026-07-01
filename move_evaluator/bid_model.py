@@ -15,7 +15,7 @@ Features:
   - week              week of season (1-26; bid aggression rises late)
   - team_*            one-hot team encoding (learns per-team tendencies)
 
-Target: units_bid (integer, clipped 1-80)
+Target: units_bid (integer, clipped to the 1-100 league bid range)
 
 The model is persisted to models/bid_model.pkl.  If the file is missing OR
 the training set is too small (< 30 rows), the model falls back to a
@@ -245,9 +245,10 @@ class BidModel:
             Trained BidModel instance.
         """
         from sklearn.ensemble import GradientBoostingRegressor
-        from sklearn.model_selection import cross_val_score
+        from sklearn.model_selection import GroupKFold, cross_val_score
 
-        # Clamp target to valid range
+        # Clamp target to the valid league bid range (1 to the full 100-unit
+        # budget; bids above 100 are rejected upstream in bid_history.py)
         y = df["units_bid"].clip(BID_MIN, BID_MAX).values
 
         teams = sorted(df["team"].dropna().unique().tolist())
@@ -266,17 +267,34 @@ class BidModel:
         model.fit(X_arr, y)
 
         # Quick CV score for diagnostics (non-fatal if it fails).
-        # cv must be >= 2; guard against len(df) // 10 == 0 for small datasets.
+        # Group folds by season so repeated players/teams within a season
+        # never straddle train and test (random k-fold leaks and flatters MAE).
         try:
-            n_folds = max(2, min(5, len(df) // 10))
-            scores  = cross_val_score(model, X_arr, y, cv=n_folds,
-                                      scoring="neg_mean_absolute_error")
+            groups = (
+                pd.to_numeric(df.get("year", pd.Series(index=df.index)), errors="coerce")
+                .fillna(-1).astype(int).values
+            )
+            n_groups = len(set(groups))
+            if n_groups >= 2:
+                n_folds = min(5, n_groups)
+                cv_desc = f"GroupKFold({n_folds}) by season"
+                scores = cross_val_score(
+                    model, X_arr, y,
+                    cv=GroupKFold(n_splits=n_folds), groups=groups,
+                    scoring="neg_mean_absolute_error",
+                )
+            else:
+                # Single season on disk: fall back to plain k-fold
+                n_folds = max(2, min(5, len(df) // 10))
+                cv_desc = f"KFold({n_folds})"
+                scores = cross_val_score(model, X_arr, y, cv=n_folds,
+                                         scoring="neg_mean_absolute_error")
             mae     = -scores.mean()
             median_bid = float(np.median(y))
             rel_err = mae / median_bid * 100 if median_bid > 0 else float("nan")
             print(
                 f"[bid_model] Trained on {len(df)} rows  |  "
-                f"CV MAE: {mae:.2f} units ({rel_err:.0f}% of median bid)  |  "
+                f"CV MAE ({cv_desc}): {mae:.2f} units ({rel_err:.0f}% of median bid)  |  "
                 f"{len(teams)} teams"
             )
         except Exception:

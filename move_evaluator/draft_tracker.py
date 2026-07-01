@@ -39,7 +39,7 @@ AYRL_TEAMS: list[str] = [
     "OGs",
     "Stompers",
     "Trade Winds",
-    "White Knights",
+    "Yankees",
 ]
 
 # ---------------------------------------------------------------------------
@@ -81,6 +81,34 @@ SLOT_ELIGIBILITY: dict[str, list[str]] = {
     "CL":     ["P"],
     "P":      ["P"],
 }
+
+
+# Position tokens that indicate the pitching side of a two-way player
+_PITCHING_POSITIONS = {"SP", "RP", "CL", "P"}
+
+
+class AmbiguousSideError(ValueError):
+    """
+    Raised when a two-way player (e.g. Ohtani) is drafted without specifying
+    which side, and more than one side is still undrafted. The UI should
+    catch this and prompt the user to pick a side.
+    """
+
+    def __init__(self, player_name: str, sides: list[str]):
+        self.player_name = player_name
+        self.sides = sides
+        super().__init__(
+            f"{player_name} has multiple undrafted entries "
+            f"({', '.join(sides)}). Specify which side is being drafted."
+        )
+
+
+def _infer_side_from_position(position: str) -> str:
+    """Infer 'batting'/'pitching' from a position string, or '' if unknown."""
+    primary = _primary_pos(position).upper()
+    if not primary:
+        return ""
+    return "pitching" if primary in _PITCHING_POSITIONS else "batting"
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +242,10 @@ class DraftTracker:
 
         # Player values (from draft_values.py)
         self._values_df = values_df if values_df is not None else pd.DataFrame()
-        self._drafted_names: set[str] = set()
+        # Drafted state keyed on (normalized_name -> set of drafted sides).
+        # A side of "" (unknown) claims ALL sides of that name, which
+        # preserves name-only behavior for normal players / legacy picks.
+        self._drafted_sides: dict[str, set[str]] = {}
 
         # Pre-compute normalized names for O(1) lookups
         if not self._values_df.empty and "player_name" in self._values_df.columns:
@@ -226,14 +257,72 @@ class DraftTracker:
     def pick_count(self) -> int:
         return len(self.picks)
 
+    # ------------------------------------------------------------------
+    # Drafted-state helpers (keyed on normalized name + side)
+    # ------------------------------------------------------------------
+
+    def _register_drafted(self, norm_name: str, side: str) -> None:
+        self._drafted_sides.setdefault(norm_name, set()).add(side or "")
+
+    def _unregister_drafted(self, norm_name: str, side: str) -> None:
+        sides = self._drafted_sides.get(norm_name)
+        if sides is None:
+            return
+        sides.discard(side or "")
+        if not sides:
+            del self._drafted_sides[norm_name]
+
+    def _is_drafted(self, norm_name: str, side: str = "") -> bool:
+        """
+        True if this (name, side) is already taken. A side-less pick ("")
+        claims all sides; a side-less query is blocked by any drafted side.
+        """
+        sides = self._drafted_sides.get(norm_name)
+        if not sides:
+            return False
+        if "" in sides or not side:
+            return True
+        return side in sides
+
+    def _match_values(self, norm_name: str) -> pd.DataFrame:
+        """All value rows for a normalized name (two rows for two-way players)."""
+        if self._values_df.empty:
+            return pd.DataFrame()
+        if "_norm_name" in self._values_df.columns:
+            return self._values_df[self._values_df["_norm_name"] == norm_name]
+        return self._values_df[
+            self._values_df["player_name"].apply(_normalize_input_name) == norm_name
+        ]
+
+    def _undrafted_mask(self, df: pd.DataFrame) -> pd.Series:
+        """Boolean mask of rows whose (name, side) has not been drafted."""
+        if "_norm_name" in df.columns:
+            norms = df["_norm_name"]
+        else:
+            norms = df["player_name"].apply(_normalize_input_name)
+        if "side" in df.columns:
+            sides = df["side"].astype(str)
+        else:
+            sides = pd.Series("", index=df.index)
+        return pd.Series(
+            [not self._is_drafted(n, s) for n, s in zip(norms, sides)],
+            index=df.index,
+        )
+
     def draft_player(
         self,
         player_name: str,
         team: str,
         price: int,
+        side: Optional[str] = None,
     ) -> DraftPick:
         """
         Record a draft pick. Updates team budget, roster, and available pool.
+
+        Args:
+            side: "batting" or "pitching". Only needed for two-way players
+                (e.g. Ohtani) when both sides are still undrafted; raises
+                AmbiguousSideError in that case so the UI can prompt.
 
         Raises ValueError if team not found or budget exceeded.
         """
@@ -242,8 +331,44 @@ class DraftTracker:
         if price < MIN_BID:
             raise ValueError(f"Minimum bid is ${MIN_BID}.")
         norm_input = _normalize_input_name(player_name)
-        if norm_input in self._drafted_names:
-            raise ValueError(f"{player_name} has already been drafted.")
+
+        # Look up value rows and resolve which side is being drafted
+        match = self._match_values(norm_input)
+        if match.empty:
+            # Player not in values pool: fall back to name-only tracking
+            resolved_side = side or ""
+            if self._is_drafted(norm_input, resolved_side):
+                raise ValueError(f"{player_name} has already been drafted.")
+        else:
+            avail_sides = list(dict.fromkeys(str(s) for s in match["side"]))
+            if side:
+                if side not in avail_sides:
+                    raise ValueError(
+                        f"{player_name} has no '{side}' entry "
+                        f"(available: {', '.join(avail_sides)})."
+                    )
+                resolved_side = side
+            elif len(avail_sides) == 1:
+                resolved_side = avail_sides[0]
+            else:
+                # Two-way player, no side given: use the only undrafted side,
+                # or ask the UI to disambiguate.
+                undrafted = [
+                    s for s in avail_sides if not self._is_drafted(norm_input, s)
+                ]
+                if len(undrafted) == 1:
+                    resolved_side = undrafted[0]
+                elif not undrafted:
+                    raise ValueError(
+                        f"{player_name} has already been drafted (all sides)."
+                    )
+                else:
+                    raise AmbiguousSideError(player_name, undrafted)
+            if self._is_drafted(norm_input, resolved_side):
+                raise ValueError(
+                    f"{player_name} ({resolved_side}) has already been drafted."
+                )
+            match = match[match["side"].astype(str) == resolved_side]
 
         ts = self.teams[team]
         if price > ts.max_bid:
@@ -254,22 +379,14 @@ class DraftTracker:
         if ts.spots_remaining <= 0:
             raise ValueError(f"{team} roster is full ({ROSTER_SIZE} players).")
 
-        # Look up pre-draft value (accent-normalized matching)
+        # Pull pre-draft value from the resolved side's row
         dollar_value = 0.0
         position = ""
-        side = ""
-        if not self._values_df.empty:
-            if "_norm_name" in self._values_df.columns:
-                match = self._values_df[self._values_df["_norm_name"] == norm_input]
-            else:
-                match = self._values_df[
-                    self._values_df["player_name"].apply(_normalize_input_name) == norm_input
-                ]
-            if not match.empty:
-                row = match.iloc[0]
-                dollar_value = float(row.get("dollar_value", 0))
-                position = str(row.get("position", ""))
-                side = str(row.get("side", ""))
+        if not match.empty:
+            row = match.iloc[0]
+            dollar_value = float(row.get("dollar_value", 0))
+            position = str(row.get("position", ""))
+            resolved_side = str(row.get("side", resolved_side))
 
         pick = DraftPick(
             pick_number=self.pick_count + 1,
@@ -279,13 +396,13 @@ class DraftTracker:
             price=price,
             dollar_value=dollar_value,
             over_under=round(price - dollar_value, 1),
-            side=side,
+            side=resolved_side,
         )
 
         self.picks.append(pick)
         ts.roster.append(pick)
         ts.budget_remaining -= price
-        self._drafted_names.add(_normalize_input_name(player_name))
+        self._register_drafted(norm_input, resolved_side)
 
         # Auto-save
         self.save_state()
@@ -301,7 +418,7 @@ class DraftTracker:
         ts = self.teams[pick.team]
         ts.roster = [p for p in ts.roster if p.pick_number != pick.pick_number]
         ts.budget_remaining += pick.price
-        self._drafted_names.discard(_normalize_input_name(pick.player_name))
+        self._unregister_drafted(_normalize_input_name(pick.player_name), pick.side)
 
         self.save_state()
         return pick
@@ -325,11 +442,9 @@ class DraftTracker:
 
         df = self._values_df.copy()
 
-        # Exclude drafted players (accent-normalized)
-        if "_norm_name" in df.columns:
-            df = df[~df["_norm_name"].isin(self._drafted_names)]
-        else:
-            df = df[~df["player_name"].apply(_normalize_input_name).isin(self._drafted_names)]
+        # Exclude drafted (name, side) combinations (accent-normalized), so
+        # the undrafted half of a two-way player stays available
+        df = df[self._undrafted_mask(df)]
 
         # Filter by side
         if side:
@@ -378,14 +493,7 @@ class DraftTracker:
         remaining_spots = sum(ts.spots_remaining for ts in self.teams.values())
 
         # Top N undrafted players by value, where N = remaining roster spots
-        if "_norm_name" in self._values_df.columns:
-            available = self._values_df[
-                ~self._values_df["_norm_name"].isin(self._drafted_names)
-            ].copy()
-        else:
-            available = self._values_df[
-                ~self._values_df["player_name"].apply(_normalize_input_name).isin(self._drafted_names)
-            ].copy()
+        available = self._values_df[self._undrafted_mask(self._values_df)].copy()
         available = available.nlargest(remaining_spots, "dollar_value")
 
         projected_value = available["dollar_value"].sum()
@@ -441,18 +549,22 @@ class DraftTracker:
             ts.budget_remaining = DRAFT_BUDGET
             ts.roster = []
         self.picks = []
-        self._drafted_names = set()
+        self._drafted_sides = {}
 
         # Replay picks from saved data
         saved_picks = data.get("picks", [])
         for p_data in saved_picks:
             pick = DraftPick.from_dict(p_data)
+            # Legacy picks may lack a side: infer from position if possible.
+            # A pick that stays side-less ("") claims all sides of the name.
+            if not pick.side:
+                pick.side = _infer_side_from_position(pick.position)
             self.picks.append(pick)
             if pick.team in self.teams:
                 ts = self.teams[pick.team]
                 ts.roster.append(pick)
                 ts.budget_remaining -= pick.price
-            self._drafted_names.add(_normalize_input_name(pick.player_name))
+            self._register_drafted(_normalize_input_name(pick.player_name), pick.side)
 
         return True
 
@@ -488,10 +600,11 @@ class DraftTracker:
             total_value += pick.dollar_value
 
             norm = _normalize_input_name(pick.player_name)
-            if "_norm_name" in vdf.columns:
-                match = vdf[vdf["_norm_name"] == norm]
-            else:
-                match = vdf[vdf["player_name"].apply(_normalize_input_name) == norm]
+            match = self._match_values(norm)
+            if pick.side and not match.empty and "side" in match.columns:
+                side_match = match[match["side"].astype(str) == pick.side]
+                if not side_match.empty:
+                    match = side_match
             if match.empty:
                 continue
             row = match.iloc[0]
@@ -613,19 +726,19 @@ class DraftTracker:
         # Re-populate dollar_value for existing picks
         for pick in self.picks:
             norm = _normalize_input_name(pick.player_name)
-            if not self._values_df.empty:
-                if "_norm_name" in self._values_df.columns:
-                    match = self._values_df[self._values_df["_norm_name"] == norm]
-                else:
-                    match = self._values_df[
-                        self._values_df["player_name"].apply(_normalize_input_name) == norm
-                    ]
-                if not match.empty:
-                    row = match.iloc[0]
-                    pick.dollar_value = float(row.get("dollar_value", 0))
-                    pick.over_under = round(pick.price - pick.dollar_value, 1)
-                    pick.position = str(row.get("position", pick.position or ""))
-                    pick.side = str(row.get("side", pick.side or ""))
+            match = self._match_values(norm)
+            if pick.side and not match.empty and "side" in match.columns:
+                side_match = match[match["side"].astype(str) == pick.side]
+                if side_match.empty:
+                    # Values no longer carry this side; leave the pick as-is
+                    continue
+                match = side_match
+            if not match.empty:
+                row = match.iloc[0]
+                pick.dollar_value = float(row.get("dollar_value", 0))
+                pick.over_under = round(pick.price - pick.dollar_value, 1)
+                pick.position = str(row.get("position", pick.position or ""))
+                pick.side = str(row.get("side", pick.side or ""))
 
     def compute_live_calibration(self, min_picks: int = 15) -> dict | None:
         """
@@ -711,7 +824,7 @@ class DraftTracker:
             ts.budget_remaining = DRAFT_BUDGET
             ts.roster = []
         self.picks = []
-        self._drafted_names = set()
+        self._drafted_sides = {}
         self.save_state()
 
 

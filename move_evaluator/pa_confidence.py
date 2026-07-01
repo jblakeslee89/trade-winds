@@ -117,6 +117,7 @@ def assess_batter_confidence(
     avg_bat_order:    Optional[float] = None,
     injury_risk_score: float          = 3.0,
     position:         Optional[str]   = None,
+    season_fraction_remaining: float  = 1.0,
 ) -> PAConfidence:
     """
     Assess playing time confidence for a hitter.
@@ -127,12 +128,17 @@ def assess_batter_confidence(
         avg_bat_order:    Historical average batting order slot (1-9)
         injury_risk_score: Phase 2 model output (0-10)
         position:         Position string for context
+        season_fraction_remaining: fraction of the MLB season left (1.0 = full
+                          season). Scales the absolute PA tier thresholds so
+                          ROS projections (e.g. 280 PA in July) tier the same
+                          as the equivalent full-season pace.
 
     Returns:
         PAConfidence for a batter.
     """
     factors: list[str] = []
     score   = 50.0  # baseline: moderate
+    frac    = max(0.05, min(1.0, season_fraction_remaining))
 
     # No PA projection available
     if projected_pa is None or projected_pa <= 0:
@@ -148,13 +154,15 @@ def assess_batter_confidence(
     adjusted_pa = float(projected_pa)
 
     # 1. Absolute PA level (higher PA = more certainty they're an everyday player)
-    if projected_pa >= 550:
+    # Thresholds are full-season volumes, scaled by season_fraction_remaining so
+    # ROS projections are judged against the pace remaining, not a full year.
+    if projected_pa >= 550 * frac:
         score += 20.0
         factors.append(f"Everyday player (proj. {projected_pa} PA)")
-    elif projected_pa >= 450:
+    elif projected_pa >= 450 * frac:
         score += 10.0
         factors.append(f"Regular starter (proj. {projected_pa} PA)")
-    elif projected_pa >= 350:
+    elif projected_pa >= 350 * frac:
         score += 0.0
         factors.append(f"Part-time role (proj. {projected_pa} PA)")
     else:
@@ -237,6 +245,7 @@ def assess_pitcher_confidence(
     g:                Optional[int]   = None,    # projected appearances
     injury_risk_score: float          = 4.0,
     position:         Optional[str]   = None,
+    season_fraction_remaining: float  = 1.0,
 ) -> PAConfidence:
     """
     Assess playing time confidence for a pitcher.
@@ -248,12 +257,17 @@ def assess_pitcher_confidence(
         g:                Projected games appeared
         injury_risk_score: Phase 2 model output (0-10)
         position:         "SP", "RP", "CL", etc.
+        season_fraction_remaining: fraction of the MLB season left (1.0 = full
+                          season). Scales the absolute IP tier thresholds so
+                          ROS projections (e.g. 90 IP in July) tier the same
+                          as the equivalent full-season pace.
 
     Returns:
         PAConfidence for a pitcher.
     """
     factors: list[str] = []
     score   = 50.0
+    frac    = max(0.05, min(1.0, season_fraction_remaining))
 
     if projected_ip is None or projected_ip <= 0:
         return PAConfidence(
@@ -278,14 +292,17 @@ def assess_pitcher_confidence(
     is_rp = not is_sp   # includes closers
 
     # 1. IP level
+    # Thresholds are full-season volumes, scaled by season_fraction_remaining so
+    # ROS projections are judged against the pace remaining, not a full year.
     if is_sp:
-        if projected_ip >= 180:
+        if projected_ip >= 180 * frac:
             score += 20.0
-            factors.append(f"Full-season SP workload ({projected_ip:.0f} IP)")
-        elif projected_ip >= 140:
+            label = "Full-season SP workload" if frac >= 1.0 else "Full SP workload"
+            factors.append(f"{label} ({projected_ip:.0f} IP)")
+        elif projected_ip >= 140 * frac:
             score += 10.0
             factors.append(f"Mid-rotation SP load ({projected_ip:.0f} IP)")
-        elif projected_ip >= 80:
+        elif projected_ip >= 80 * frac:
             score -= 5.0
             factors.append(f"Limited SP role ({projected_ip:.0f} IP): injury or rotation risk")
         else:
@@ -293,10 +310,10 @@ def assess_pitcher_confidence(
             factors.append(f"Swing-man/spot start role ({projected_ip:.0f} IP)")
     else:
         # Reliever
-        if projected_ip >= 65:
+        if projected_ip >= 65 * frac:
             score += 10.0
             factors.append(f"High-leverage RP ({projected_ip:.0f} IP)")
-        elif projected_ip >= 45:
+        elif projected_ip >= 45 * frac:
             score += 0.0
             factors.append(f"Middle RP ({projected_ip:.0f} IP)")
         else:
@@ -387,12 +404,16 @@ def assess_playing_time(
     g:                Optional[int]   = None,
     injury_risk_score: float          = 3.0,
     position:         Optional[str]   = None,
+    season_fraction_remaining: float  = 1.0,
 ) -> PAConfidence:
     """
     Route to the appropriate confidence assessor based on side.
 
     Args:
         side: "batting" or "pitching"
+        season_fraction_remaining: fraction of the MLB season left (1.0 =
+            full season). Pass < 1.0 when projected_pa/projected_ip are
+            rest-of-season projections so volume tiers scale accordingly.
         (all others match the respective assessor args)
 
     Returns:
@@ -404,6 +425,7 @@ def assess_playing_time(
             avg_bat_order     = avg_bat_order,
             injury_risk_score = injury_risk_score,
             position          = position,
+            season_fraction_remaining = season_fraction_remaining,
         )
     else:
         return assess_pitcher_confidence(
@@ -412,6 +434,7 @@ def assess_playing_time(
             g                 = g,
             injury_risk_score = injury_risk_score,
             position          = position,
+            season_fraction_remaining = season_fraction_remaining,
         )
 
 

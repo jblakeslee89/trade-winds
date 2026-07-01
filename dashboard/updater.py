@@ -105,20 +105,36 @@ def _pull_updates() -> tuple[bool, str]:
     Pull latest changes from origin. Returns (success, message).
     Uses --ff-only to avoid merge conflicts.
     """
-    # Stash any local changes first (shouldn't happen, but safety net)
-    _run_git("stash", "--quiet")
+    # Stash local changes so the pull can fast-forward. Only stash when the
+    # tree is actually dirty: a no-op stash creates no entry, and popping
+    # afterward would pop an unrelated older stash.
+    code, status = _run_git("status", "--porcelain")
+    stashed = False
+    if code == 0 and status.strip():
+        code, _ = _run_git("stash", "push", "--quiet", "-m", "trade-winds-updater")
+        stashed = code == 0
 
     code, out = _run_git("pull", "--ff-only", "origin", "main", timeout=30)
     if code != 0:
         # Try master
         code, out = _run_git("pull", "--ff-only", "origin", "master", timeout=30)
 
-    if code == 0:
+    pulled = code == 0
+
+    if stashed:
+        pop_code, pop_out = _run_git("stash", "pop", "--quiet")
+        if pop_code != 0:
+            # Local changes are still safe in the stash; do not lose them silently.
+            if pulled:
+                return True, (
+                    "Updated, but local changes could not be reapplied; "
+                    "they are saved in git stash"
+                )
+            return False, f"Update failed and local changes are in git stash: {out}"
+
+    if pulled:
         return True, "Updated successfully"
-    else:
-        # Restore stash if pull failed
-        _run_git("stash", "pop", "--quiet")
-        return False, f"Update failed: {out}"
+    return False, f"Update failed: {out}"
 
 
 def _restart_app():

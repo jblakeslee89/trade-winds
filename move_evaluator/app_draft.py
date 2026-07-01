@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from draft_tracker import (
     AYRL_TEAMS,
+    AmbiguousSideError,
     DRAFT_BUDGET,
     DraftTracker,
     ROSTER_SIZE,
@@ -925,6 +926,11 @@ class DraftApp(tk.Tk):
         # Build roster rows into the correct treeview
         for pick in ts.roster:
             match = vdf[vdf["player_name"].apply(_normalize_input_name) == _normalize_input_name(pick.player_name)]
+            # Two-way players have two rows: narrow to the drafted side
+            if pick.side and not match.empty and "side" in match.columns:
+                side_match = match[match["side"].astype(str) == pick.side]
+                if not side_match.empty:
+                    match = side_match
             ov = pick.over_under
             ov_str = f"+{ov:.0f}" if ov > 0 else f"{ov:.0f}"
 
@@ -1099,6 +1105,17 @@ class DraftApp(tk.Tk):
 
         try:
             pick = self._tracker.draft_player(player, team, price)
+        except AmbiguousSideError as e:
+            # Two-way player (e.g. Ohtani): ask which side is being drafted
+            side = self._prompt_side(e.player_name, e.sides)
+            if side is None:
+                self._set_status("Draft cancelled: no side chosen.")
+                return
+            try:
+                pick = self._tracker.draft_player(player, team, price, side=side)
+            except ValueError as e2:
+                self._set_status(str(e2))
+                return
         except ValueError as e:
             self._set_status(str(e))
             return
@@ -1124,6 +1141,23 @@ class DraftApp(tk.Tk):
             self._refresh_all()
         else:
             self._set_status("Nothing to undo.")
+
+    def _prompt_side(self, player_name: str, sides: list[str]) -> str | None:
+        """
+        Ask which side of a two-way player is being drafted.
+        Returns "batting", "pitching", or None if cancelled.
+        """
+        if len(sides) == 1:
+            return sides[0]
+        answer = messagebox.askyesnocancel(
+            "Two-Way Player",
+            f"{player_name} has separate hitter and pitcher entries.\n\n"
+            "Draft the HITTER side?\n\n"
+            "Yes = Hitter    No = Pitcher    Cancel = abort",
+        )
+        if answer is None:
+            return None
+        return "batting" if answer else "pitching"
 
     def _on_tree_double_click(self, event) -> None:
         """Double-click on best available to populate draft input."""

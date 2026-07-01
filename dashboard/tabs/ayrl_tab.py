@@ -34,7 +34,7 @@ _AYRL_DIR = Path(__file__).parent.parent.parent / "ayrl_tool"
 KNOWN_TEAMS = [
     "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
     "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
-    "Trade Winds", "White Knights", "Yankees",
+    "Trade Winds", "Yankees",
 ]
 
 CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
@@ -639,19 +639,50 @@ class AyrlTab(ctk.CTkFrame):
             raise ValueError(f"'{raw_to}' is not a valid date. Use MM/DD/YYYY format.")
         return start, end
 
-    def _get_team_balances(self) -> dict:
+    def _get_team_balances(self) -> tuple[dict, list[str]]:
+        """Build starting balances from the UI fields.
+
+        Merges in the season-persistent has_paid_25 flag (the one-time $25
+        IL-slot fee) from the stored config, since the UI has no field for
+        it. Returns (balances, bad_teams) where bad_teams lists teams whose
+        units/deposit could not be parsed and were reset to season defaults
+        (100 units / $175).
+        """
+        saved_balances = self._cfg.get("balances", {})
         balances = {}
+        bad_teams: list[str] = []
         for team, v in self._balance_vars.items():
             try:
                 units = int(v["units"].get())
             except ValueError:
                 units = 100
+                bad_teams.append(team)
             try:
                 deposit = float(v["deposit"].get())
             except ValueError:
                 deposit = 175.0
-            balances[team] = {"units": units, "deposit": deposit}
-        return balances
+                if team not in bad_teams:
+                    bad_teams.append(team)
+            saved = saved_balances.get(team, {})
+            balances[team] = {
+                "units": units,
+                "deposit": deposit,
+                "has_paid_25": bool(saved.get("has_paid_25", False)),
+            }
+        return balances, bad_teams
+
+    def _warn_bad_balances(self, bad_teams: list[str]):
+        """Surface a visible warning when balance fields could not be parsed."""
+        if not bad_teams:
+            return
+        names = ", ".join(bad_teams)
+        messagebox.showwarning(
+            "Check Team Balances",
+            "These teams had unreadable units/deposit values and were reset\n"
+            f"to season defaults (100 units / $175):\n\n{names}\n\n"
+            "If that is wrong, fix them on the Team Balances tab before generating.",
+        )
+        self._set_status(f"Warning: balances reset to defaults for: {names}")
 
     def _reset_balances(self):
         if not messagebox.askyesno(
@@ -665,8 +696,12 @@ class AyrlTab(ctk.CTkFrame):
             v["deposit"].set("175")
 
     def _save_balances(self):
+        # Preserve the season-persistent has_paid_25 flag (the UI has no
+        # field for it) so a manual save cannot wipe it from the config.
+        saved = self._cfg.get("balances", {})
         balances = {
-            team: {"units": v["units"].get(), "deposit": v["deposit"].get()}
+            team: {"units": v["units"].get(), "deposit": v["deposit"].get(),
+                   "has_paid_25": bool(saved.get(team, {}).get("has_paid_25", False))}
             for team, v in self._balance_vars.items()
         }
         self._cfg["balances"] = balances
@@ -803,9 +838,10 @@ class AyrlTab(ctk.CTkFrame):
         from scraper import filter_by_date_range
         from fee_calculator import build_team_summary
 
-        filtered         = filter_by_date_range(self._all_transactions, start, end)
-        balances         = self._get_team_balances()
-        rows, _          = build_team_summary(filtered, balances, self._deposit_payments)
+        filtered           = filter_by_date_range(self._all_transactions, start, end)
+        balances, bad_teams = self._get_team_balances()
+        self._warn_bad_balances(bad_teams)
+        rows, _            = build_team_summary(filtered, balances, self._deposit_payments)
 
         for item in self._preview_tree.get_children():
             self._preview_tree.delete(item)
@@ -870,6 +906,12 @@ class AyrlTab(ctk.CTkFrame):
         if not out_path:
             return
 
+        # Read balances (and warn about unparseable fields) on the main
+        # thread so the messagebox is safe and the user sees it before the
+        # sheet is built.
+        balances, bad_teams = self._get_team_balances()
+        self._warn_bad_balances(bad_teams)
+
         self._set_status("Generating spreadsheet — please wait...")
 
         def _thread():
@@ -880,17 +922,33 @@ class AyrlTab(ctk.CTkFrame):
                 from spreadsheet import generate_spreadsheet
 
                 filtered = filter_by_date_range(self._all_transactions, start, end)
-                balances = self._get_team_balances()
                 rows, final_balances = build_team_summary(
                     filtered, balances, self._deposit_payments)
-                path = generate_spreadsheet(rows, final_balances, week_label, out_path)
 
-                # Persist updated end-of-week balances
+                # Season deposit pool for the control-total row. Manual
+                # deposit payments add new money to the escrow pool, so the
+                # pool grows by the same amount (mirrors run_weekly_auto.py).
+                pool = self._cfg.get("season_deposit_pool")
+                deposit_total_added = round(
+                    sum(float(d["amount"]) for d in self._deposit_payments), 2)
+                if pool is not None and deposit_total_added:
+                    pool = round(pool + deposit_total_added, 2)
+
+                path = generate_spreadsheet(rows, final_balances, week_label,
+                                            out_path, season_deposit_pool=pool)
+
+                # Persist updated end-of-week balances (has_paid_25 is the
+                # season-persistent $25 IL-slot flag and must carry forward,
+                # same schema as generate_weekly.py / run_weekly_auto.py).
                 new_bal = {
-                    team: {"units": str(v["units"]), "deposit": str(v["deposit"])}
+                    team: {"units": str(v["units"]),
+                           "deposit": str(v["deposit"]),
+                           "has_paid_25": bool(v.get("has_paid_25", False))}
                     for team, v in final_balances.items()
                 }
                 self._cfg["balances"] = new_bal
+                if deposit_total_added and pool is not None:
+                    self._cfg["season_deposit_pool"] = pool
                 _save_config(self._cfg)
 
                 # Update balance fields in UI

@@ -333,6 +333,13 @@ def blend_batting(
                 ).fillna(0).values
         _sys_roto_vals[system] = roto_this
 
+    # Renormalize by per-player coverage weight so a player covered by only
+    # some systems gets a true weighted mean rather than a weight-deflated sum
+    # (e.g. a Steamer-only player previously got 0.35x his real stats).
+    norm = np.maximum(weight_totals.values, 1e-9)
+    for col in numeric_cols:
+        blended[col] = blended[col].values / norm
+
     # --- Cross-system SD for each roto category (Signal 1) ---
     n_sys = len(loaded)
     if n_sys >= 2:
@@ -469,6 +476,7 @@ def blend_pitching(
     # Pre-initialize count columns to 0.0
     for col in numeric_count_cols:
         blended[col] = 0.0
+    weight_totals = pd.Series(0.0, index=blended.index)
     ip_weights = pd.Series(0.0, index=blended.index)
     era_numerator  = pd.Series(0.0, index=blended.index)
     whip_numerator = pd.Series(0.0, index=blended.index)
@@ -487,6 +495,13 @@ def blend_pitching(
         for col in count_present:
             vals = pd.to_numeric(sys_data[col], errors="coerce").fillna(0).values
             blended[col] = blended[col].values + vals * w
+        # Track coverage weight for non-null players
+        if count_present:
+            coverage_mask = sys_data[count_present[0]].notna().values
+            weight_totals = pd.Series(
+                weight_totals.values + coverage_mask.astype(float) * w,
+                index=blended.index,
+            )
 
         # IP-weighted ERA and WHIP
         ip_vals = pd.to_numeric(sys_data["ip"], errors="coerce").fillna(0).values if "ip" in sys_data.columns else 0.0
@@ -510,6 +525,14 @@ def blend_pitching(
                     sys_data[cat], errors="coerce"
                 ).fillna(0).values
         _sys_roto_vals[system] = roto_this
+
+    # Renormalize count stats by per-player coverage weight so a player covered
+    # by only some systems gets a true weighted mean rather than a
+    # weight-deflated sum. ERA/WHIP need no renormalization: they are computed
+    # below as era_numerator / ip_weights, where the blend weight cancels.
+    norm = np.maximum(weight_totals.values, 1e-9)
+    for col in numeric_count_cols:
+        blended[col] = blended[col].values / norm
 
     # Compute rate stats from numerators
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -636,7 +659,9 @@ def apply_pa_adjustment(
 
     # Scale factor: Depth Charts PA / blended PA
     # Clip to [0.3, 2.0] to prevent extreme adjustments for very new/injury-returning players
-    scale = (dc_pa_vals / blend_pa.replace(0, np.nan)).clip(0.3, 2.0)
+    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
+    # instead of NaN, which would wipe out their counting stats.
+    scale = (dc_pa_vals / blend_pa.replace(0, np.nan)).clip(0.3, 2.0).fillna(1.0)
 
     count_cols = ["hr", "rbi", "r", "sb", "h", "bb", "so"]
     for col in count_cols:
@@ -678,7 +703,9 @@ def apply_ip_adjustment(
     blend_ip  = pd.to_numeric(df["ip"], errors="coerce")
     dc_ip_vals = pd.to_numeric(df["dc_ip"], errors="coerce")
 
-    scale = (dc_ip_vals / blend_ip.replace(0, np.nan)).clip(0.2, 2.0)
+    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
+    # instead of NaN, which would wipe out their counting stats.
+    scale = (dc_ip_vals / blend_ip.replace(0, np.nan)).clip(0.2, 2.0).fillna(1.0)
 
     count_cols = ["w", "k", "sv", "hld", "bb", "er"]
     for col in count_cols:
@@ -703,6 +730,63 @@ ROS_BLEND_WEIGHTS: dict[str, float] = {
     "zipsdc_ros":       0.30,
     "depthcharts_ros":  0.20,
 }
+
+# The season blend (get_season_blended_*) relies on Steamer ROS being current.
+# Auto-refresh it from Fangraphs when the file is older than this many hours so
+# the forecast does not silently rot back toward stale (near-full-season) ROS.
+ROS_MAX_AGE_HOURS = 48
+
+
+def _refresh_steamer_ros_if_stale(max_age_hours: float = ROS_MAX_AGE_HOURS) -> None:
+    """
+    Re-import Steamer ROS batting+pitching from the Fangraphs API when the
+    cached files are older than max_age_hours. Best-effort and silent on
+    failure (the forecast still runs on the existing files).
+    """
+    import time as _time
+    try:
+        from fangraphs_importer import (
+            build_api_url, json_to_csv, save_csv_text, PROJ_DIR,
+        )
+    except Exception:
+        return
+
+    targets = [("steamerr", "bat", "steamer_ros_batting.csv"),
+               ("steamerr", "pit", "steamer_ros_pitching.csv")]
+    # Only refresh if at least one file is missing or stale.
+    stale = False
+    for _, _, fn in targets:
+        p = PROJ_DIR / fn
+        if (not p.exists()) or ((_time.time() - p.stat().st_mtime) / 3600.0 >= max_age_hours):
+            stale = True
+            break
+    if not stale:
+        return
+
+    try:
+        import json as _json, requests as _requests
+        from pathlib import Path as _Path
+        cfg = _json.loads((_Path.home() / ".ayrl_tool_config.json").read_text())
+        uuid = cfg.get("fg_uuid", "")
+        if not uuid:
+            return
+        sess = _requests.Session()
+        sess.cookies.update({"fg_uuid": uuid, "fg_is_member": "true"})
+        sess.headers.update({
+            "User-Agent": ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/122.0.0.0 Safari/537.36"),
+            "Referer": "https://www.fangraphs.com/", "Accept": "application/json",
+        })
+        for fg_type, stats, fn in targets:
+            resp = sess.get(build_api_url(fg_type, stats), timeout=30)
+            resp.raise_for_status()
+            data = resp.json()
+            if isinstance(data, list) and data:
+                txt = json_to_csv(data) if isinstance(data[0], dict) else resp.text
+                save_csv_text(txt, PROJ_DIR / fn)
+    except Exception as exc:
+        warnings.warn(f"[projections] Steamer ROS auto-refresh failed: {exc}", stacklevel=2)
 
 
 def load_ros_batting_projections(system: str) -> pd.DataFrame:
@@ -796,6 +880,12 @@ def blend_batting_ros(
                 index=blended.index,
             )
 
+    # Renormalize by per-player coverage weight so a player covered by only
+    # some systems gets a true weighted mean rather than a weight-deflated sum.
+    norm = np.maximum(weight_totals.values, 1e-9)
+    for col in numeric_cols:
+        blended[col] = blended[col].values / norm
+
     primary_system = max(weights, key=weights.get)
     primary = loaded[primary_system]
     meta_cols = [c for c in ["player_name", "team", "position"] if c in primary.columns]
@@ -866,6 +956,7 @@ def blend_pitching_ros(
     blended = all_players.copy()
     for col in numeric_count_cols:
         blended[col] = 0.0
+    weight_totals  = pd.Series(0.0, index=blended.index)
     ip_weights     = pd.Series(0.0, index=blended.index)
     era_numerator  = pd.Series(0.0, index=blended.index)
     whip_numerator = pd.Series(0.0, index=blended.index)
@@ -883,6 +974,13 @@ def blend_pitching_ros(
         for col in count_present:
             vals = pd.to_numeric(sys_data[col], errors="coerce").fillna(0).values
             blended[col] = blended[col].values + vals * w
+        # Track coverage weight for non-null players
+        if count_present:
+            coverage_mask = sys_data[count_present[0]].notna().values
+            weight_totals = pd.Series(
+                weight_totals.values + coverage_mask.astype(float) * w,
+                index=blended.index,
+            )
 
         ip_vals = pd.to_numeric(sys_data["ip"], errors="coerce").fillna(0).values if "ip" in sys_data.columns else 0.0
         ip_weights = ip_weights.values + ip_vals * w
@@ -895,6 +993,14 @@ def blend_pitching_ros(
             whip_vals = pd.to_numeric(sys_data["whip"], errors="coerce").fillna(0).values
             whip_numerator = whip_numerator.values + whip_vals * ip_vals * w
             whip_numerator = pd.Series(whip_numerator, index=blended.index)
+
+    # Renormalize count stats by per-player coverage weight so a player covered
+    # by only some systems gets a true weighted mean rather than a
+    # weight-deflated sum. ERA/WHIP need no renormalization: they are computed
+    # below as era_numerator / ip_weights, where the blend weight cancels.
+    norm = np.maximum(weight_totals.values, 1e-9)
+    for col in numeric_count_cols:
+        blended[col] = blended[col].values / norm
 
     with np.errstate(divide="ignore", invalid="ignore"):
         blended["era"]  = np.where(ip_weights > 0, era_numerator  / ip_weights, np.nan)
@@ -948,7 +1054,9 @@ def apply_pa_adjustment_ros(
     blend_pa   = pd.to_numeric(df["pa"], errors="coerce")
     dc_pa_vals = pd.to_numeric(df["dc_pa"], errors="coerce")
 
-    scale = (dc_pa_vals / blend_pa.replace(0, np.nan)).clip(0.3, 2.0)
+    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
+    # instead of NaN, which would wipe out their counting stats.
+    scale = (dc_pa_vals / blend_pa.replace(0, np.nan)).clip(0.3, 2.0).fillna(1.0)
 
     count_cols = ["hr", "rbi", "r", "sb", "h", "bb", "so"]
     for col in count_cols:
@@ -988,7 +1096,9 @@ def apply_ip_adjustment_ros(
     blend_ip   = pd.to_numeric(df["ip"], errors="coerce")
     dc_ip_vals = pd.to_numeric(df["dc_ip"], errors="coerce")
 
-    scale = (dc_ip_vals / blend_ip.replace(0, np.nan)).clip(0.2, 2.0)
+    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
+    # instead of NaN, which would wipe out their counting stats.
+    scale = (dc_ip_vals / blend_ip.replace(0, np.nan)).clip(0.2, 2.0).fillna(1.0)
 
     count_cols = ["w", "k", "sv", "hld", "bb", "er"]
     for col in count_cols:
@@ -1082,8 +1192,12 @@ def get_player_projection(
     # "Jose Ramirez" resolve to the same lookup key.
     name_lower = _normalize_input_name(player_name)
 
-    get_bat = get_blended_batting_ros if use_ros else get_blended_batting
-    get_pit = get_blended_pitching_ros if use_ros else get_blended_pitching
+    # ROS lookups use the TRUE rest-of-season feed (Steamer ROS only). The
+    # multi-system "ROS" blend re-inflates remaining playing time toward a full
+    # season for established players, which distorts mid-season SGP and trade
+    # value. _true_ros_* fall back to the blend if Steamer ROS is missing.
+    get_bat = _true_ros_batting if use_ros else get_blended_batting
+    get_pit = _true_ros_pitching if use_ros else get_blended_pitching
 
     if side in ("batting", "auto"):
         df = get_bat()
@@ -1298,29 +1412,54 @@ def get_season_blended_batting(year: Optional[int] = None, force_actuals: bool =
 
     Fetches YTD actuals (if the season has started) and ROS projections,
     then blends them into projected season totals. Falls back to pre-season
-    projections if no actuals exist.
+    projections if no actuals exist or pybaseball is not installed.
 
     Args:
         year:           season year (defaults to current year from data files)
         force_actuals:  re-download YTD stats even if cached
     """
-    from data_fetcher import fetch_fangraphs_batting_actuals
     import datetime as _dt
     yr = year or _dt.date.today().year
 
-    actuals = fetch_fangraphs_batting_actuals(year=yr, force=force_actuals)
-    ros     = get_blended_batting_ros()
+    actuals = pd.DataFrame()
+    try:
+        from data_fetcher import fetch_fangraphs_batting_actuals
+        actuals = fetch_fangraphs_batting_actuals(year=yr, force=force_actuals)
+    except ImportError:
+        pass  # pybaseball not installed; fall through to pre-season
+    except Exception as exc:
+        warnings.warn(f"[projections] Failed to fetch batting actuals: {exc}", stacklevel=2)
 
     if actuals.empty:
-        # Pre-season or fetch failed — use pre-season projections
-        warnings.warn(
-            f"[projections] No {yr} batting actuals available; "
-            "using pre-season projections.",
-            stacklevel=2,
-        )
+        # Pre-season or fetch failed; use pre-season projections
         return get_blended_batting()
 
+    ros = _true_ros_batting()
     return get_season_batting_blend(actuals, ros)
+
+
+def _true_ros_batting() -> pd.DataFrame:
+    """
+    Rest-of-season batting projection for the YTD+ROS season blend.
+
+    Uses **Steamer ROS only**: it is the one genuinely rest-of-season,
+    injury-aware system available via the Fangraphs API. The other "ROS"
+    feeds (zipsdc, fangraphsdc) actually return full-season lines, so blending
+    them in re-inflates remaining playing time to a full season and makes the
+    season blend double-count YTD. Falls back to the multi-system ROS blend
+    only if Steamer ROS is missing.
+    """
+    _refresh_steamer_ros_if_stale()
+    try:
+        steamer = load_ros_batting_projections("steamer_ros")
+        # Return Steamer's own remaining playing time as-is. Do NOT apply the
+        # ROS PA adjustment — it rescales PA toward full-season Depth Charts,
+        # which is the inflation we are trying to avoid.
+        if steamer is not None and not steamer.empty and "pa" in steamer.columns:
+            return steamer
+    except Exception as exc:
+        warnings.warn(f"[projections] Steamer ROS batting unavailable: {exc}", stacklevel=2)
+    return get_blended_batting_ros()
 
 
 def get_season_blended_pitching(year: Optional[int] = None, force_actuals: bool = False) -> pd.DataFrame:
@@ -1328,23 +1467,39 @@ def get_season_blended_pitching(year: Optional[int] = None, force_actuals: bool 
     High-level entry point for mid-season pitching projections.
 
     Fetches YTD actuals and ROS projections, blends into projected season totals.
+    Falls back to pre-season projections if no actuals exist or pybaseball
+    is not installed.
     """
-    from data_fetcher import fetch_fangraphs_pitching_actuals
     import datetime as _dt
     yr = year or _dt.date.today().year
 
-    actuals = fetch_fangraphs_pitching_actuals(year=yr, force=force_actuals)
-    ros     = get_blended_pitching_ros()
+    actuals = pd.DataFrame()
+    try:
+        from data_fetcher import fetch_fangraphs_pitching_actuals
+        actuals = fetch_fangraphs_pitching_actuals(year=yr, force=force_actuals)
+    except ImportError:
+        pass  # pybaseball not installed; fall through to pre-season
+    except Exception as exc:
+        warnings.warn(f"[projections] Failed to fetch pitching actuals: {exc}", stacklevel=2)
 
     if actuals.empty:
-        warnings.warn(
-            f"[projections] No {yr} pitching actuals available; "
-            "using pre-season projections.",
-            stacklevel=2,
-        )
         return get_blended_pitching()
 
+    ros = _true_ros_pitching()
     return get_season_pitching_blend(actuals, ros)
+
+
+def _true_ros_pitching() -> pd.DataFrame:
+    """Rest-of-season pitching projection (Steamer ROS only). See
+    _true_ros_batting for why the other 'ROS' feeds are excluded."""
+    _refresh_steamer_ros_if_stale()
+    try:
+        steamer = load_ros_pitching_projections("steamer_ros")
+        if steamer is not None and not steamer.empty and "ip" in steamer.columns:
+            return steamer
+    except Exception as exc:
+        warnings.warn(f"[projections] Steamer ROS pitching unavailable: {exc}", stacklevel=2)
+    return get_blended_pitching_ros()
 
 
 # ---------------------------------------------------------------------------

@@ -36,6 +36,7 @@ from data_fetcher import fetch_nfbc_adp, NFBC_DIR, STATCAST_DIR, IL_DIR
 from projections import (
     get_blended_batting, get_blended_pitching, get_player_projection,
     get_blended_batting_ros, get_blended_pitching_ros,
+    _true_ros_batting, _true_ros_pitching,
     _normalize_input_name,
 )
 from sgp_engine import (
@@ -128,6 +129,7 @@ class EvalResult:
     ev_verdict:         str                 # "Positive EV", "Negative EV", "Fair value", "N/A"
     opponent_impacts:   list[OpponentImpact] = field(default_factory=list)
     standings_context:  Optional[object]    = None  # StandingsContext if available
+    faab_forecast:      Optional[object]    = None  # FAABForecast if available
     projection_mode:    str                 = "full_season"  # "full_season" or "ros"
     summary_lines:      list[str]           = field(default_factory=list)
     warnings:           list[str]           = field(default_factory=list)
@@ -400,6 +402,26 @@ def _compute_closer_adjustment(closer_role: str, closer_rank: Optional[int],
 # Player evaluation
 # ---------------------------------------------------------------------------
 
+def _season_fraction_remaining(
+    today: Optional[_date] = None,
+    year: Optional[int] = None,
+) -> float:
+    """
+    Approximate fraction of the MLB regular season remaining, in [0.05, 1.0].
+
+    Uses the typical regular-season window (~Mar 26 to Sep 27). Used to scale
+    the absolute PA/IP thresholds in pa_confidence.py when evaluating with
+    rest-of-season projections.
+    """
+    today = today or _date.today()
+    yr = year or today.year
+    start = _date(yr, 3, 26)
+    end   = _date(yr, 9, 27)
+    total = (end - start).days
+    frac  = (end - today).days / total
+    return max(0.05, min(1.0, frac))
+
+
 def evaluate_player(
     player_name: str,
     all_unit_values: Optional[pd.DataFrame] = None,
@@ -488,6 +510,10 @@ def evaluate_player(
     # Playing time confidence (Phase 2 pa_confidence.py)
     try:
         from pa_confidence import assess_playing_time
+        # ROS projections carry partial-season volumes; scale the PA/IP tier
+        # thresholds by the fraction of the season left so a July ROS line
+        # isn't judged against full-season cutoffs.
+        season_frac = _season_fraction_remaining(year=year) if use_ros else 1.0
         pt_conf = assess_playing_time(
             side              = side,
             projected_pa      = pa if pa > 0 else None,
@@ -497,6 +523,7 @@ def evaluate_player(
             g                 = g  if g  > 0 else None,
             injury_risk_score = risk_score,
             position          = pos,
+            season_fraction_remaining = season_frac,
         )
         adj_pa  = pt_conf.adjusted_pa
         adj_ip  = pt_conf.adjusted_ip
@@ -820,6 +847,19 @@ def _build_summary(result: EvalResult) -> list[str]:
         math_str = f"  ({' '.join(parts)})" if len(parts) > 1 else ""
         lines.append(f"EV:  {sign}{result.ev_units:.1f} units  [{result.ev_verdict}]{math_str}")
 
+    # FAAB market bid forecast
+    if result.faab_forecast is not None:
+        fc = result.faab_forecast
+        lines.append("")
+        lines.append(f"Market bid forecast:  {fc.projected_bid} units "
+                      f"(range {fc.bid_range_low}-{fc.bid_range_high})  "
+                      f"[{fc.confidence} confidence]")
+        if fc.comps:
+            comp_parts = [f"{c.player} {c.units_bid}u" for c in fc.comps[:3]]
+            lines.append(f"  Comps: {', '.join(comp_parts)}")
+        if fc.nfbc_adp:
+            lines.append(f"  NFBC ADP: {fc.nfbc_adp:.0f} (demand score {fc.demand_score})")
+
     bidders = [o for o in result.opponent_impacts if o.likely_to_bid]
     if bidders:
         lines.append("")
@@ -883,8 +923,13 @@ def evaluate_move(
     team_balances  = _load_ayrl_team_balances()
 
     # Load unit value table (using appropriate projection set)
-    batting_df  = get_blended_batting_ros()  if use_ros else get_blended_batting()
-    pitching_df = get_blended_pitching_ros() if use_ros else get_blended_pitching()
+    # ROS trade math uses the TRUE rest-of-season feed (Steamer ROS only),
+    # not the multi-system blend. The blended "ROS" feeds (zipsdc, fangraphsdc)
+    # return near-full-season lines, which inflates established everyday
+    # players' volume and distorts trade value. This mirrors the fix already
+    # applied to season_forecast. See projections._true_ros_batting docstring.
+    batting_df  = _true_ros_batting()  if use_ros else get_blended_batting()
+    pitching_df = _true_ros_pitching() if use_ros else get_blended_pitching()
     if not batting_df.empty and not pitching_df.empty:
         unit_table = compute_all_unit_values(batting_df, pitching_df, denominators, year=year)
     else:
@@ -1030,6 +1075,76 @@ def evaluate_move(
     except Exception:
         pass
 
+    # FAAB market bid forecast (for pickups with a player_in)
+    faab_fc = None
+    if p_in and move_type == "pickup":
+        try:
+            from faab_forecast import faab_forecast as _faab_forecast
+            from bid_history import _position_tier, _is_closer
+            pos_raw = str((p_in.raw_projection or {}).get("position", ""))
+            # Auto-detect call-up: ADP inside draft range suggests the player
+            # was drafted in other formats but available on AYRL waivers,
+            # typically a prospect promotion.
+            is_callup = (
+                p_in.nfbc_adp is not None
+                and p_in.nfbc_adp < 300
+            )
+            faab_fc = _faab_forecast(
+                player_name=p_in.name,
+                unit_value=p_in.unit_value,
+                nfbc_adp=p_in.nfbc_adp,
+                position=pos_raw,
+                is_call_up=is_callup,
+                is_closer=bool(_is_closer(pos_raw)),
+                month=_date.today().month,
+            )
+        except Exception:
+            pass
+
+    # --- IL-aware move intelligence ---
+    # Check if the player being dropped is on the IL (free IL swap vs $25 drop),
+    # or if another roster player is on the IL and could be swapped instead.
+    try:
+        from roster import load_rosters
+        rosters = load_rosters(year, sync_il=True)
+        if rosters:
+            my_team = rosters.get("Trade Winds", [])
+            il_players = [
+                p for p in my_team if p.get("on_il", False)
+            ]
+
+            if p_out and player_out_name:
+                # Check if the player we're dropping is on the IL
+                out_norm = _normalize_input_name(player_out_name)
+                out_on_il = any(
+                    _normalize_input_name(p.get("player_name", "")) == out_norm
+                    for p in il_players
+                )
+                if out_on_il:
+                    warns.append(
+                        f"NOTE: {player_out_name} is on the IL. "
+                        f"This can be an IL swap ($5 fee) instead of a drop ($25)."
+                    )
+
+            if p_out and player_out_name and il_players:
+                # Check if there are OTHER IL players the user might not know about
+                out_norm = _normalize_input_name(player_out_name)
+                other_il = [
+                    p["player_name"] for p in il_players
+                    if _normalize_input_name(p.get("player_name", "")) != out_norm
+                ]
+                if other_il and not any(
+                    _normalize_input_name(p.get("player_name", "")) == out_norm
+                    for p in il_players
+                ):
+                    warns.append(
+                        f"IL roster note: {', '.join(other_il)} "
+                        f"currently on the IL. Consider an IL swap ($5) "
+                        f"instead of dropping {player_out_name} ($25)."
+                    )
+    except Exception:
+        pass
+
     result = EvalResult(
         move_type        = move_type,
         player_in        = p_in,
@@ -1042,6 +1157,7 @@ def evaluate_move(
         ev_verdict       = _ev_verdict(ev_units),
         opponent_impacts = opponent_impacts,
         standings_context = standings_ctx,
+        faab_forecast    = faab_fc,
         projection_mode  = proj_mode,
         warnings         = warns,
     )
@@ -1056,6 +1172,48 @@ def evaluate_move(
         _log_faab_sgp(result, year)
 
     return result
+
+
+def get_roster_snapshot(year: int = 2026) -> dict:
+    """
+    Return an up-to-date roster snapshot for Trade Winds with IL flags
+    synced from the MLB Stats API.
+
+    Automatically refreshes:
+      1. Current IL list (4-hour cache from MLB API)
+      2. FAAB market data (if stale)
+
+    Returns a dict with keys:
+        roster: list of player dicts (with current on_il flags)
+        il_players: list of player names currently on the IL
+        available: list of available FA dicts
+        refreshed_at: ISO timestamp
+    """
+    from roster import load_rosters, load_available_players
+    from datetime import datetime
+
+    # Load rosters with IL sync (this triggers MLB API refresh if cache > 4hrs)
+    rosters = load_rosters(year, sync_il=True) or {}
+    my_team = rosters.get("Trade Winds", [])
+    il_players = [p["player_name"] for p in my_team if p.get("on_il", False)]
+
+    # Load available FAs
+    available = load_available_players(year) or []
+
+    # Refresh FAAB market data if stale (> 12 hours)
+    try:
+        from faab_scraper import refresh_faab_market
+        refresh_faab_market(force=False)
+    except Exception:
+        pass
+
+    return {
+        "roster": my_team,
+        "il_players": il_players,
+        "available": available,
+        "all_rosters": rosters,
+        "refreshed_at": datetime.now().isoformat(),
+    }
 
 
 def _log_faab_sgp(result: EvalResult, year: int) -> None:
@@ -1123,8 +1281,13 @@ def evaluate_trade(
     nfbc_df      = _load_nfbc_adp_cache()
     il_summary   = _load_il_summary(year)
 
-    batting_df  = get_blended_batting_ros()  if use_ros else get_blended_batting()
-    pitching_df = get_blended_pitching_ros() if use_ros else get_blended_pitching()
+    # ROS trade math uses the TRUE rest-of-season feed (Steamer ROS only),
+    # not the multi-system blend. The blended "ROS" feeds (zipsdc, fangraphsdc)
+    # return near-full-season lines, which inflates established everyday
+    # players' volume and distorts trade value. This mirrors the fix already
+    # applied to season_forecast. See projections._true_ros_batting docstring.
+    batting_df  = _true_ros_batting()  if use_ros else get_blended_batting()
+    pitching_df = _true_ros_pitching() if use_ros else get_blended_pitching()
     unit_table  = (
         compute_all_unit_values(batting_df, pitching_df, denominators, year=year)
         if not batting_df.empty and not pitching_df.empty
