@@ -116,6 +116,49 @@ def fetch_year(session: requests.Session, year: int) -> dict:
     return data
 
 
+def parse_live_category_breakdown(soup) -> dict:
+    """
+    Parse the per-category breakdown tables ("Batting Breakdown" /
+    "Pitching Breakdown") on the live standings page.
+
+    The live page renders each breakdown as a leaf table containing repeated
+    sections:
+        Team | <CAT> | Pts | Dif      (header row)
+        <team> | <value> | <pts> | <dif>   (one row per team)
+
+    Returns {cat_name: [[team, value], ...]} sorted best-first (page order),
+    matching the schema of the historical standings_{year}.json files that
+    standings_context consumes. Empty dict if no breakdown tables found.
+    """
+    categories: dict[str, list] = {}
+    known_cats = set(CATEGORIES)
+
+    for table in soup.find_all("table"):
+        if table.find("table") is not None:
+            continue  # skip wrapper tables; only parse leaf tables
+        current_cat = None
+        for tr in table.find_all("tr"):
+            cells = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
+            if len(cells) >= 4 and cells[0] == "Team" and "Pts" in cells and "Dif" in cells:
+                cat = cells[1]
+                current_cat = cat if cat in known_cats else None
+                if current_cat and current_cat not in categories:
+                    categories[current_cat] = []
+                continue
+            if current_cat is None or len(cells) < 3:
+                continue
+            team = cells[0].strip()
+            try:
+                value = float(cells[1].replace(",", ""))
+            except (ValueError, AttributeError):
+                continue
+            if team:
+                categories[current_cat].append([team, value])
+
+    # Drop any category that came back empty
+    return {k: v for k, v in categories.items() if v}
+
+
 def parse_live_standings(html: str) -> dict:
     """
     Parse the CURRENT-season overall standings page.
@@ -127,9 +170,10 @@ def parse_live_standings(html: str) -> dict:
 
     Returns:
         {
-          "standings": [ {rank, team, batting_pts, pitching_pts, total_pts}, ... ],
-          "by_team":   { team: {rank, points, batting_pts, pitching_pts} },
-          "num_teams": int,
+          "standings":  [ {rank, team, batting_pts, pitching_pts, total_pts}, ... ],
+          "by_team":    { team: {rank, points, batting_pts, pitching_pts} },
+          "num_teams":  int,
+          "categories": { cat: [[team, value], ...] }  (best-first; may be {}),
         }
         Empty standings list if the overall table can't be found.
     """
@@ -148,7 +192,7 @@ def parse_live_standings(html: str) -> dict:
             overall = table
             break
     if overall is None:
-        return {"standings": [], "by_team": {}, "num_teams": 0}
+        return {"standings": [], "by_team": {}, "num_teams": 0, "categories": {}}
 
     rows = []
     for tr in overall.find_all("tr"):
@@ -174,7 +218,9 @@ def parse_live_standings(html: str) -> dict:
     by_team = {r["team"]: {"rank": r["rank"], "points": r["total_pts"],
                            "batting_pts": r["batting_pts"], "pitching_pts": r["pitching_pts"]}
                for r in rows}
-    return {"standings": rows, "by_team": by_team, "num_teams": len(rows)}
+    categories = parse_live_category_breakdown(soup)
+    return {"standings": rows, "by_team": by_team, "num_teams": len(rows),
+            "categories": categories}
 
 
 def fetch_live_standings(session: requests.Session, year: int) -> dict:
@@ -187,10 +233,46 @@ def fetch_live_standings(session: requests.Session, year: int) -> dict:
 
 
 def save_live_standings(parsed: dict, year: int) -> Path:
-    """Persist current standings to data/league_history/standings_{year}.json."""
+    """
+    Persist current standings to data/league_history/standings_{year}.json
+    in the SAME schema as the historical files (year / num_teams / standings /
+    categories), plus the live-only by_team convenience map, so
+    standings_context and the SGP engine can consume the current season
+    unchanged.
+
+    If the live parse produced no per-category breakdown, any `categories`
+    key already present in the file is PRESERVED (stale categories beat no
+    categories) and a loud warning is printed.
+    """
     LEAGUE_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     out = LEAGUE_HISTORY_DIR / f"standings_{year}.json"
-    out.write_text(json.dumps(parsed, indent=2))
+
+    doc = {
+        "year":       year,
+        "num_teams":  parsed.get("num_teams", 0),
+        "standings":  parsed.get("standings", []),
+        "by_team":    parsed.get("by_team", {}),
+        "categories": parsed.get("categories") or {},
+    }
+
+    if not doc["categories"] and out.exists():
+        try:
+            old = json.loads(out.read_text())
+            old_cats = old.get("categories") or {}
+            if old_cats:
+                doc["categories"] = old_cats
+                print(f"[standings] WARNING: live category breakdown parse came back "
+                      f"empty for {year}; preserving the previous categories snapshot "
+                      f"in {out.name} (values may be stale).")
+        except Exception as exc:
+            print(f"[standings] WARNING: could not read existing {out.name} to "
+                  f"preserve categories: {exc}")
+    if not doc["categories"]:
+        print(f"[standings] WARNING: standings_{year}.json written WITHOUT a "
+              f"'categories' key -- standings-context and the YTD+ROS forecast "
+              f"will be unavailable until a category scrape succeeds.")
+
+    out.write_text(json.dumps(doc, indent=2))
     return out
 
 

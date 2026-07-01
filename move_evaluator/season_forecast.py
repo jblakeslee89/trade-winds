@@ -355,9 +355,11 @@ def build_team_stat_lines(
             "sv":  round(pit["sv"],  1),
             "era": round(era, 3),
             "whip": round(whip, 3),
-            # Diagnostics
+            # Diagnostics / rate-stat components (used by combine_actual_and_ros)
             "_ip": round(pit["ip"], 1), "_ab": round(bat["ab"], 1),
             "_pa": round(bat["pa"], 1),
+            "_h": round(bat["h"], 1), "_er": round(pit["er"], 1),
+            "_whip_ip": round(whip_ip_sum, 1),
             "_n_hit": len(active_bat), "_n_pit": len(active_pit),
         }
 
@@ -370,6 +372,159 @@ def build_team_stat_lines(
         )
 
     return team_stats
+
+
+# ---------------------------------------------------------------------------
+# Actual team category totals (live standings scrape) + YTD+ROS combination
+# ---------------------------------------------------------------------------
+
+HISTORY_DIR = DATA_DIR / "league_history"
+
+# CBS standings category key -> internal category name
+_CBS_TO_INTERNAL = {
+    "BA": "avg", "HR": "hr", "R": "r", "RBI": "rbi", "SB": "sb",
+    "ERA": "era", "WHIP": "whip", "W": "w", "K": "k", "S": "sv",
+}
+
+# Approximate MLB regular-season window (used only to estimate the elapsed
+# fraction of the season for the AB/IP reconstruction below).
+_SEASON_START = (3, 26)   # (month, day)
+_SEASON_END   = (9, 27)
+
+
+def _season_elapsed_fraction(year: int, today=None) -> float:
+    """Fraction of the MLB regular season already played (0..1, calendar-based)."""
+    from datetime import date
+    today = today or date.today()
+    start = date(year, *_SEASON_START)
+    end   = date(year, *_SEASON_END)
+    total = (end - start).days
+    if total <= 0:
+        return 0.0
+    frac = (today - start).days / total
+    return min(max(frac, 0.0), 1.0)
+
+
+def load_actual_team_categories(year: int) -> Optional[dict]:
+    """
+    Load each team's ACTUAL category values to date from the live standings
+    snapshot (data/league_history/standings_{year}.json, `categories` key,
+    written by scrape_standings.save_live_standings).
+
+    Returns {team_name: {internal_cat: value}} for teams with all 10
+    categories present, or None if the file / categories are missing.
+    """
+    path = HISTORY_DIR / f"standings_{year}.json"
+    if not path.exists():
+        return None
+    try:
+        doc = json.loads(path.read_text())
+    except Exception:
+        return None
+
+    cats = doc.get("categories") or {}
+    out: dict[str, dict] = {}
+    for cbs_key, rows in cats.items():
+        internal = _CBS_TO_INTERNAL.get(cbs_key)
+        if internal is None:
+            continue
+        for r in rows:
+            if isinstance(r, (list, tuple)) and len(r) >= 2:
+                t, v = r[0], r[1]
+            elif isinstance(r, dict):
+                t, v = r.get("team"), r.get("value")
+            else:
+                continue
+            try:
+                out.setdefault(str(t), {})[internal] = float(v)
+            except (TypeError, ValueError):
+                continue
+
+    complete = {t: s for t, s in out.items() if len(s) == 10}
+    return complete or None
+
+
+def combine_actual_and_ros(
+    actual_cats:      dict[str, dict],
+    ros_team_stats:   dict[str, dict],
+    elapsed_fraction: float,
+) -> Optional[dict[str, dict]]:
+    """
+    Rebase the forecast on actual team totals:
+        team_final[cat] = actual_total_to_date[cat] + active-roster ROS projection[cat]
+
+    Counting stats add directly. Rate stats combine via components:
+        AVG  = (act_H  + ros_H)  / (act_AB + ros_AB)
+        ERA  = 9*(act_ER + ros_ER) / (act_IP + ros_IP)
+        WHIP = (act_WHIP*act_IP + ros_WHIP*ros_IP) / (act_IP + ros_IP)
+
+    APPROXIMATION: CBS's standings breakdown reports team AVG/ERA/WHIP as
+    rates only (no team AB or IP), so the actual denominators are
+    reconstructed from each team's own ROS totals scaled by the elapsed
+    season fraction f:
+        act_AB ~= ros_AB * f/(1-f),   act_IP ~= ros_IP * f/(1-f)
+    and the numerators follow exactly (act_H = act_AVG*act_AB, etc.).
+    The error only shifts the actual-vs-ROS blend WEIGHT slightly (a
+    second-order effect); the category values themselves are exact.
+
+    Team-name matching between the CBS standings and the CBS roster scrape is
+    exact after case/whitespace normalisation. Returns None if any ROS team
+    has no actual-category counterpart (callers should fall back to the
+    full-season-blend mode).
+    """
+    f = min(max(elapsed_fraction, 0.02), 0.95)
+    ratio = f / (1.0 - f)
+
+    norm_actual = {_clean_name(t): s for t, s in actual_cats.items()}
+
+    combined: dict[str, dict] = {}
+    for team, ros in ros_team_stats.items():
+        act = norm_actual.get(_clean_name(team))
+        if act is None:
+            warnings.warn(
+                f"[forecast] Team '{team}' not found in actual category standings; "
+                "cannot rebase forecast on actuals.",
+                stacklevel=2,
+            )
+            return None
+
+        ros_ab      = float(ros.get("_ab", 0.0))
+        ros_ip      = float(ros.get("_ip", 0.0))
+        ros_h       = float(ros.get("_h", 0.0))
+        ros_er      = float(ros.get("_er", 0.0))
+        ros_whip_ip = float(ros.get("_whip_ip", 0.0))
+
+        # Reconstructed actual denominators (see APPROXIMATION note above)
+        act_ab = ros_ab * ratio
+        act_ip = ros_ip * ratio
+        act_h       = act["avg"] * act_ab
+        act_er      = act["era"] * act_ip / 9.0
+        act_whip_ip = act["whip"] * act_ip
+
+        tot_ab = act_ab + ros_ab
+        tot_ip = act_ip + ros_ip
+        avg  = (act_h + ros_h) / tot_ab if tot_ab > 0 else 0.0
+        era  = 9.0 * (act_er + ros_er) / tot_ip if tot_ip > 0 else 9.99
+        whip = (act_whip_ip + ros_whip_ip) / tot_ip if tot_ip > 0 else 2.0
+
+        combined[team] = {
+            "hr":  round(act["hr"]  + ros.get("hr",  0.0), 1),
+            "rbi": round(act["rbi"] + ros.get("rbi", 0.0), 1),
+            "r":   round(act["r"]   + ros.get("r",   0.0), 1),
+            "sb":  round(act["sb"]  + ros.get("sb",  0.0), 1),
+            "avg": round(avg, 4),
+            "w":   round(act["w"]   + ros.get("w",   0.0), 1),
+            "k":   round(act["k"]   + ros.get("k",   0.0), 1),
+            "sv":  round(act["sv"]  + ros.get("sv",  0.0), 1),
+            "era": round(era, 3),
+            "whip": round(whip, 3),
+            # Diagnostics
+            "_ip": round(tot_ip, 1), "_ab": round(tot_ab, 1),
+            "_act_ab_est": round(act_ab, 1), "_act_ip_est": round(act_ip, 1),
+            "_n_hit": ros.get("_n_hit"), "_n_pit": ros.get("_n_pit"),
+        }
+
+    return combined
 
 
 # ---------------------------------------------------------------------------
@@ -420,12 +575,14 @@ def compute_forecast_standings(
             rank_df[f"{cat}_rank"] = np.nan
             continue
         vals = pd.to_numeric(df[cat], errors="coerce")
+        # method="average": CBS splits roto points on ties (two teams tied for
+        # 11th/12th each get 11.5), so total points per category is conserved.
         if cat in INVERSE_CATS:
             # Lower ERA/WHIP is better -> rank descending so worst (highest) = 1 pt
-            rank_df[f"{cat}_rank"] = vals.rank(method="min", ascending=False).astype(int)
+            rank_df[f"{cat}_rank"] = vals.rank(method="average", ascending=False)
         else:
             # Higher is better -> rank ascending so worst (lowest) = 1 pt
-            rank_df[f"{cat}_rank"] = vals.rank(method="min", ascending=True).astype(int)
+            rank_df[f"{cat}_rank"] = vals.rank(method="average", ascending=True)
 
     # Total points = sum of category points (higher = better standing)
     rank_cols = [f"{c}_rank" for c in all_cats if f"{c}_rank" in rank_df.columns]
@@ -469,43 +626,94 @@ def run_season_forecast(
     """
     Run the full season forecast pipeline.
 
+    Modes (recorded in metadata["mode"]):
+      - "ytd+ros":           team_final[cat] = actual team category total to
+                             date (live standings scrape) + sum of active-
+                             roster ROS projections. Requires a categories
+                             snapshot in standings_{year}.json.
+      - "full_season_blend": legacy fallback -- sums each current roster
+                             player's full-season (YTD+ROS) line. Used
+                             preseason or when category actuals are missing.
+
     Returns:
         (standings_df, metadata_dict)
         standings_df: one row per team, sorted by projected rank
-        metadata_dict: data freshness, unmatched counts, etc.
+        metadata_dict: data freshness, unmatched counts, mode, etc.
     """
     import sys
     if str(_ME_DIR) not in sys.path:
         sys.path.insert(0, str(_ME_DIR))
 
-    from projections import get_season_blended_batting, get_season_blended_pitching
-    from sgp_engine  import load_or_compute_denominators
+    from sgp_engine import load_or_compute_denominators
 
     rosters = load_fantasy_rosters(year)
     if not rosters:
         return pd.DataFrame(), {"error": "No roster file found."}
 
     print(f"[forecast] Loaded {len(rosters)} team rosters ({sum(len(v) for v in rosters.values())} total players)")
-    print("[forecast] Building projected season batting stats...")
-    batting_df  = get_season_blended_batting(year=year,  force_actuals=force_actuals)
-    print("[forecast] Building projected season pitching stats...")
-    pitching_df = get_season_blended_pitching(year=year, force_actuals=force_actuals)
 
-    print("[forecast] Aggregating team stat lines...")
-    team_stats  = build_team_stat_lines(rosters, batting_df, pitching_df)
+    mode        = "full_season_blend"
+    team_stats  = None
+    batting_df  = pd.DataFrame()
+    pitching_df = pd.DataFrame()
 
-    print("[forecast] Computing forecast standings...")
+    # --- Preferred mode: rebase on actual team category totals -------------
+    actual_cats = load_actual_team_categories(year)
+    if actual_cats:
+        try:
+            from projections import _true_ros_batting, _true_ros_pitching
+            print("[forecast] Actual category standings found; building ROS projections...")
+            batting_df  = _true_ros_batting()
+            pitching_df = _true_ros_pitching()
+            print("[forecast] Aggregating active-roster ROS stat lines...")
+            ros_team = build_team_stat_lines(rosters, batting_df, pitching_df)
+            frac     = _season_elapsed_fraction(year)
+            combined = combine_actual_and_ros(actual_cats, ros_team, frac)
+            if combined is not None:
+                team_stats = combined
+                mode = "ytd+ros"
+            else:
+                print("[forecast] Could not match all teams to actual standings; "
+                      "falling back to full-season blend.")
+        except Exception as exc:
+            warnings.warn(f"[forecast] YTD+ROS rebase failed ({exc}); "
+                          "falling back to full-season blend.", stacklevel=2)
+
+    # --- Fallback mode: per-player full-season blend ------------------------
+    if team_stats is None:
+        from projections import get_season_blended_batting, get_season_blended_pitching
+        print("[forecast] Building projected season batting stats...")
+        batting_df  = get_season_blended_batting(year=year,  force_actuals=force_actuals)
+        print("[forecast] Building projected season pitching stats...")
+        pitching_df = get_season_blended_pitching(year=year, force_actuals=force_actuals)
+        print("[forecast] Aggregating team stat lines...")
+        team_stats  = build_team_stat_lines(rosters, batting_df, pitching_df)
+
+    print(f"[forecast] Computing forecast standings (mode: {mode})...")
     denoms = load_or_compute_denominators()
     standings = compute_forecast_standings(team_stats, denoms)
 
+    def _age_hours(path: Path):
+        try:
+            import time as _time
+            return round((_time.time() - path.stat().st_mtime) / 3600.0, 1)
+        except OSError:
+            return None
+
     metadata = {
         "year":            year,
+        "mode":            mode,
         "n_teams":         len(rosters),
         "batting_players": len(batting_df) if not batting_df.empty else 0,
         "pitching_players": len(pitching_df) if not pitching_df.empty else 0,
         "generated_at":    datetime.now().isoformat(timespec="seconds"),
         "batting_source":  str(batting_df["_source"].iloc[0]) if (not batting_df.empty and "_source" in batting_df.columns) else "pre-season projections",
+        "standings_file_age_hours":       _age_hours(HISTORY_DIR / f"standings_{year}.json"),
+        "actuals_batting_age_hours":      _age_hours(DATA_DIR / "actuals" / f"batting_{year}.csv"),
+        "actuals_pitching_age_hours":     _age_hours(DATA_DIR / "actuals" / f"pitching_{year}.csv"),
     }
+    if mode == "ytd+ros":
+        metadata["season_elapsed_fraction"] = round(_season_elapsed_fraction(year), 3)
 
     return standings, metadata
 

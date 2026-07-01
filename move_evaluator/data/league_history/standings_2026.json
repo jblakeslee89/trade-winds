@@ -1,46 +1,48 @@
 {
+  "year": 2026,
+  "num_teams": 12,
   "standings": [
     {
       "rank": 1,
       "team": "Trade Winds",
-      "batting_pts": 39.0,
+      "batting_pts": 41.0,
       "pitching_pts": 44.0,
-      "total_pts": 83.0
+      "total_pts": 85.0
     },
     {
       "rank": 2,
       "team": "Stompers",
       "batting_pts": 46.0,
-      "pitching_pts": 36.0,
-      "total_pts": 82.0
-    },
-    {
-      "rank": 3,
-      "team": "Gems",
-      "batting_pts": 51.0,
-      "pitching_pts": 24.0,
-      "total_pts": 75.0
+      "pitching_pts": 36.5,
+      "total_pts": 82.5
     },
     {
       "rank": 3,
       "team": "Legacy",
-      "batting_pts": 37.5,
+      "batting_pts": 39.0,
       "pitching_pts": 37.5,
-      "total_pts": 75.0
+      "total_pts": 76.5
+    },
+    {
+      "rank": 4,
+      "team": "Gems",
+      "batting_pts": 50.0,
+      "pitching_pts": 23.0,
+      "total_pts": 73.0
     },
     {
       "rank": 5,
       "team": "Globetrotters",
-      "batting_pts": 29.5,
-      "pitching_pts": 44.0,
-      "total_pts": 73.5
+      "batting_pts": 27.5,
+      "pitching_pts": 44.5,
+      "total_pts": 72.0
     },
     {
       "rank": 6,
       "team": "Big Reds Roids",
-      "batting_pts": 36.5,
-      "pitching_pts": 33.0,
-      "total_pts": 69.5
+      "batting_pts": 36.0,
+      "pitching_pts": 35.5,
+      "total_pts": 71.5
     },
     {
       "rank": 7,
@@ -52,16 +54,16 @@
     {
       "rank": 8,
       "team": "Boulders",
-      "batting_pts": 11.0,
+      "batting_pts": 8.5,
       "pitching_pts": 53.0,
-      "total_pts": 64.0
+      "total_pts": 61.5
     },
     {
       "rank": 9,
       "team": "OGs",
-      "batting_pts": 26.0,
+      "batting_pts": 27.0,
       "pitching_pts": 32.5,
-      "total_pts": 58.5
+      "total_pts": 59.5
     },
     {
       "rank": 10,
@@ -73,54 +75,54 @@
     {
       "rank": 11,
       "team": "Yankees",
-      "batting_pts": 29.0,
-      "pitching_pts": 17.5,
-      "total_pts": 46.5
+      "batting_pts": 30.0,
+      "pitching_pts": 14.5,
+      "total_pts": 44.5
     },
     {
       "rank": 12,
       "team": "Hanover Shoes",
-      "batting_pts": 21.5,
-      "pitching_pts": 13.5,
-      "total_pts": 35.0
+      "batting_pts": 22.0,
+      "pitching_pts": 14.0,
+      "total_pts": 36.0
     }
   ],
   "by_team": {
     "Trade Winds": {
       "rank": 1,
-      "points": 83.0,
-      "batting_pts": 39.0,
+      "points": 85.0,
+      "batting_pts": 41.0,
       "pitching_pts": 44.0
     },
     "Stompers": {
       "rank": 2,
-      "points": 82.0,
+      "points": 82.5,
       "batting_pts": 46.0,
-      "pitching_pts": 36.0
-    },
-    "Gems": {
-      "rank": 3,
-      "points": 75.0,
-      "batting_pts": 51.0,
-      "pitching_pts": 24.0
+      "pitching_pts": 36.5
     },
     "Legacy": {
       "rank": 3,
-      "points": 75.0,
-      "batting_pts": 37.5,
+      "points": 76.5,
+      "batting_pts": 39.0,
       "pitching_pts": 37.5
+    },
+    "Gems": {
+      "rank": 4,
+      "points": 73.0,
+      "batting_pts": 50.0,
+      "pitching_pts": 23.0
     },
     "Globetrotters": {
       "rank": 5,
-      "points": 73.5,
-      "batting_pts": 29.5,
-      "pitching_pts": 44.0
+      "points": 72.0,
+      "batting_pts": 27.5,
+      "pitching_pts": 44.5
     },
     "Big Reds Roids": {
       "rank": 6,
-      "points": 69.5,
-      "batting_pts": 36.5,
-      "pitching_pts": 33.0
+      "points": 71.5,
+      "batting_pts": 36.0,
+      "pitching_pts": 35.5
     },
     "Bombers": {
       "rank": 7,
@@ -130,14 +132,14 @@
     },
     "Boulders": {
       "rank": 8,
-      "points": 64.0,
-      "batting_pts": 11.0,
+      "points": 61.5,
+      "batting_pts": 8.5,
       "pitching_pts": 53.0
     },
     "OGs": {
       "rank": 9,
-      "points": 58.5,
-      "batting_pts": 26.0,
+      "points": 59.5,
+      "batting_pts": 27.0,
       "pitching_pts": 32.5
     },
     "Lancers": {
@@ -148,16 +150,517 @@
     },
     "Yankees": {
       "rank": 11,
-      "points": 46.5,
-      "batting_pts": 29.0,
-      "pitching_pts": 17.5
+      "points": 44.5,
+      "batting_pts": 30.0,
+      "pitching_pts": 14.5
     },
     "Hanover Shoes": {
       "rank": 12,
-      "points": 35.0,
-      "batting_pts": 21.5,
-      "pitching_pts": 13.5
+      "points": 36.0,
+      "batting_pts": 22.0,
+      "pitching_pts": 14.0
     }
   },
-  "num_teams": 12
+  "categories": {
+    "BA": [
+      [
+        "Yankees",
+        0.268
+      ],
+      [
+        "Trade Winds",
+        0.2651
+      ],
+      [
+        "Stompers",
+        0.2585
+      ],
+      [
+        "Legacy",
+        0.2505
+      ],
+      [
+        "Globetrotters",
+        0.2504
+      ],
+      [
+        "OGs",
+        0.2499
+      ],
+      [
+        "Lancers",
+        0.248
+      ],
+      [
+        "Big Reds Roids",
+        0.2467
+      ],
+      [
+        "Gems",
+        0.2465
+      ],
+      [
+        "Hanover Shoes",
+        0.2454
+      ],
+      [
+        "Bombers",
+        0.2428
+      ],
+      [
+        "Boulders",
+        0.231
+      ]
+    ],
+    "HR": [
+      [
+        "Gems",
+        176.0
+      ],
+      [
+        "Bombers",
+        167.0
+      ],
+      [
+        "Legacy",
+        163.0
+      ],
+      [
+        "Trade Winds",
+        147.0
+      ],
+      [
+        "Big Reds Roids",
+        143.0
+      ],
+      [
+        "Stompers",
+        137.0
+      ],
+      [
+        "Lancers",
+        133.0
+      ],
+      [
+        "Yankees",
+        130.0
+      ],
+      [
+        "Globetrotters",
+        124.0
+      ],
+      [
+        "Boulders",
+        124.0
+      ],
+      [
+        "OGs",
+        123.0
+      ],
+      [
+        "Hanover Shoes",
+        113.0
+      ]
+    ],
+    "R": [
+      [
+        "Gems",
+        608.0
+      ],
+      [
+        "Stompers",
+        588.0
+      ],
+      [
+        "Legacy",
+        542.0
+      ],
+      [
+        "Big Reds Roids",
+        531.0
+      ],
+      [
+        "Bombers",
+        530.0
+      ],
+      [
+        "Yankees",
+        519.0
+      ],
+      [
+        "Trade Winds",
+        517.0
+      ],
+      [
+        "Globetrotters",
+        510.0
+      ],
+      [
+        "OGs",
+        502.0
+      ],
+      [
+        "Lancers",
+        489.0
+      ],
+      [
+        "Hanover Shoes",
+        486.0
+      ],
+      [
+        "Boulders",
+        470.0
+      ]
+    ],
+    "RBI": [
+      [
+        "Gems",
+        547.0
+      ],
+      [
+        "Bombers",
+        544.0
+      ],
+      [
+        "Stompers",
+        530.0
+      ],
+      [
+        "Legacy",
+        521.0
+      ],
+      [
+        "Big Reds Roids",
+        511.0
+      ],
+      [
+        "Lancers",
+        507.0
+      ],
+      [
+        "Trade Winds",
+        495.0
+      ],
+      [
+        "Hanover Shoes",
+        493.0
+      ],
+      [
+        "Globetrotters",
+        491.0
+      ],
+      [
+        "Yankees",
+        450.0
+      ],
+      [
+        "OGs",
+        444.0
+      ],
+      [
+        "Boulders",
+        441.0
+      ]
+    ],
+    "SB": [
+      [
+        "OGs",
+        114.0
+      ],
+      [
+        "Hanover Shoes",
+        109.0
+      ],
+      [
+        "Gems",
+        94.0
+      ],
+      [
+        "Trade Winds",
+        92.0
+      ],
+      [
+        "Stompers",
+        85.0
+      ],
+      [
+        "Globetrotters",
+        80.0
+      ],
+      [
+        "Big Reds Roids",
+        78.0
+      ],
+      [
+        "Lancers",
+        75.0
+      ],
+      [
+        "Bombers",
+        62.0
+      ],
+      [
+        "Yankees",
+        51.0
+      ],
+      [
+        "Boulders",
+        48.0
+      ],
+      [
+        "Legacy",
+        47.0
+      ]
+    ],
+    "ERA": [
+      [
+        "Boulders",
+        3.264
+      ],
+      [
+        "Trade Winds",
+        3.413
+      ],
+      [
+        "Stompers",
+        3.414
+      ],
+      [
+        "Legacy",
+        3.445
+      ],
+      [
+        "Globetrotters",
+        3.456
+      ],
+      [
+        "Bombers",
+        3.833
+      ],
+      [
+        "Big Reds Roids",
+        4.037
+      ],
+      [
+        "Yankees",
+        4.052
+      ],
+      [
+        "OGs",
+        4.162
+      ],
+      [
+        "Gems",
+        4.425
+      ],
+      [
+        "Lancers",
+        4.545
+      ],
+      [
+        "Hanover Shoes",
+        4.722
+      ]
+    ],
+    "K": [
+      [
+        "Globetrotters",
+        783.0
+      ],
+      [
+        "Boulders",
+        749.0
+      ],
+      [
+        "Legacy",
+        743.0
+      ],
+      [
+        "Trade Winds",
+        694.0
+      ],
+      [
+        "OGs",
+        680.0
+      ],
+      [
+        "Gems",
+        673.0
+      ],
+      [
+        "Bombers",
+        668.0
+      ],
+      [
+        "Lancers",
+        651.0
+      ],
+      [
+        "Big Reds Roids",
+        644.0
+      ],
+      [
+        "Hanover Shoes",
+        644.0
+      ],
+      [
+        "Yankees",
+        493.0
+      ],
+      [
+        "Stompers",
+        466.0
+      ]
+    ],
+    "S": [
+      [
+        "Stompers",
+        56.0
+      ],
+      [
+        "Trade Winds",
+        37.0
+      ],
+      [
+        "Big Reds Roids",
+        36.0
+      ],
+      [
+        "OGs",
+        29.0
+      ],
+      [
+        "Boulders",
+        24.0
+      ],
+      [
+        "Lancers",
+        22.0
+      ],
+      [
+        "Globetrotters",
+        21.0
+      ],
+      [
+        "Hanover Shoes",
+        21.0
+      ],
+      [
+        "Bombers",
+        19.0
+      ],
+      [
+        "Legacy",
+        18.0
+      ],
+      [
+        "Gems",
+        5.0
+      ],
+      [
+        "Yankees",
+        1.0
+      ]
+    ],
+    "W": [
+      [
+        "Globetrotters",
+        54.0
+      ],
+      [
+        "Boulders",
+        48.0
+      ],
+      [
+        "Big Reds Roids",
+        47.0
+      ],
+      [
+        "Gems",
+        44.0
+      ],
+      [
+        "OGs",
+        43.0
+      ],
+      [
+        "Lancers",
+        43.0
+      ],
+      [
+        "Legacy",
+        42.0
+      ],
+      [
+        "Bombers",
+        42.0
+      ],
+      [
+        "Trade Winds",
+        41.0
+      ],
+      [
+        "Hanover Shoes",
+        32.0
+      ],
+      [
+        "Stompers",
+        31.0
+      ],
+      [
+        "Yankees",
+        31.0
+      ]
+    ],
+    "WHIP": [
+      [
+        "Stompers",
+        1.1093
+      ],
+      [
+        "Boulders",
+        1.1443
+      ],
+      [
+        "Legacy",
+        1.1613
+      ],
+      [
+        "Trade Winds",
+        1.1765
+      ],
+      [
+        "Bombers",
+        1.1919
+      ],
+      [
+        "Globetrotters",
+        1.2058
+      ],
+      [
+        "Big Reds Roids",
+        1.2406
+      ],
+      [
+        "Yankees",
+        1.2512
+      ],
+      [
+        "OGs",
+        1.2529
+      ],
+      [
+        "Lancers",
+        1.287
+      ],
+      [
+        "Gems",
+        1.337
+      ],
+      [
+        "Hanover Shoes",
+        1.412
+      ]
+    ]
+  }
 }
