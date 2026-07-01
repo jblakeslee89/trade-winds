@@ -1,0 +1,220 @@
+{
+  "depth_chart": [
+    {
+      "team": "BAL",
+      "closer": "Ryan Helsley",
+      "first_in_line": "Yennier Cano",
+      "second_in_line": "Andrew Kittredge",
+      "committee": false
+    },
+    {
+      "team": "BOS",
+      "closer": "Aroldis Chapman",
+      "first_in_line": "Garrett Whitlock",
+      "second_in_line": "Justin Slaten",
+      "committee": false
+    },
+    {
+      "team": "NYY",
+      "closer": "David Bednar",
+      "first_in_line": "Fernando Cruz",
+      "second_in_line": "Camilo Doval",
+      "committee": false
+    },
+    {
+      "team": "TBR",
+      "closer": "Bryan Baker",
+      "first_in_line": "Kevin Kelly",
+      "second_in_line": "Garrett Cleavinger",
+      "committee": false
+    },
+    {
+      "team": "TOR",
+      "closer": "Louis Varland",
+      "first_in_line": "Tyler Rogers",
+      "second_in_line": "Jeff Hoffman",
+      "committee": false
+    },
+    {
+      "team": "CHW",
+      "closer": "Grant Taylor",
+      "first_in_line": "Bryan Hudson",
+      "second_in_line": "Seranthony Dom\u00ednguez",
+      "committee": true
+    },
+    {
+      "team": "CLE",
+      "closer": "Cade Smith",
+      "first_in_line": "Hunter Gaddis",
+      "second_in_line": "Tim Herrin",
+      "committee": false
+    },
+    {
+      "team": "DET",
+      "closer": "Kenley Jansen",
+      "first_in_line": "Will Vest",
+      "second_in_line": "Kyle Finnegan",
+      "committee": false
+    },
+    {
+      "team": "KCR",
+      "closer": "Alex Lange",
+      "first_in_line": "Daniel Lynch IV",
+      "second_in_line": "Lucas Erceg",
+      "committee": false
+    },
+    {
+      "team": "MIN",
+      "closer": "Yoendrys G\u00f3mez",
+      "first_in_line": "Andrew Morris",
+      "second_in_line": "Anthony Banda",
+      "committee": false
+    },
+    {
+      "team": "ATH",
+      "closer": "Hogan Harris",
+      "first_in_line": "Elvis Alvarado",
+      "second_in_line": "Justin Sterner",
+      "committee": true
+    },
+    {
+      "team": "HOU",
+      "closer": "Josh Hader",
+      "first_in_line": "Bryan King",
+      "second_in_line": "Bryan Abreu",
+      "committee": false
+    },
+    {
+      "team": "LAA",
+      "closer": "Sam Bachman",
+      "first_in_line": "Ryan Zeferjahn",
+      "second_in_line": "Chase Silseth",
+      "committee": true
+    },
+    {
+      "team": "SEA",
+      "closer": "Andr\u00e9s Mu\u00f1oz",
+      "first_in_line": "Eduard Bazardo",
+      "second_in_line": "Gabe Speier",
+      "committee": false
+    },
+    {
+      "team": "TEX",
+      "closer": "Jacob Latz",
+      "first_in_line": "Jakob Junis",
+      "second_in_line": "Peyton Gray",
+      "committee": false
+    },
+    {
+      "team": "ATL",
+      "closer": "Raisel Iglesias",
+      "first_in_line": "Robert Suarez",
+      "second_in_line": "Dylan Lee",
+      "committee": false
+    },
+    {
+      "team": "MIA",
+      "closer": "Pete Fairbanks",
+      "first_in_line": "Michael Petersen",
+      "second_in_line": "Anthony Bender",
+      "committee": false
+    },
+    {
+      "team": "NYM",
+      "closer": "Devin Williams",
+      "first_in_line": "Luke Weaver",
+      "second_in_line": "Brooks Raley",
+      "committee": false
+    },
+    {
+      "team": "PHI",
+      "closer": "Jhoan Duran",
+      "first_in_line": "Orion Kerkering",
+      "second_in_line": "Jos\u00e9 Alvarado",
+      "committee": false
+    },
+    {
+      "team": "WSN",
+      "closer": "Clayton Beeter",
+      "first_in_line": "Gus Varland",
+      "second_in_line": "Brad Lord",
+      "committee": true
+    },
+    {
+      "team": "CHC",
+      "closer": "Jacob Webb",
+      "first_in_line": "Caleb Thielbar",
+      "second_in_line": "Phil Maton",
+      "committee": true
+    },
+    {
+      "team": "CIN",
+      "closer": "Tony Santillan",
+      "first_in_line": "Tejay Antone",
+      "second_in_line": "Chase Petty",
+      "committee": false
+    },
+    {
+      "team": "MIL",
+      "closer": "Trevor Megill",
+      "first_in_line": "Abner Uribe",
+      "second_in_line": "Aaron Ashby",
+      "committee": false
+    },
+    {
+      "team": "PIT",
+      "closer": "Gregory Soto",
+      "first_in_line": "Mason Montgomery",
+      "second_in_line": "Carmen Mlodzinski",
+      "committee": false
+    },
+    {
+      "team": "STL",
+      "closer": "Riley O\u2019Brien",
+      "first_in_line": "JoJo Romero",
+      "second_in_line": "George Soriano",
+      "committee": false
+    },
+    {
+      "team": "ARI",
+      "closer": "Paul Sewald",
+      "first_in_line": "Kevin Ginkel",
+      "second_in_line": "Juan Morillo",
+      "committee": false
+    },
+    {
+      "team": "COL",
+      "closer": "Jaden Hill",
+      "first_in_line": "Antonio Senzatela",
+      "second_in_line": "Victor Vodnik",
+      "committee": true
+    },
+    {
+      "team": "LAD",
+      "closer": "Tanner Scott",
+      "first_in_line": "Alex Vesia",
+      "second_in_line": "Will Klein",
+      "committee": false
+    },
+    {
+      "team": "SDP",
+      "closer": "Mason Miller",
+      "first_in_line": "Jason Adam",
+      "second_in_line": "Adrian Morejon",
+      "committee": false
+    },
+    {
+      "team": "SFG",
+      "closer": "Caleb Kilian",
+      "first_in_line": "Ryan Walker",
+      "second_in_line": "Sam Hentges",
+      "committee": false
+    }
+  ],
+  "rankings": [],
+  "sleepers": [],
+  "injury_stashes": [],
+  "fetched_at": "2026-06-23T18:37:04.052434",
+  "depth_chart_url": "http://closermonkey.com/2015/05/04/updated-closer-depth-chart/",
+  "rankings_url": "https://closermonkey.com/category/rankings/"
+}

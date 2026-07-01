@@ -1,0 +1,5582 @@
+{
+  "ryne stanek": {
+    "player_name": "Ryne Stanek",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake bauers": {
+    "player_name": "Jake Bauers",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cole sands": {
+    "player_name": "Cole Sands",
+    "nfbc_awb_pct": 6.7,
+    "ayrl_equivalent": 6.7,
+    "awb_dollars": 67.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryan baker": {
+    "player_name": "Bryan Baker",
+    "nfbc_awb_pct": 6.1,
+    "ayrl_equivalent": 6.1,
+    "awb_dollars": 61.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lance mccullers jr.": {
+    "player_name": "Lance McCullers Jr.",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joe boyle": {
+    "player_name": "Joe Boyle",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luke raley": {
+    "player_name": "Luke Raley",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "german marquez": {
+    "player_name": "German Marquez",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jared triolo": {
+    "player_name": "Jared Triolo",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 12,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "robert gasser": {
+    "player_name": "Robert Gasser",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jordan romano": {
+    "player_name": "Jordan Romano",
+    "nfbc_awb_pct": 4.7,
+    "ayrl_equivalent": 4.7,
+    "awb_dollars": 47.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lucas erceg": {
+    "player_name": "Lucas Erceg",
+    "nfbc_awb_pct": 4.8,
+    "ayrl_equivalent": 4.8,
+    "awb_dollars": 48.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carmen mlodzinski": {
+    "player_name": "Carmen Mlodzinski",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "emerson hancock": {
+    "player_name": "Emerson Hancock",
+    "nfbc_awb_pct": 8.7,
+    "ayrl_equivalent": 8.7,
+    "awb_dollars": 87.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dominic canzone": {
+    "player_name": "Dominic Canzone",
+    "nfbc_awb_pct": 6.8,
+    "ayrl_equivalent": 6.8,
+    "awb_dollars": 68.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "owen caissie": {
+    "player_name": "Owen Caissie",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nolan schanuel": {
+    "player_name": "Nolan Schanuel",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle harrison": {
+    "player_name": "Kyle Harrison",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nasim nu\u00f1ez": {
+    "player_name": "Nasim Nu\u00f1ez",
+    "nfbc_awb_pct": 4.9,
+    "ayrl_equivalent": 4.9,
+    "awb_dollars": 49.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jordan walker": {
+    "player_name": "Jordan Walker",
+    "nfbc_awb_pct": 51.2,
+    "ayrl_equivalent": 51.2,
+    "awb_dollars": 512.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max scherzer": {
+    "player_name": "Max Scherzer",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "michael wacha": {
+    "player_name": "Michael Wacha",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "randy vasquez": {
+    "player_name": "Randy Vasquez",
+    "nfbc_awb_pct": 4.2,
+    "ayrl_equivalent": 4.2,
+    "awb_dollars": 42.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joey wiemer": {
+    "player_name": "Joey Wiemer",
+    "nfbc_awb_pct": 6.2,
+    "ayrl_equivalent": 6.2,
+    "awb_dollars": 62.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chase delauter": {
+    "player_name": "Chase DeLauter",
+    "nfbc_awb_pct": 9.4,
+    "ayrl_equivalent": 9.4,
+    "awb_dollars": 94.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eric lauer \ub77c\uc6b0\uc5b4": {
+    "player_name": "Eric Lauer \ub77c\uc6b0\uc5b4",
+    "nfbc_awb_pct": 4.3,
+    "ayrl_equivalent": 4.3,
+    "awb_dollars": 43.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "colt keith 3b det": {
+    "player_name": "Colt Keith 3B DET",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brett baty 3b nym": {
+    "player_name": "Brett Baty 3B NYM",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "coby mayo 3b bal": {
+    "player_name": "Coby Mayo 3B BAL",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "josh h. smith ss tex": {
+    "player_name": "Josh H. Smith SS TEX",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "marcelo mayer ss bos": {
+    "player_name": "Marcelo Mayer SS BOS",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryan o\u2019hearn 1b pit": {
+    "player_name": "Ryan O\u2019Hearn 1B PIT",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cam smith 3b hou": {
+    "player_name": "Cam Smith 3B HOU",
+    "nfbc_awb_pct": 3.2,
+    "ayrl_equivalent": 3.2,
+    "awb_dollars": 32.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tj friedl cf cin": {
+    "player_name": "TJ Friedl CF CIN",
+    "nfbc_awb_pct": 3.1,
+    "ayrl_equivalent": 3.1,
+    "awb_dollars": 31.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "matt wallner lf min": {
+    "player_name": "Matt Wallner LF MIN",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake burger 3b tex": {
+    "player_name": "Jake Burger 3B TEX",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nolan schanuel 1b laa": {
+    "player_name": "Nolan Schanuel 1B LAA",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "josh jung 3b tex": {
+    "player_name": "Josh Jung 3B TEX",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joshua lowe rf laa": {
+    "player_name": "Joshua Lowe RF LAA",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andres gimenez 2b tor": {
+    "player_name": "Andres Gimenez 2B TOR",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carson williams ss tb": {
+    "player_name": "Carson Williams SS TB",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dominic canzone lf sea": {
+    "player_name": "Dominic Canzone LF SEA",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max muncy ss ath": {
+    "player_name": "Max Muncy SS ATH",
+    "nfbc_awb_pct": 1.4,
+    "ayrl_equivalent": 1.4,
+    "awb_dollars": 14.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jesus sanchez rf tor": {
+    "player_name": "Jesus Sanchez RF TOR",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tj rumfield 3b col": {
+    "player_name": "TJ Rumfield 3B COL",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chase meidroth ss chw": {
+    "player_name": "Chase Meidroth SS CHW",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cole young ss sea": {
+    "player_name": "Cole Young SS SEA",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kody clemens 1b min": {
+    "player_name": "Kody Clemens 1B MIN",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "c.j. kayfus 1b cle": {
+    "player_name": "C.J. Kayfus 1B CLE",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake mccarthy rf col": {
+    "player_name": "Jake McCarthy RF COL",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake bauers rf mil": {
+    "player_name": "Jake Bauers RF MIL",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max meyer sp mia": {
+    "player_name": "Max Meyer SP MIA",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brayan bello sp bos": {
+    "player_name": "Brayan Bello SP BOS",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cristian javier sp hou": {
+    "player_name": "Cristian Javier SP HOU",
+    "nfbc_awb_pct": 3.9,
+    "ayrl_equivalent": 3.9,
+    "awb_dollars": 39.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "parker messick p cle": {
+    "player_name": "Parker Messick P CLE",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "corbin burnessp ari": {
+    "player_name": "Corbin BurnesSP ARI",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mick abel p min": {
+    "player_name": "Mick Abel P MIN",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "justin steelesp chc": {
+    "player_name": "Justin SteeleSP CHC",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luis severino sp ath": {
+    "player_name": "Luis Severino SP ATH",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jose soriano rp laa": {
+    "player_name": "Jose Soriano RP LAA",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chad patrick p mil": {
+    "player_name": "Chad Patrick P MIL",
+    "nfbc_awb_pct": 3.2,
+    "ayrl_equivalent": 3.2,
+    "awb_dollars": 32.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cade cavalli sp was": {
+    "player_name": "Cade Cavalli SP WAS",
+    "nfbc_awb_pct": 3.2,
+    "ayrl_equivalent": 3.2,
+    "awb_dollars": 32.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "will warren p nyy": {
+    "player_name": "Will Warren P NYY",
+    "nfbc_awb_pct": 3.1,
+    "ayrl_equivalent": 3.1,
+    "awb_dollars": 31.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "matthew liberatore sp stl": {
+    "player_name": "Matthew Liberatore SP STL",
+    "nfbc_awb_pct": 3.1,
+    "ayrl_equivalent": 3.1,
+    "awb_dollars": 31.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "clay holmes rp nym": {
+    "player_name": "Clay Holmes RP NYM",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick martinez rp tb": {
+    "player_name": "Nick Martinez RP TB",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dustin may sp stl": {
+    "player_name": "Dustin May SP STL",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "reid detmers sp laa": {
+    "player_name": "Reid Detmers SP LAA",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "rhett lowder sp cin": {
+    "player_name": "Rhett Lowder SP CIN",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle harrison sp mil": {
+    "player_name": "Kyle Harrison SP MIL",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "taj bradley sp min": {
+    "player_name": "Taj Bradley SP MIN",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "justin verlander sp det": {
+    "player_name": "Justin Verlander SP DET",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "zach eflin sp bal": {
+    "player_name": "Zach Eflin SP BAL",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "slade cecconi sp cle": {
+    "player_name": "Slade Cecconi SP CLE",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brandon sproat sp mil": {
+    "player_name": "Brandon Sproat SP MIL",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max scherzer sp tor": {
+    "player_name": "Max Scherzer SP TOR",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eduardo rodriguez sp ari": {
+    "player_name": "Eduardo Rodriguez SP ARI",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "didier fuentes p atl": {
+    "player_name": "Didier Fuentes P ATL",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "zack littell sp was": {
+    "player_name": "Zack Littell SP WAS",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryce elder sp atl": {
+    "player_name": "Bryce Elder SP ATL",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mike soroka sp ari": {
+    "player_name": "Mike Soroka SP ARI",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joe boyle sp tb": {
+    "player_name": "Joe Boyle SP TB",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "steven matz sp tb": {
+    "player_name": "Steven Matz SP TB",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "anthony kay rp chw": {
+    "player_name": "Anthony Kay RP CHW",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eric lauer sp tor": {
+    "player_name": "Eric Lauer SP TOR",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "clayton beeter rp was": {
+    "player_name": "Clayton Beeter RP WAS",
+    "nfbc_awb_pct": 3.1,
+    "ayrl_equivalent": 3.1,
+    "awb_dollars": 31.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lucas erceg rp kc": {
+    "player_name": "Lucas Erceg RP KC",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "taylor rogers rp min": {
+    "player_name": "Taylor Rogers RP MIN",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "paul sewald rp ari": {
+    "player_name": "Paul Sewald RP ARI",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "hogan harris rp ath": {
+    "player_name": "Hogan Harris RP ATH",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "victor vodnik rp col": {
+    "player_name": "Victor Vodnik RP COL",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jordan romano rp laa": {
+    "player_name": "Jordan Romano RP LAA",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 1,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mickey moniak\u00a0rf\u00a0\u00a0col": {
+    "player_name": "Mickey Moniak\u00a0RF\u00a0\u00a0COL",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "caleb durbin\u00a03b\u00a0\u00a0mil": {
+    "player_name": "Caleb Durbin\u00a03B\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 3.9,
+    "ayrl_equivalent": 3.9,
+    "awb_dollars": 39.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake burger\u00a01b\u00a0\u00a0tex": {
+    "player_name": "Jake Burger\u00a01B\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "j.p. crawford\u00a0ss\u00a0\u00a0sea": {
+    "player_name": "J.P. Crawford\u00a0SS\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 3.6,
+    "ayrl_equivalent": 3.6,
+    "awb_dollars": 36.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gabriel moreno\u00a0c\u00a0\u00a0ari": {
+    "player_name": "Gabriel Moreno\u00a0C\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler stephenson\u00a0c\u00a0\u00a0cin": {
+    "player_name": "Tyler Stephenson\u00a0C\u00a0\u00a0CIN",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "harrison bader\u00a0cf\u00a0\u00a0phi": {
+    "player_name": "Harrison Bader\u00a0CF\u00a0\u00a0PHI",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sal stewart\u00a01b\u00a0\u00a0cin": {
+    "player_name": "Sal Stewart\u00a01B\u00a0\u00a0CIN",
+    "nfbc_awb_pct": 2.5,
+    "ayrl_equivalent": 2.5,
+    "awb_dollars": 25.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "daylen lile\u00a0rf\u00a0\u00a0was": {
+    "player_name": "Daylen Lile\u00a0RF\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryce eldridge\u00a01b\u00a0\u00a0sf": {
+    "player_name": "Bryce Eldridge\u00a01B\u00a0\u00a0SF",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "romy gonzalez\u00a01b\u00a0\u00a0bos": {
+    "player_name": "Romy Gonzalez\u00a01B\u00a0\u00a0BOS",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ha-seong kim\u00a0ss\u00a0\u00a0atl": {
+    "player_name": "Ha-seong Kim\u00a0SS\u00a0\u00a0ATL",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake mangum\u00a0lf\u00a0\u00a0tb": {
+    "player_name": "Jake Mangum\u00a0LF\u00a0\u00a0TB",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jared triolo\u00a0ss\u00a0\u00a0pit": {
+    "player_name": "Jared Triolo\u00a0SS\u00a0\u00a0PIT",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chase meidroth\u00a0ss\u00a0\u00a0chw": {
+    "player_name": "Chase Meidroth\u00a0SS\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "josh bell\u00a0dh\u00a0\u00a0was": {
+    "player_name": "Josh Bell\u00a0DH\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brandon marsh\u00a0cf\u00a0\u00a0phi": {
+    "player_name": "Brandon Marsh\u00a0CF\u00a0\u00a0PHI",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "moises ballesteros\u00a0dh\u00a0\u00a0chc": {
+    "player_name": "Moises Ballesteros\u00a0DH\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "patrick bailey\u00a0c\u00a0\u00a0sf": {
+    "player_name": "Patrick Bailey\u00a0C\u00a0\u00a0SF",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kody clemens\u00a01b\u00a0\u00a0min": {
+    "player_name": "Kody Clemens\u00a01B\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 0.9,
+    "ayrl_equivalent": 0.9,
+    "awb_dollars": 9.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carter jensen\u00a0dh\u00a0\u00a0kc": {
+    "player_name": "Carter Jensen\u00a0DH\u00a0\u00a0KC",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "otto kemp\u00a03b\u00a0\u00a0phi": {
+    "player_name": "Otto Kemp\u00a03B\u00a0\u00a0PHI",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dominic canzone\u00a0rf\u00a0\u00a0sea": {
+    "player_name": "Dominic Canzone\u00a0RF\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "thomas saggese\u00a02b\u00a0\u00a0stl": {
+    "player_name": "Thomas Saggese\u00a02B\u00a0\u00a0STL",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "austin martin\u00a0lf\u00a0\u00a0min": {
+    "player_name": "Austin Martin\u00a0LF\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "zach cole\u00a0rf\u00a0\u00a0hou": {
+    "player_name": "Zach Cole\u00a0RF\u00a0\u00a0HOU",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eduardo rodriguez\u00a0sp\u00a0\u00a0ari": {
+    "player_name": "Eduardo Rodriguez\u00a0SP\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "patrick corbin\u00a0sp\u00a0\u00a0tex": {
+    "player_name": "Patrick Corbin\u00a0SP\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "connelly early\u00a0sp\u00a0\u00a0bos": {
+    "player_name": "Connelly Early\u00a0SP\u00a0\u00a0BOS",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "michael mcgreevy\u00a0sp\u00a0\u00a0stl": {
+    "player_name": "Michael McGreevy\u00a0SP\u00a0\u00a0STL",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jason alexander\u00a0sp\u00a0\u00a0hou": {
+    "player_name": "Jason Alexander\u00a0SP\u00a0\u00a0HOU",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryan weathers\u00a0sp\u00a0\u00a0mia": {
+    "player_name": "Ryan Weathers\u00a0SP\u00a0\u00a0MIA",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joey cantillo\u00a0rp\u00a0\u00a0cle": {
+    "player_name": "Joey Cantillo\u00a0RP\u00a0\u00a0CLE",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chad patrick\u00a0sp\u00a0\u00a0mil": {
+    "player_name": "Chad Patrick\u00a0SP\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 1.4,
+    "ayrl_equivalent": 1.4,
+    "awb_dollars": 14.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "trey yesavage\u00a0sp\u00a0\u00a0tor": {
+    "player_name": "Trey Yesavage\u00a0SP\u00a0\u00a0TOR",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "simeon woods richardson\u00a0sp\u00a0\u00a0min": {
+    "player_name": "Simeon Woods Richardson\u00a0SP\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler wells\u00a0sp\u00a0\u00a0bal": {
+    "player_name": "Tyler Wells\u00a0SP\u00a0\u00a0BAL",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "stephen kolek\u00a0sp\u00a0\u00a0kc": {
+    "player_name": "Stephen Kolek\u00a0SP\u00a0\u00a0KC",
+    "nfbc_awb_pct": 0.9,
+    "ayrl_equivalent": 0.9,
+    "awb_dollars": 9.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "connelly early": {
+    "player_name": "Connelly Early",
+    "nfbc_awb_pct": 0.26,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 2.59,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "trey yesavage": {
+    "player_name": "Trey Yesavage",
+    "nfbc_awb_pct": 0.26,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 2.62,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "simeon woods richardson": {
+    "player_name": "Simeon Woods Richardson",
+    "nfbc_awb_pct": 0.36,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.56,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryan weathers": {
+    "player_name": "Ryan Weathers",
+    "nfbc_awb_pct": 0.38,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.78,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "patrick corbin": {
+    "player_name": "Patrick Corbin",
+    "nfbc_awb_pct": 0.38,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.81,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chad patrick": {
+    "player_name": "Chad Patrick",
+    "nfbc_awb_pct": 0.39,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.92,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler wells": {
+    "player_name": "Tyler Wells",
+    "nfbc_awb_pct": 0.39,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.93,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "stephen kolek": {
+    "player_name": "Stephen Kolek",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.98,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joey cantillo": {
+    "player_name": "Joey Cantillo",
+    "nfbc_awb_pct": 0.41,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.09,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eduardo rodriguez": {
+    "player_name": "Eduardo Rodriguez",
+    "nfbc_awb_pct": 0.41,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.13,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "michael mcgreevy": {
+    "player_name": "Michael McGreevy",
+    "nfbc_awb_pct": 0.42,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.21,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jason alexander": {
+    "player_name": "Jason Alexander",
+    "nfbc_awb_pct": 0.43,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.27,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "shawn armstrong\u00a0rp\u00a0\u00a0tex": {
+    "player_name": "Shawn Armstrong\u00a0RP\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andrew kittredge\u00a0rp\u00a0\u00a0chc": {
+    "player_name": "Andrew Kittredge\u00a0RP\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jordan leasure\u00a0rp\u00a0\u00a0chw": {
+    "player_name": "Jordan Leasure\u00a0RP\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "keegan akin\u00a0rp\u00a0\u00a0bal": {
+    "player_name": "Keegan Akin\u00a0RP\u00a0\u00a0BAL",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "phil maton\u00a0rp\u00a0\u00a0tex": {
+    "player_name": "Phil Maton\u00a0RP\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "riley o\u2019brien\u00a0rp\u00a0\u00a0stl": {
+    "player_name": "Riley O\u2019Brien\u00a0RP\u00a0\u00a0STL",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 26,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryan o\u2019hearn\u00a01b\u00a0\u00a0pit": {
+    "player_name": "Ryan O\u2019Hearn\u00a01B\u00a0\u00a0PIT",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake burger\u00a03b\u00a0\u00a0tex": {
+    "player_name": "Jake Burger\u00a03B\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "colt emerson\u00a0ss\u00a0\u00a0sea": {
+    "player_name": "Colt Emerson\u00a0SS\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cole young\u00a0ss\u00a0\u00a0sea": {
+    "player_name": "Cole Young\u00a0SS\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dominic canzone\u00a0lf\u00a0\u00a0sea": {
+    "player_name": "Dominic Canzone\u00a0LF\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 3.2,
+    "ayrl_equivalent": 3.2,
+    "awb_dollars": 32.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dillon dingler\u00a0c\u00a0\u00a0det": {
+    "player_name": "Dillon Dingler\u00a0C\u00a0\u00a0DET",
+    "nfbc_awb_pct": 3.6,
+    "ayrl_equivalent": 3.6,
+    "awb_dollars": 36.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andres gimenez\u00a02b\u00a0\u00a0tor": {
+    "player_name": "Andres Gimenez\u00a02B\u00a0\u00a0TOR",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "victor scott ii\u00a0of\u00a0\u00a0stl": {
+    "player_name": "Victor Scott II\u00a0OF\u00a0\u00a0STL",
+    "nfbc_awb_pct": 2.4,
+    "ayrl_equivalent": 2.4,
+    "awb_dollars": 24.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "charlie condon\u00a0rf\u00a0\u00a0col": {
+    "player_name": "Charlie Condon\u00a0RF\u00a0\u00a0COL",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brady house\u00a03b\u00a0\u00a0was": {
+    "player_name": "Brady House\u00a03B\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tj rumfield\u00a03b\u00a0\u00a0col": {
+    "player_name": "TJ Rumfield\u00a03B\u00a0\u00a0COL",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nolan gorman\u00a02b\u00a0\u00a0stl": {
+    "player_name": "Nolan Gorman\u00a02B\u00a0\u00a0STL",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jesus sanchez\u00a0rf\u00a0\u00a0tor": {
+    "player_name": "Jesus Sanchez\u00a0RF\u00a0\u00a0TOR",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jordan walker\u00a0rf\u00a0\u00a0stl": {
+    "player_name": "Jordan Walker\u00a0RF\u00a0\u00a0STL",
+    "nfbc_awb_pct": 3.2,
+    "ayrl_equivalent": 3.2,
+    "awb_dollars": 32.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick gonzales\u00a02b\u00a0\u00a0pit": {
+    "player_name": "Nick Gonzales\u00a02B\u00a0\u00a0PIT",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "josh bell\u00a0dh\u00a0\u00a0min": {
+    "player_name": "Josh Bell\u00a0DH\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 2.4,
+    "ayrl_equivalent": 2.4,
+    "awb_dollars": 24.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake mccarthy\u00a0rf\u00a0\u00a0col": {
+    "player_name": "Jake McCarthy\u00a0RF\u00a0\u00a0COL",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "garrett mitchell\u00a0cf\u00a0\u00a0mil": {
+    "player_name": "Garrett Mitchell\u00a0CF\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jorge soler\u00a0dh\u00a0\u00a0laa": {
+    "player_name": "Jorge Soler\u00a0DH\u00a0\u00a0LAA",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nasim nunez\u00a0ss\u00a0\u00a0was": {
+    "player_name": "Nasim Nunez\u00a0SS\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cooper pratt\u00a0ss\u00a0\u00a0mil": {
+    "player_name": "Cooper Pratt\u00a0SS\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake bauers\u00a0rf\u00a0\u00a0mil": {
+    "player_name": "Jake Bauers\u00a0RF\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "alex freeland\u00a0ss\u00a0\u00a0lad": {
+    "player_name": "Alex Freeland\u00a0SS\u00a0\u00a0LAD",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luke raley\u00a0rf\u00a0\u00a0sea": {
+    "player_name": "Luke Raley\u00a0RF\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "david hamilton\u00a0ss\u00a0\u00a0mil": {
+    "player_name": "David Hamilton\u00a0SS\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mauricio dubon\u00a02b\u00a0\u00a0atl": {
+    "player_name": "Mauricio Dubon\u00a02B\u00a0\u00a0ATL",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joseph ortiz\u00a02b\u00a0\u00a0mil": {
+    "player_name": "Joseph Ortiz\u00a02B\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "liam hicks\u00a0c\u00a0\u00a0mia": {
+    "player_name": "Liam Hicks\u00a0C\u00a0\u00a0MIA",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sam antonacci\u00a0ss\u00a0\u00a0chw": {
+    "player_name": "Sam Antonacci\u00a0SS\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "james tibbs\u00a0rf\u00a0\u00a0lad": {
+    "player_name": "James Tibbs\u00a0RF\u00a0\u00a0LAD",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joey wiemer\u00a0cf\u00a0\u00a0was": {
+    "player_name": "Joey Wiemer\u00a0CF\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jose fernandez\u00a0ss\u00a0\u00a0ari": {
+    "player_name": "Jose Fernandez\u00a0SS\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle isbel\u00a0cf\u00a0\u00a0kc": {
+    "player_name": "Kyle Isbel\u00a0CF\u00a0\u00a0KC",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "oswald peraza\u00a03b\u00a0\u00a0laa": {
+    "player_name": "Oswald Peraza\u00a03B\u00a0\u00a0LAA",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gary sanchez\u00a0c\u00a0\u00a0mil": {
+    "player_name": "Gary Sanchez\u00a0C\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick fortes\u00a0c\u00a0\u00a0tb": {
+    "player_name": "Nick Fortes\u00a0C\u00a0\u00a0TB",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "javier sanoja\u00a0ss\u00a0\u00a0mia": {
+    "player_name": "Javier Sanoja\u00a0SS\u00a0\u00a0MIA",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake irvin": {
+    "player_name": "Jake Irvin",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "reid detmers": {
+    "player_name": "Reid Detmers",
+    "nfbc_awb_pct": 0.45,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.47,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "adrian houser": {
+    "player_name": "Adrian Houser",
+    "nfbc_awb_pct": 0.35,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.51,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "landen roupp": {
+    "player_name": "Landen Roupp",
+    "nfbc_awb_pct": 3.6,
+    "ayrl_equivalent": 3.6,
+    "awb_dollars": 36.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eric lauer": {
+    "player_name": "Eric Lauer",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "janson junk": {
+    "player_name": "Janson Junk",
+    "nfbc_awb_pct": 0.38,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.82,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "randy v\u00e1squez": {
+    "player_name": "Randy V\u00e1squez",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "taj bradley": {
+    "player_name": "Taj Bradley",
+    "nfbc_awb_pct": 7.9,
+    "ayrl_equivalent": 7.9,
+    "awb_dollars": 79.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "rhett lowder": {
+    "player_name": "Rhett Lowder",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 12,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick martinez": {
+    "player_name": "Nick Martinez",
+    "nfbc_awb_pct": 0.39,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.92,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jos\u00e9 suarez": {
+    "player_name": "Jos\u00e9 Suarez",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.05,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "erick fedde": {
+    "player_name": "Erick Fedde",
+    "nfbc_awb_pct": 0.41,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.07,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryce elder": {
+    "player_name": "Bryce Elder",
+    "nfbc_awb_pct": 5.5,
+    "ayrl_equivalent": 5.5,
+    "awb_dollars": 55.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andre pallante": {
+    "player_name": "Andre Pallante",
+    "nfbc_awb_pct": 6.4,
+    "ayrl_equivalent": 6.4,
+    "awb_dollars": 64.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick martinez\u00a0rp\u00a0\u00a0tb": {
+    "player_name": "Nick Martinez\u00a0RP\u00a0\u00a0TB",
+    "nfbc_awb_pct": 3.9,
+    "ayrl_equivalent": 3.9,
+    "awb_dollars": 39.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "reid detmers\u00a0sp\u00a0\u00a0laa": {
+    "player_name": "Reid Detmers\u00a0SP\u00a0\u00a0LAA",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "rhett lowder\u00a0sp\u00a0\u00a0cin": {
+    "player_name": "Rhett Lowder\u00a0SP\u00a0\u00a0CIN",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "taj bradley\u00a0sp\u00a0\u00a0min": {
+    "player_name": "Taj Bradley\u00a0SP\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle harrison\u00a0sp\u00a0\u00a0mil": {
+    "player_name": "Kyle Harrison\u00a0SP\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max scherzer\u00a0sp\u00a0\u00a0tor": {
+    "player_name": "Max Scherzer\u00a0SP\u00a0\u00a0TOR",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eric lauer\u00a0sp\u00a0\u00a0tor": {
+    "player_name": "Eric Lauer\u00a0SP\u00a0\u00a0TOR",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "michael mcgreevy\u00a0p\u00a0\u00a0stl": {
+    "player_name": "Michael McGreevy\u00a0P\u00a0\u00a0STL",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryce elder\u00a0sp\u00a0\u00a0atl": {
+    "player_name": "Bryce Elder\u00a0SP\u00a0\u00a0ATL",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joe boyle\u00a0sp\u00a0\u00a0tb": {
+    "player_name": "Joe Boyle\u00a0SP\u00a0\u00a0TB",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "landen roupp\u00a0p\u00a0\u00a0sf": {
+    "player_name": "Landen Roupp\u00a0P\u00a0\u00a0SF",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "randy vasquez\u00a0rp\u00a0\u00a0sd": {
+    "player_name": "Randy Vasquez\u00a0RP\u00a0\u00a0SD",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "adrian houser\u00a0sp\u00a0\u00a0sf": {
+    "player_name": "Adrian Houser\u00a0SP\u00a0\u00a0SF",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "emerson hancock\u00a0sp\u00a0\u00a0sea": {
+    "player_name": "Emerson Hancock\u00a0SP\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lance mccullers\u00a0sp\u00a0\u00a0hou": {
+    "player_name": "Lance McCullers\u00a0SP\u00a0\u00a0HOU",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carmen mlodzinski\u00a0rp\u00a0\u00a0pit": {
+    "player_name": "Carmen Mlodzinski\u00a0RP\u00a0\u00a0PIT",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jose suarez\u00a0sp\u00a0\u00a0atl": {
+    "player_name": "Jose Suarez\u00a0SP\u00a0\u00a0ATL",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "erick fedde\u00a0sp\u00a0\u00a0chw": {
+    "player_name": "Erick Fedde\u00a0SP\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "janson junk\u00a0rp\u00a0\u00a0mia": {
+    "player_name": "Janson Junk\u00a0RP\u00a0\u00a0MIA",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake irvin\u00a0sp\u00a0\u00a0was": {
+    "player_name": "Jake Irvin\u00a0SP\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andre pallante\u00a0rp\u00a0\u00a0stl": {
+    "player_name": "Andre Pallante\u00a0RP\u00a0\u00a0STL",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "clayton beeter\u00a0rp\u00a0\u00a0was": {
+    "player_name": "Clayton Beeter\u00a0RP\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "paul sewald\u00a0rp\u00a0\u00a0ari": {
+    "player_name": "Paul Sewald\u00a0RP\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lucas erceg\u00a0rp\u00a0\u00a0kc": {
+    "player_name": "Lucas Erceg\u00a0RP\u00a0\u00a0KC",
+    "nfbc_awb_pct": 2.4,
+    "ayrl_equivalent": 2.4,
+    "awb_dollars": 24.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jordan romano\u00a0rp\u00a0\u00a0laa": {
+    "player_name": "Jordan Romano\u00a0RP\u00a0\u00a0LAA",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "edwin uceta\u00a0rp\u00a0\u00a0tb": {
+    "player_name": "Edwin Uceta\u00a0RP\u00a0\u00a0TB",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "camilo doval\u00a0rp\u00a0\u00a0nyy": {
+    "player_name": "Camilo Doval\u00a0RP\u00a0\u00a0NYY",
+    "nfbc_awb_pct": 1.4,
+    "ayrl_equivalent": 1.4,
+    "awb_dollars": 14.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "matt strahm\u00a0rp\u00a0\u00a0kc": {
+    "player_name": "Matt Strahm\u00a0RP\u00a0\u00a0KC",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "aaron ashby\u00a0sp\u00a0\u00a0mil": {
+    "player_name": "Aaron Ashby\u00a0SP\u00a0\u00a0MIL",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryan king\u00a0p\u00a0\u00a0hou": {
+    "player_name": "Bryan King\u00a0P\u00a0\u00a0HOU",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cole sands\u00a0rp\u00a0\u00a0min": {
+    "player_name": "Cole Sands\u00a0RP\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryne stanek\u00a0rp\u00a0\u00a0stl": {
+    "player_name": "Ryne Stanek\u00a0RP\u00a0\u00a0STL",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gregory soto\u00a0rp\u00a0\u00a0pit": {
+    "player_name": "Gregory Soto\u00a0RP\u00a0\u00a0PIT",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mark leiter\u00a0rp\u00a0\u00a0ath": {
+    "player_name": "Mark Leiter\u00a0RP\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "erik sabrowski\u00a0p\u00a0\u00a0cle": {
+    "player_name": "Erik Sabrowski\u00a0P\u00a0\u00a0CLE",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "a.j. blubaugh\u00a0p\u00a0\u00a0hou": {
+    "player_name": "A.J. Blubaugh\u00a0P\u00a0\u00a0HOU",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryan baker\u00a0rp\u00a0\u00a0tb": {
+    "player_name": "Bryan Baker\u00a0RP\u00a0\u00a0TB",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "noah schultz": {
+    "player_name": "Noah Schultz",
+    "nfbc_awb_pct": 15.0,
+    "ayrl_equivalent": 15.0,
+    "awb_dollars": 150.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "caleb thielbar": {
+    "player_name": "Caleb Thielbar",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brad keller": {
+    "player_name": "Brad Keller",
+    "nfbc_awb_pct": 5.2,
+    "ayrl_equivalent": 5.2,
+    "awb_dollars": 52.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dean kremer": {
+    "player_name": "Dean Kremer",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sam antonacci": {
+    "player_name": "Sam Antonacci",
+    "nfbc_awb_pct": 4.4,
+    "ayrl_equivalent": 4.4,
+    "awb_dollars": 44.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "enyel de los santos": {
+    "player_name": "Enyel De Los Santos",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "louis varland": {
+    "player_name": "Louis Varland",
+    "nfbc_awb_pct": 2.4,
+    "ayrl_equivalent": 2.4,
+    "awb_dollars": 24.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "spencer arrighetti": {
+    "player_name": "Spencer Arrighetti",
+    "nfbc_awb_pct": 10.7,
+    "ayrl_equivalent": 10.7,
+    "awb_dollars": 107.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "oswald peraza": {
+    "player_name": "Oswald Peraza",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "everson pereira": {
+    "player_name": "Everson Pereira",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chase dollander": {
+    "player_name": "Chase Dollander",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jack kochanowicz": {
+    "player_name": "Jack Kochanowicz",
+    "nfbc_awb_pct": 0.9,
+    "ayrl_equivalent": 0.9,
+    "awb_dollars": 9.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "daniel schneemann": {
+    "player_name": "Daniel Schneemann",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "alex vesia": {
+    "player_name": "Alex Vesia",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joel kuhnel": {
+    "player_name": "Joel Kuhnel",
+    "nfbc_awb_pct": 4.8,
+    "ayrl_equivalent": 4.8,
+    "awb_dollars": 48.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jeremiah jackson": {
+    "player_name": "Jeremiah Jackson",
+    "nfbc_awb_pct": 5.1,
+    "ayrl_equivalent": 5.1,
+    "awb_dollars": 51.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tanner scott": {
+    "player_name": "Tanner Scott",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dominic smith": {
+    "player_name": "Dominic Smith",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dalton rushing": {
+    "player_name": "Dalton Rushing",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "connor norby": {
+    "player_name": "Connor Norby",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andrew benintendi": {
+    "player_name": "Andrew Benintendi",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake cronenworth": {
+    "player_name": "Jake Cronenworth",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "walbert urena": {
+    "player_name": "Walbert Urena",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ildemaro vargas": {
+    "player_name": "Ildemaro Vargas",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jos\u00e9 soriano": {
+    "player_name": "Jos\u00e9 Soriano",
+    "nfbc_awb_pct": 32.2,
+    "ayrl_equivalent": 32.2,
+    "awb_dollars": 322.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ben rice": {
+    "player_name": "Ben Rice",
+    "nfbc_awb_pct": 5.3,
+    "ayrl_equivalent": 5.3,
+    "awb_dollars": 53.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "yordan alvarez": {
+    "player_name": "Yordan Alvarez",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "oneil cruz": {
+    "player_name": "Oneil Cruz",
+    "nfbc_awb_pct": 9.3,
+    "ayrl_equivalent": 9.3,
+    "awb_dollars": 93.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "drake baldwin": {
+    "player_name": "Drake Baldwin",
+    "nfbc_awb_pct": 7.9,
+    "ayrl_equivalent": 7.9,
+    "awb_dollars": 79.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andy pages": {
+    "player_name": "Andy Pages",
+    "nfbc_awb_pct": 13.3,
+    "ayrl_equivalent": 13.3,
+    "awb_dollars": 133.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nico hoerner": {
+    "player_name": "Nico Hoerner",
+    "nfbc_awb_pct": 10.2,
+    "ayrl_equivalent": 10.2,
+    "awb_dollars": 102.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "james wood": {
+    "player_name": "James Wood",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "aaron judge": {
+    "player_name": "Aaron Judge",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cj abrams": {
+    "player_name": "CJ Abrams",
+    "nfbc_awb_pct": 6.5,
+    "ayrl_equivalent": 6.5,
+    "awb_dollars": 65.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sal stewart": {
+    "player_name": "Sal Stewart",
+    "nfbc_awb_pct": 16.2,
+    "ayrl_equivalent": 16.2,
+    "awb_dollars": 162.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brice turang": {
+    "player_name": "Brice Turang",
+    "nfbc_awb_pct": 4.8,
+    "ayrl_equivalent": 4.8,
+    "awb_dollars": 48.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "liam hicks": {
+    "player_name": "Liam Hicks",
+    "nfbc_awb_pct": 74.9,
+    "ayrl_equivalent": 74.9,
+    "awb_dollars": 749.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jos\u00e9 ram\u00edrez": {
+    "player_name": "Jos\u00e9 Ram\u00edrez",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "felix reyes": {
+    "player_name": "Felix Reyes",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lourdes gurriel jr.": {
+    "player_name": "Lourdes Gurriel Jr.",
+    "nfbc_awb_pct": 4.1,
+    "ayrl_equivalent": 4.1,
+    "awb_dollars": 41.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "victor vodnik": {
+    "player_name": "Victor Vodnik",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mois\u00e9s ballesteros": {
+    "player_name": "Mois\u00e9s Ballesteros",
+    "nfbc_awb_pct": 3.6,
+    "ayrl_equivalent": 3.6,
+    "awb_dollars": 36.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "justin wrobleski": {
+    "player_name": "Justin Wrobleski",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "josh jung": {
+    "player_name": "Josh Jung",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brandon sproat": {
+    "player_name": "Brandon Sproat",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "marcell ozuna": {
+    "player_name": "Marcell Ozuna",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gary s\u00e1nchez": {
+    "player_name": "Gary S\u00e1nchez",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 5,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "moises ballesteros\u00a0c\u00a0\u00a0chc": {
+    "player_name": "Moises Ballesteros\u00a0C\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max clark\u00a0of\u00a0\u00a0det": {
+    "player_name": "Max Clark\u00a0OF\u00a0\u00a0DET",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryan waldschmidt\u00a0cf\u00a0\u00a0ari": {
+    "player_name": "Ryan Waldschmidt\u00a0CF\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "josh jung\u00a03b\u00a0\u00a0tex": {
+    "player_name": "Josh Jung\u00a03B\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jeff mcneil\u00a02b\u00a0\u00a0ath": {
+    "player_name": "Jeff McNeil\u00a02B\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brooks lee\u00a0ss\u00a0\u00a0min": {
+    "player_name": "Brooks Lee\u00a0SS\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "connor norby\u00a02b\u00a0\u00a0mia": {
+    "player_name": "Connor Norby\u00a02B\u00a0\u00a0MIA",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dalton rushing\u00a0c\u00a0\u00a0lad": {
+    "player_name": "Dalton Rushing\u00a0C\u00a0\u00a0LAD",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nasim nunez\u00a02b\u00a0\u00a0was": {
+    "player_name": "Nasim Nunez\u00a02B\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "george lombard\u00a0ss\u00a0\u00a0nyy": {
+    "player_name": "George Lombard\u00a0SS\u00a0\u00a0NYY",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carson kelly\u00a0c\u00a0\u00a0chc": {
+    "player_name": "Carson Kelly\u00a0C\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gavin sheets\u00a0rf\u00a0\u00a0sd": {
+    "player_name": "Gavin Sheets\u00a0RF\u00a0\u00a0SD",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "javier baez\u00a0ss\u00a0\u00a0det": {
+    "player_name": "Javier Baez\u00a0SS\u00a0\u00a0DET",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "victor caratini\u00a0c\u00a0\u00a0min": {
+    "player_name": "Victor Caratini\u00a0C\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "angel martinez\u00a0ss\u00a0\u00a0cle": {
+    "player_name": "Angel Martinez\u00a0SS\u00a0\u00a0CLE",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dominic smith\u00a01b\u00a0\u00a0atl": {
+    "player_name": "Dominic Smith\u00a01B\u00a0\u00a0ATL",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "casey schmitt\u00a0ss\u00a0\u00a0sf": {
+    "player_name": "Casey Schmitt\u00a0SS\u00a0\u00a0SF",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "edouard julien\u00a02b\u00a0\u00a0col": {
+    "player_name": "Edouard Julien\u00a02B\u00a0\u00a0COL",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "rece hinds\u00a0cf\u00a0\u00a0cin": {
+    "player_name": "Rece Hinds\u00a0CF\u00a0\u00a0CIN",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "amed rosario\u00a0ss\u00a0\u00a0nyy": {
+    "player_name": "Amed Rosario\u00a0SS\u00a0\u00a0NYY",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "adrian del castillo\u00a0c\u00a0\u00a0ari": {
+    "player_name": "Adrian Del Castillo\u00a0C\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick yorke\u00a02b\u00a0\u00a0pit": {
+    "player_name": "Nick Yorke\u00a02B\u00a0\u00a0PIT",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jacob young\u00a0cf\u00a0\u00a0was": {
+    "player_name": "Jacob Young\u00a0CF\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jeremiah jackson\u00a0ss\u00a0\u00a0bal": {
+    "player_name": "Jeremiah Jackson\u00a0SS\u00a0\u00a0BAL",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "curtis mead\u00a03b\u00a0\u00a0was": {
+    "player_name": "Curtis Mead\u00a03B\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ildemaro vargas\u00a03b\u00a0\u00a0ari": {
+    "player_name": "Ildemaro Vargas\u00a03B\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carlos cortes\u00a0lf\u00a0\u00a0ath": {
+    "player_name": "Carlos Cortes\u00a0LF\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luis campusano\u00a0c\u00a0\u00a0sd": {
+    "player_name": "Luis Campusano\u00a0C\u00a0\u00a0SD",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bailey ober\u00a0sp\u00a0\u00a0min": {
+    "player_name": "Bailey Ober\u00a0SP\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mick abel\u00a0p\u00a0\u00a0min": {
+    "player_name": "Mick Abel\u00a0P\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "didier fuentes\u00a0p\u00a0\u00a0atl": {
+    "player_name": "Didier Fuentes\u00a0P\u00a0\u00a0ATL",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "payton tolle\u00a0sp\u00a0\u00a0bos": {
+    "player_name": "Payton Tolle\u00a0SP\u00a0\u00a0BOS",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "robby snelling\u00a0sp\u00a0\u00a0mia": {
+    "player_name": "Robby Snelling\u00a0SP\u00a0\u00a0MIA",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "steven matz\u00a0sp\u00a0\u00a0tb": {
+    "player_name": "Steven Matz\u00a0SP\u00a0\u00a0TB",
+    "nfbc_awb_pct": 2.5,
+    "ayrl_equivalent": 2.5,
+    "awb_dollars": 25.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kade anderson\u00a0sp\u00a0\u00a0sea": {
+    "player_name": "Kade Anderson\u00a0SP\u00a0\u00a0SEA",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "noah schultz\u00a0sp\u00a0\u00a0chw": {
+    "player_name": "Noah Schultz\u00a0SP\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "spencer arrighetti\u00a0p\u00a0\u00a0hou": {
+    "player_name": "Spencer Arrighetti\u00a0P\u00a0\u00a0HOU",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "davis martin\u00a0sp\u00a0\u00a0chw": {
+    "player_name": "Davis Martin\u00a0SP\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dustin may\u00a0sp\u00a0\u00a0stl": {
+    "player_name": "Dustin May\u00a0SP\u00a0\u00a0STL",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "foster griffin\u00a0sp\u00a0\u00a0was": {
+    "player_name": "Foster Griffin\u00a0SP\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kumar rocker\u00a0p\u00a0\u00a0tex": {
+    "player_name": "Kumar Rocker\u00a0P\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "aaron civale\u00a0sp\u00a0\u00a0ath": {
+    "player_name": "Aaron Civale\u00a0SP\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sean burke\u00a0p\u00a0\u00a0chw": {
+    "player_name": "Sean Burke\u00a0P\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "javier assad\u00a0rp\u00a0\u00a0chc": {
+    "player_name": "Javier Assad\u00a0RP\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "justin wrobleski\u00a0p\u00a0\u00a0lad": {
+    "player_name": "Justin Wrobleski\u00a0P\u00a0\u00a0LAD",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "walker buehler\u00a0sp\u00a0\u00a0sd": {
+    "player_name": "Walker Buehler\u00a0SP\u00a0\u00a0SD",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chase dollander\u00a0sp\u00a0\u00a0col": {
+    "player_name": "Chase Dollander\u00a0SP\u00a0\u00a0COL",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dean kremer\u00a0sp\u00a0\u00a0bal": {
+    "player_name": "Dean Kremer\u00a0SP\u00a0\u00a0BAL",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tomoyuki sugano\u00a0sp\u00a0\u00a0col": {
+    "player_name": "Tomoyuki Sugano\u00a0SP\u00a0\u00a0COL",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "colin rea\u00a0sp\u00a0\u00a0chc": {
+    "player_name": "Colin Rea\u00a0SP\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cade povich\u00a0sp\u00a0\u00a0bal": {
+    "player_name": "Cade Povich\u00a0SP\u00a0\u00a0BAL",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "keider montero\u00a0sp\u00a0\u00a0det": {
+    "player_name": "Keider Montero\u00a0SP\u00a0\u00a0DET",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jack kochanowicz\u00a0sp\u00a0\u00a0laa": {
+    "player_name": "Jack Kochanowicz\u00a0SP\u00a0\u00a0LAA",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "j.t. ginn\u00a0p\u00a0\u00a0ath": {
+    "player_name": "J.T. Ginn\u00a0P\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake junis\u00a0rp\u00a0\u00a0tex": {
+    "player_name": "Jake Junis\u00a0RP\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tony santillan\u00a0rp\u00a0\u00a0cin": {
+    "player_name": "Tony Santillan\u00a0RP\u00a0\u00a0CIN",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jason adam\u00a0rp\u00a0\u00a0sd": {
+    "player_name": "Jason Adam\u00a0RP\u00a0\u00a0SD",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "grant taylor\u00a0rp\u00a0\u00a0chw": {
+    "player_name": "Grant Taylor\u00a0RP\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tanner scott\u00a0rp\u00a0\u00a0lad": {
+    "player_name": "Tanner Scott\u00a0RP\u00a0\u00a0LAD",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "alex vesia\u00a0rp\u00a0\u00a0lad": {
+    "player_name": "Alex Vesia\u00a0RP\u00a0\u00a0LAD",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ben brown\u00a0sp\u00a0\u00a0chc": {
+    "player_name": "Ben Brown\u00a0SP\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brad keller\u00a0sp\u00a0\u00a0phi": {
+    "player_name": "Brad Keller\u00a0SP\u00a0\u00a0PHI",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "louie varland\u00a0sp\u00a0\u00a0tor": {
+    "player_name": "Louie Varland\u00a0SP\u00a0\u00a0TOR",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cole winn\u00a0sp\u00a0\u00a0tex": {
+    "player_name": "Cole Winn\u00a0SP\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "rico garcia\u00a0rp\u00a0\u00a0bal": {
+    "player_name": "Rico Garcia\u00a0RP\u00a0\u00a0BAL",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joel kuhnel\u00a0rp\u00a0\u00a0ath": {
+    "player_name": "Joel Kuhnel\u00a0RP\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "juan morillo\u00a0p\u00a0\u00a0ari": {
+    "player_name": "Juan Morillo\u00a0P\u00a0\u00a0ARI",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "caleb thielbar\u00a0rp\u00a0\u00a0chc": {
+    "player_name": "Caleb Thielbar\u00a0RP\u00a0\u00a0CHC",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jakob junis": {
+    "player_name": "Jakob Junis",
+    "nfbc_awb_pct": 10.4,
+    "ayrl_equivalent": 10.4,
+    "awb_dollars": 104.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cade povich": {
+    "player_name": "Cade Povich",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 4.98,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "edouard julien": {
+    "player_name": "Edouard Julien",
+    "nfbc_awb_pct": 4.1,
+    "ayrl_equivalent": 4.1,
+    "awb_dollars": 41.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "keider montero": {
+    "player_name": "Keider Montero",
+    "nfbc_awb_pct": 2.5,
+    "ayrl_equivalent": 2.5,
+    "awb_dollars": 25.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "wenceel perez": {
+    "player_name": "Wenceel Perez",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick yorke": {
+    "player_name": "Nick Yorke",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "j.t. ginn": {
+    "player_name": "J.T. Ginn",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carlos cortes": {
+    "player_name": "Carlos Cortes",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "javier assad": {
+    "player_name": "Javier Assad",
+    "nfbc_awb_pct": 4.6,
+    "ayrl_equivalent": 4.6,
+    "awb_dollars": 46.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cole winn": {
+    "player_name": "Cole Winn",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "casey schmitt": {
+    "player_name": "Casey Schmitt",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gary sanchez": {
+    "player_name": "Gary Sanchez",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jacob lopez": {
+    "player_name": "Jacob Lopez",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "javier baez": {
+    "player_name": "Javier Baez",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "leody taveras": {
+    "player_name": "Leody Taveras",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "angel mart\u00ednez": {
+    "player_name": "Angel Mart\u00ednez",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "josh bell": {
+    "player_name": "Josh Bell",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mauricio dub\u00f3n": {
+    "player_name": "Mauricio Dub\u00f3n",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "troy johnston": {
+    "player_name": "Troy Johnston",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "grant holmes": {
+    "player_name": "Grant Holmes",
+    "nfbc_awb_pct": 5.0,
+    "ayrl_equivalent": 5.0,
+    "awb_dollars": 50.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jeffrey springs": {
+    "player_name": "Jeffrey Springs",
+    "nfbc_awb_pct": 4.2,
+    "ayrl_equivalent": 4.2,
+    "awb_dollars": 42.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "will warren": {
+    "player_name": "Will Warren",
+    "nfbc_awb_pct": 5.4,
+    "ayrl_equivalent": 5.4,
+    "awb_dollars": 54.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ramon laureano": {
+    "player_name": "Ramon Laureano",
+    "nfbc_awb_pct": 6.2,
+    "ayrl_equivalent": 6.2,
+    "awb_dollars": 62.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luis severino": {
+    "player_name": "Luis Severino",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jorge soler": {
+    "player_name": "Jorge Soler",
+    "nfbc_awb_pct": 6.2,
+    "ayrl_equivalent": 6.2,
+    "awb_dollars": 62.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "didier fuentes": {
+    "player_name": "Didier Fuentes",
+    "nfbc_awb_pct": 5.2,
+    "ayrl_equivalent": 5.2,
+    "awb_dollars": 52.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler mahle": {
+    "player_name": "Tyler Mahle",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tj rumfield": {
+    "player_name": "TJ Rumfield",
+    "nfbc_awb_pct": 3.1,
+    "ayrl_equivalent": 3.1,
+    "awb_dollars": 31.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mark vientos": {
+    "player_name": "Mark Vientos",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mitch keller": {
+    "player_name": "Mitch Keller",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mick abel": {
+    "player_name": "Mick Abel",
+    "nfbc_awb_pct": 2.5,
+    "ayrl_equivalent": 2.5,
+    "awb_dollars": 25.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jose fernandez": {
+    "player_name": "Jose Fernandez",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "foster griffin": {
+    "player_name": "Foster Griffin",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 4,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mark vientos\u00a0dh\u00a0\u00a0nym": {
+    "player_name": "Mark Vientos\u00a0DH\u00a0\u00a0NYM",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max muncy\u00a0ss\u00a0\u00a0ath": {
+    "player_name": "Max Muncy\u00a0SS\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luisangel acuna\u00a02b\u00a0\u00a0chw": {
+    "player_name": "Luisangel Acuna\u00a02B\u00a0\u00a0CHW",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jonathan india\u00a02b\u00a0\u00a0kc": {
+    "player_name": "Jonathan India\u00a02B\u00a0\u00a0KC",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "miguel andujar\u00a0rf\u00a0\u00a0sd": {
+    "player_name": "Miguel Andujar\u00a0RF\u00a0\u00a0SD",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "hye seong kim\u00a02b\u00a0\u00a0lad": {
+    "player_name": "Hye Seong Kim\u00a02B\u00a0\u00a0LAD",
+    "nfbc_awb_pct": 0.9,
+    "ayrl_equivalent": 0.9,
+    "awb_dollars": 9.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joey loperfido\u00a0of\u00a0\u00a0hou": {
+    "player_name": "Joey Loperfido\u00a0OF\u00a0\u00a0HOU",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "danny jansen\u00a0c\u00a0\u00a0tex": {
+    "player_name": "Danny Jansen\u00a0C\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "troy johnston\u00a0rf\u00a0\u00a0col": {
+    "player_name": "Troy Johnston\u00a0RF\u00a0\u00a0COL",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "juan brito\u00a0ss\u00a0\u00a0cle": {
+    "player_name": "Juan Brito\u00a0SS\u00a0\u00a0CLE",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luis gil\u00a0sp\u00a0\u00a0nyy": {
+    "player_name": "Luis Gil\u00a0SP\u00a0\u00a0NYY",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "slade cecconi\u00a0sp\u00a0\u00a0cle": {
+    "player_name": "Slade Cecconi\u00a0SP\u00a0\u00a0CLE",
+    "nfbc_awb_pct": 2.5,
+    "ayrl_equivalent": 2.5,
+    "awb_dollars": 25.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jeffrey springs\u00a0sp\u00a0\u00a0ath": {
+    "player_name": "Jeffrey Springs\u00a0SP\u00a0\u00a0ATH",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "zack littell\u00a0sp\u00a0\u00a0was": {
+    "player_name": "Zack Littell\u00a0SP\u00a0\u00a0WAS",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "simeon woods richardson\u00a0rp\u00a0\u00a0min": {
+    "player_name": "Simeon Woods Richardson\u00a0RP\u00a0\u00a0MIN",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brandon williamson\u00a0sp\u00a0\u00a0cin": {
+    "player_name": "Brandon Williamson\u00a0SP\u00a0\u00a0CIN",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle freeland\u00a0sp\u00a0\u00a0col": {
+    "player_name": "Kyle Freeland\u00a0SP\u00a0\u00a0COL",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "patrick corbin\u00a0sp\u00a0\u00a0tor": {
+    "player_name": "Patrick Corbin\u00a0SP\u00a0\u00a0TOR",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sean burke": {
+    "player_name": "Sean Burke",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle freeland": {
+    "player_name": "Kyle Freeland",
+    "nfbc_awb_pct": 0.37,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.72,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "colin rea": {
+    "player_name": "Colin Rea",
+    "nfbc_awb_pct": 0.39,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.91,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "steven matz": {
+    "player_name": "Steven Matz",
+    "nfbc_awb_pct": 0.39,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 3.92,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "davis martin": {
+    "player_name": "Davis Martin",
+    "nfbc_awb_pct": 0.41,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.14,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tomoyuki sugano": {
+    "player_name": "Tomoyuki Sugano",
+    "nfbc_awb_pct": 0.42,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.17,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "slade cecconi": {
+    "player_name": "Slade Cecconi",
+    "nfbc_awb_pct": 5.4,
+    "ayrl_equivalent": 5.4,
+    "awb_dollars": 54.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "zack littell": {
+    "player_name": "Zack Littell",
+    "nfbc_awb_pct": 0.46,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 4.55,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "aaron civale": {
+    "player_name": "Aaron Civale",
+    "nfbc_awb_pct": 0.46,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 4.64,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brandon williamson": {
+    "player_name": "Brandon Williamson",
+    "nfbc_awb_pct": 0.49,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 4.88,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luis gil": {
+    "player_name": "Luis Gil",
+    "nfbc_awb_pct": 0.56,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 5.58,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler alexander\u00a0rp\u00a0\u00a0tex": {
+    "player_name": "Tyler Alexander\u00a0RP\u00a0\u00a0TEX",
+    "nfbc_awb_pct": 0.9,
+    "ayrl_equivalent": 0.9,
+    "awb_dollars": 9.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "graham ashcraft\u00a0sp\u00a0\u00a0cin": {
+    "player_name": "Graham Ashcraft\u00a0SP\u00a0\u00a0CIN",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tim hill\u00a0rp\u00a0\u00a0nyy": {
+    "player_name": "Tim Hill\u00a0RP\u00a0\u00a0NYY",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "erik sabrowski": {
+    "player_name": "Erik Sabrowski",
+    "nfbc_awb_pct": 4.6,
+    "ayrl_equivalent": 4.6,
+    "awb_dollars": 46.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "graham ashcraft": {
+    "player_name": "Graham Ashcraft",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "aaron ashby": {
+    "player_name": "Aaron Ashby",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryan king": {
+    "player_name": "Bryan King",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brock burke": {
+    "player_name": "Brock Burke",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "rico garcia": {
+    "player_name": "Rico Garcia",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tim hill": {
+    "player_name": "Tim Hill",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gregory soto": {
+    "player_name": "Gregory Soto",
+    "nfbc_awb_pct": 9.0,
+    "ayrl_equivalent": 9.0,
+    "awb_dollars": 90.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tony santillan": {
+    "player_name": "Tony Santillan",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler alexander": {
+    "player_name": "Tyler Alexander",
+    "nfbc_awb_pct": 2.8,
+    "ayrl_equivalent": 2.8,
+    "awb_dollars": 28.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chase silseth": {
+    "player_name": "Chase Silseth",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "aj blubaugh": {
+    "player_name": "AJ Blubaugh",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mark leiter jr.": {
+    "player_name": "Mark Leiter Jr.",
+    "nfbc_awb_pct": 2.5,
+    "ayrl_equivalent": 2.5,
+    "awb_dollars": 25.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "alex freeland": {
+    "player_name": "Alex Freeland",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mauricio dubon": {
+    "player_name": "Mauricio Dubon",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle isbel": {
+    "player_name": "Kyle Isbel",
+    "nfbc_awb_pct": 4.1,
+    "ayrl_equivalent": 4.1,
+    "awb_dollars": 41.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick fortes": {
+    "player_name": "Nick Fortes",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dylan beavers": {
+    "player_name": "Dylan Beavers",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joey loperfido": {
+    "player_name": "Joey Loperfido",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "parker meadows": {
+    "player_name": "Parker Meadows",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "angel martinez": {
+    "player_name": "Angel Martinez",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle karros": {
+    "player_name": "Kyle Karros",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gabriel arias": {
+    "player_name": "Gabriel Arias",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 2,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "michael soroka": {
+    "player_name": "Michael Soroka",
+    "nfbc_awb_pct": 4.3,
+    "ayrl_equivalent": 4.3,
+    "awb_dollars": 43.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "paul sewald": {
+    "player_name": "Paul Sewald",
+    "nfbc_awb_pct": 6.1,
+    "ayrl_equivalent": 6.1,
+    "awb_dollars": 61.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "garrett mitchell": {
+    "player_name": "Garrett Mitchell",
+    "nfbc_awb_pct": 2.6,
+    "ayrl_equivalent": 2.6,
+    "awb_dollars": 26.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "riley o\u2019brien": {
+    "player_name": "Riley O\u2019Brien",
+    "nfbc_awb_pct": 9.0,
+    "ayrl_equivalent": 9.0,
+    "awb_dollars": 90.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "max muncy": {
+    "player_name": "Max Muncy",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 12,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "seth lugo": {
+    "player_name": "Seth Lugo",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 3,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "francisco alvarez": {
+    "player_name": "Francisco Alvarez",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "henry bolte": {
+    "player_name": "Henry Bolte",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "j.t. realmuto": {
+    "player_name": "J.T. Realmuto",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "yainer diaz": {
+    "player_name": "Yainer Diaz",
+    "nfbc_awb_pct": 3.9,
+    "ayrl_equivalent": 3.9,
+    "awb_dollars": 39.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "willi castro": {
+    "player_name": "Willi Castro",
+    "nfbc_awb_pct": 7.1,
+    "ayrl_equivalent": 7.1,
+    "awb_dollars": 71.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dylan crews": {
+    "player_name": "Dylan Crews",
+    "nfbc_awb_pct": 3.7,
+    "ayrl_equivalent": 3.7,
+    "awb_dollars": 37.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joshua baez": {
+    "player_name": "Joshua Baez",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake mccarthy": {
+    "player_name": "Jake McCarthy",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle teel": {
+    "player_name": "Kyle Teel",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "carson kelly": {
+    "player_name": "Carson Kelly",
+    "nfbc_awb_pct": 3.2,
+    "ayrl_equivalent": 3.2,
+    "awb_dollars": 32.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nasim nunez": {
+    "player_name": "Nasim Nunez",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cooper pratt": {
+    "player_name": "Cooper Pratt",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "anthony volpe": {
+    "player_name": "Anthony Volpe",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lars nootbaar": {
+    "player_name": "Lars Nootbaar",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "caleb durbin": {
+    "player_name": "Caleb Durbin",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "logan o\u2019hoppe": {
+    "player_name": "Logan O\u2019Hoppe",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luis lara": {
+    "player_name": "Luis Lara",
+    "nfbc_awb_pct": 2.0,
+    "ayrl_equivalent": 2.0,
+    "awb_dollars": 20.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "blaze alexander": {
+    "player_name": "Blaze Alexander",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tommy edman": {
+    "player_name": "Tommy Edman",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "matt shaw": {
+    "player_name": "Matt Shaw",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "joe mack": {
+    "player_name": "Joe Mack",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "samad taylor": {
+    "player_name": "Samad Taylor",
+    "nfbc_awb_pct": 3.5,
+    "ayrl_equivalent": 3.5,
+    "awb_dollars": 35.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "endy rodriguez": {
+    "player_name": "Endy Rodriguez",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "trevor larnach": {
+    "player_name": "Trevor Larnach",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "denzer guzman": {
+    "player_name": "Denzer Guzman",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "victor caratini": {
+    "player_name": "Victor Caratini",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "esteury ruiz": {
+    "player_name": "Esteury Ruiz",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cooper ingle": {
+    "player_name": "Cooper Ingle",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lane thomas": {
+    "player_name": "Lane Thomas",
+    "nfbc_awb_pct": 2.5,
+    "ayrl_equivalent": 2.5,
+    "awb_dollars": 25.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mickey gasper": {
+    "player_name": "Mickey Gasper",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jonah heim": {
+    "player_name": "Jonah Heim",
+    "nfbc_awb_pct": 0.3,
+    "ayrl_equivalent": 0.3,
+    "awb_dollars": 3.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sean keys": {
+    "player_name": "Sean Keys",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nick loftin": {
+    "player_name": "Nick Loftin",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "donovan walton": {
+    "player_name": "Donovan Walton",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "martin perez": {
+    "player_name": "Martin Perez",
+    "nfbc_awb_pct": 3.9,
+    "ayrl_equivalent": 3.9,
+    "awb_dollars": 39.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "griffin jax": {
+    "player_name": "Griffin Jax",
+    "nfbc_awb_pct": 3.3,
+    "ayrl_equivalent": 3.3,
+    "awb_dollars": 33.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "walker buehler": {
+    "player_name": "Walker Buehler",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "anthony kay": {
+    "player_name": "Anthony Kay",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brady singer": {
+    "player_name": "Brady Singer",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "sean manaea": {
+    "player_name": "Sean Manaea",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "shane drohan": {
+    "player_name": "Shane Drohan",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kyle leahy": {
+    "player_name": "Kyle Leahy",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "karson milbrandt": {
+    "player_name": "Karson Milbrandt",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "david peterson": {
+    "player_name": "David Peterson",
+    "nfbc_awb_pct": 1.4,
+    "ayrl_equivalent": 1.4,
+    "awb_dollars": 14.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ian seymour": {
+    "player_name": "Ian Seymour",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "reynaldo lopez": {
+    "player_name": "Reynaldo Lopez",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cristian javier": {
+    "player_name": "Cristian Javier",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake bennett": {
+    "player_name": "Jake Bennett",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luinder avila": {
+    "player_name": "Luinder Avila",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "yoendrys gomez": {
+    "player_name": "Yoendrys Gomez",
+    "nfbc_awb_pct": 3.6,
+    "ayrl_equivalent": 3.6,
+    "awb_dollars": 36.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "alex lange": {
+    "player_name": "Alex Lange",
+    "nfbc_awb_pct": 3.4,
+    "ayrl_equivalent": 3.4,
+    "awb_dollars": 34.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dylan lee": {
+    "player_name": "Dylan Lee",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "hurston waldrep": {
+    "player_name": "Hurston Waldrep",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luke weaver": {
+    "player_name": "Luke Weaver",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "adrian morejon": {
+    "player_name": "Adrian Morejon",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kevin kelly": {
+    "player_name": "Kevin Kelly",
+    "nfbc_awb_pct": 1.2,
+    "ayrl_equivalent": 1.2,
+    "awb_dollars": 12.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brad lord": {
+    "player_name": "Brad Lord",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "garrett cleavinger": {
+    "player_name": "Garrett Cleavinger",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eduard bazardo": {
+    "player_name": "Eduard Bazardo",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jacob webb": {
+    "player_name": "Jacob Webb",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "griffin conine": {
+    "player_name": "Griffin Conine",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jonny deluca": {
+    "player_name": "Jonny DeLuca",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "heliot ramos": {
+    "player_name": "Heliot Ramos",
+    "nfbc_awb_pct": 0.9,
+    "ayrl_equivalent": 0.9,
+    "awb_dollars": 9.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jose siri": {
+    "player_name": "Jose Siri",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "justin crawford": {
+    "player_name": "Justin Crawford",
+    "nfbc_awb_pct": 0.5,
+    "ayrl_equivalent": 0.5,
+    "awb_dollars": 5.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "eury p\u00e9rez": {
+    "player_name": "Eury P\u00e9rez",
+    "nfbc_awb_pct": 9.9,
+    "ayrl_equivalent": 9.9,
+    "awb_dollars": 99.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "edwin d\u00edaz": {
+    "player_name": "Edwin D\u00edaz",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "yoendrys g\u00f3mez": {
+    "player_name": "Yoendrys G\u00f3mez",
+    "nfbc_awb_pct": 2.2,
+    "ayrl_equivalent": 2.2,
+    "awb_dollars": 22.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "daulton varsho": {
+    "player_name": "Daulton Varsho",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "trevor rogers": {
+    "player_name": "Trevor Rogers",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "elvis alvarado": {
+    "player_name": "Elvis Alvarado",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tatsuya imai": {
+    "player_name": "Tatsuya Imai",
+    "nfbc_awb_pct": 1.8,
+    "ayrl_equivalent": 1.8,
+    "awb_dollars": 18.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "lawrence butler": {
+    "player_name": "Lawrence Butler",
+    "nfbc_awb_pct": 1.4,
+    "ayrl_equivalent": 1.4,
+    "awb_dollars": 14.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "peter lambert": {
+    "player_name": "Peter Lambert",
+    "nfbc_awb_pct": 1.3,
+    "ayrl_equivalent": 1.3,
+    "awb_dollars": 13.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "blaze jordan": {
+    "player_name": "Blaze Jordan",
+    "nfbc_awb_pct": 1.1,
+    "ayrl_equivalent": 1.1,
+    "awb_dollars": 11.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "zack gelof": {
+    "player_name": "Zack Gelof",
+    "nfbc_awb_pct": 8.4,
+    "ayrl_equivalent": 8.4,
+    "awb_dollars": 84.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jose cabrera": {
+    "player_name": "Jose Cabrera",
+    "nfbc_awb_pct": 1.0,
+    "ayrl_equivalent": 1.0,
+    "awb_dollars": 10.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "paul goldschmidt": {
+    "player_name": "Paul Goldschmidt",
+    "nfbc_awb_pct": 6.9,
+    "ayrl_equivalent": 6.9,
+    "awb_dollars": 69.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kahlil watson": {
+    "player_name": "Kahlil Watson",
+    "nfbc_awb_pct": 2.3,
+    "ayrl_equivalent": 2.3,
+    "awb_dollars": 23.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "dustin may": {
+    "player_name": "Dustin May",
+    "nfbc_awb_pct": 8.7,
+    "ayrl_equivalent": 8.7,
+    "awb_dollars": 87.0,
+    "week": 14,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "chase meidroth": {
+    "player_name": "Chase Meidroth",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kody clemens": {
+    "player_name": "Kody Clemens",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jordan lawlar": {
+    "player_name": "Jordan Lawlar",
+    "nfbc_awb_pct": 4.0,
+    "ayrl_equivalent": 4.0,
+    "awb_dollars": 40.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cole carrigg": {
+    "player_name": "Cole Carrigg",
+    "nfbc_awb_pct": 4.6,
+    "ayrl_equivalent": 4.6,
+    "awb_dollars": 46.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "colt keith": {
+    "player_name": "Colt Keith",
+    "nfbc_awb_pct": 2.7,
+    "ayrl_equivalent": 2.7,
+    "awb_dollars": 27.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "cedric mullins": {
+    "player_name": "Cedric Mullins",
+    "nfbc_awb_pct": 1.5,
+    "ayrl_equivalent": 1.5,
+    "awb_dollars": 15.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jake mangum": {
+    "player_name": "Jake Mangum",
+    "nfbc_awb_pct": 0.8,
+    "ayrl_equivalent": 0.8,
+    "awb_dollars": 8.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "christian moore": {
+    "player_name": "Christian Moore",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tristan peters": {
+    "player_name": "Tristan Peters",
+    "nfbc_awb_pct": 0.6,
+    "ayrl_equivalent": 0.6,
+    "awb_dollars": 6.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "heriberto hernandez": {
+    "player_name": "Heriberto Hernandez",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler callihan": {
+    "player_name": "Tyler Callihan",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "gabriel rincones": {
+    "player_name": "Gabriel Rincones",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "brandon young": {
+    "player_name": "Brandon Young",
+    "nfbc_awb_pct": 2.9,
+    "ayrl_equivalent": 2.9,
+    "awb_dollars": 29.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "kodai senga": {
+    "player_name": "Kodai Senga",
+    "nfbc_awb_pct": 2.4,
+    "ayrl_equivalent": 2.4,
+    "awb_dollars": 24.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jr ritchie": {
+    "player_name": "JR Ritchie",
+    "nfbc_awb_pct": 1.4,
+    "ayrl_equivalent": 1.4,
+    "awb_dollars": 14.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "andrew alvarez": {
+    "player_name": "Andrew Alvarez",
+    "nfbc_awb_pct": 0.7,
+    "ayrl_equivalent": 0.7,
+    "awb_dollars": 7.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "tyler phillips": {
+    "player_name": "Tyler Phillips",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "mason barnett": {
+    "player_name": "Mason Barnett",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "samuel aldegheri": {
+    "player_name": "Samuel Aldegheri",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "grant taylor": {
+    "player_name": "Grant Taylor",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "caleb kilian": {
+    "player_name": "Caleb Kilian",
+    "nfbc_awb_pct": 3.0,
+    "ayrl_equivalent": 3.0,
+    "awb_dollars": 30.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "hogan harris": {
+    "player_name": "Hogan Harris",
+    "nfbc_awb_pct": 2.1,
+    "ayrl_equivalent": 2.1,
+    "awb_dollars": 21.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "braden montgomery": {
+    "player_name": "Braden Montgomery",
+    "nfbc_awb_pct": 6.7,
+    "ayrl_equivalent": 6.7,
+    "awb_dollars": 67.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryan gusto": {
+    "player_name": "Ryan Gusto",
+    "nfbc_awb_pct": 0.2,
+    "ayrl_equivalent": 0.2,
+    "awb_dollars": 2.0,
+    "week": 12,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "nathan church": {
+    "player_name": "Nathan Church",
+    "nfbc_awb_pct": 0.4,
+    "ayrl_equivalent": 0.4,
+    "awb_dollars": 4.0,
+    "week": 12,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "bryce eldridge": {
+    "player_name": "Bryce Eldridge",
+    "nfbc_awb_pct": 5.3,
+    "ayrl_equivalent": 5.3,
+    "awb_dollars": 53.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jasson dom\u00ednguez": {
+    "player_name": "Jasson Dom\u00ednguez",
+    "nfbc_awb_pct": 4.6,
+    "ayrl_equivalent": 4.6,
+    "awb_dollars": 46.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "royce lewis": {
+    "player_name": "Royce Lewis",
+    "nfbc_awb_pct": 3.8,
+    "ayrl_equivalent": 3.8,
+    "awb_dollars": 38.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "shane bieber": {
+    "player_name": "Shane Bieber",
+    "nfbc_awb_pct": 1.9,
+    "ayrl_equivalent": 1.9,
+    "awb_dollars": 19.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "emilio pag\u00e1n": {
+    "player_name": "Emilio Pag\u00e1n",
+    "nfbc_awb_pct": 1.7,
+    "ayrl_equivalent": 1.7,
+    "awb_dollars": 17.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "luis castillo": {
+    "player_name": "Luis Castillo",
+    "nfbc_awb_pct": 1.6,
+    "ayrl_equivalent": 1.6,
+    "awb_dollars": 16.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "ryan ward": {
+    "player_name": "Ryan Ward",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  },
+  "jared young \uc81c\ub7ec\ub4dc": {
+    "player_name": "Jared Young \uc81c\ub7ec\ub4dc",
+    "nfbc_awb_pct": 0.1,
+    "ayrl_equivalent": 0.1,
+    "awb_dollars": 1.0,
+    "week": 13,
+    "year": 2026,
+    "source": "nfbc_oc",
+    "n_transactions": null
+  }
+}

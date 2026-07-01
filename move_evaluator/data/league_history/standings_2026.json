@@ -1,0 +1,163 @@
+{
+  "standings": [
+    {
+      "rank": 1,
+      "team": "Trade Winds",
+      "batting_pts": 39.0,
+      "pitching_pts": 44.0,
+      "total_pts": 83.0
+    },
+    {
+      "rank": 2,
+      "team": "Stompers",
+      "batting_pts": 46.0,
+      "pitching_pts": 36.0,
+      "total_pts": 82.0
+    },
+    {
+      "rank": 3,
+      "team": "Gems",
+      "batting_pts": 51.0,
+      "pitching_pts": 24.0,
+      "total_pts": 75.0
+    },
+    {
+      "rank": 3,
+      "team": "Legacy",
+      "batting_pts": 37.5,
+      "pitching_pts": 37.5,
+      "total_pts": 75.0
+    },
+    {
+      "rank": 5,
+      "team": "Globetrotters",
+      "batting_pts": 29.5,
+      "pitching_pts": 44.0,
+      "total_pts": 73.5
+    },
+    {
+      "rank": 6,
+      "team": "Big Reds Roids",
+      "batting_pts": 36.5,
+      "pitching_pts": 33.0,
+      "total_pts": 69.5
+    },
+    {
+      "rank": 7,
+      "team": "Bombers",
+      "batting_pts": 36.0,
+      "pitching_pts": 30.5,
+      "total_pts": 66.5
+    },
+    {
+      "rank": 8,
+      "team": "Boulders",
+      "batting_pts": 11.0,
+      "pitching_pts": 53.0,
+      "total_pts": 64.0
+    },
+    {
+      "rank": 9,
+      "team": "OGs",
+      "batting_pts": 26.0,
+      "pitching_pts": 32.5,
+      "total_pts": 58.5
+    },
+    {
+      "rank": 10,
+      "team": "Lancers",
+      "batting_pts": 27.0,
+      "pitching_pts": 24.5,
+      "total_pts": 51.5
+    },
+    {
+      "rank": 11,
+      "team": "Yankees",
+      "batting_pts": 29.0,
+      "pitching_pts": 17.5,
+      "total_pts": 46.5
+    },
+    {
+      "rank": 12,
+      "team": "Hanover Shoes",
+      "batting_pts": 21.5,
+      "pitching_pts": 13.5,
+      "total_pts": 35.0
+    }
+  ],
+  "by_team": {
+    "Trade Winds": {
+      "rank": 1,
+      "points": 83.0,
+      "batting_pts": 39.0,
+      "pitching_pts": 44.0
+    },
+    "Stompers": {
+      "rank": 2,
+      "points": 82.0,
+      "batting_pts": 46.0,
+      "pitching_pts": 36.0
+    },
+    "Gems": {
+      "rank": 3,
+      "points": 75.0,
+      "batting_pts": 51.0,
+      "pitching_pts": 24.0
+    },
+    "Legacy": {
+      "rank": 3,
+      "points": 75.0,
+      "batting_pts": 37.5,
+      "pitching_pts": 37.5
+    },
+    "Globetrotters": {
+      "rank": 5,
+      "points": 73.5,
+      "batting_pts": 29.5,
+      "pitching_pts": 44.0
+    },
+    "Big Reds Roids": {
+      "rank": 6,
+      "points": 69.5,
+      "batting_pts": 36.5,
+      "pitching_pts": 33.0
+    },
+    "Bombers": {
+      "rank": 7,
+      "points": 66.5,
+      "batting_pts": 36.0,
+      "pitching_pts": 30.5
+    },
+    "Boulders": {
+      "rank": 8,
+      "points": 64.0,
+      "batting_pts": 11.0,
+      "pitching_pts": 53.0
+    },
+    "OGs": {
+      "rank": 9,
+      "points": 58.5,
+      "batting_pts": 26.0,
+      "pitching_pts": 32.5
+    },
+    "Lancers": {
+      "rank": 10,
+      "points": 51.5,
+      "batting_pts": 27.0,
+      "pitching_pts": 24.5
+    },
+    "Yankees": {
+      "rank": 11,
+      "points": 46.5,
+      "batting_pts": 29.0,
+      "pitching_pts": 17.5
+    },
+    "Hanover Shoes": {
+      "rank": 12,
+      "points": 35.0,
+      "batting_pts": 21.5,
+      "pitching_pts": 13.5
+    }
+  },
+  "num_teams": 12
+}
