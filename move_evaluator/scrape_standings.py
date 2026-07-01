@@ -116,6 +116,108 @@ def fetch_year(session: requests.Session, year: int) -> dict:
     return data
 
 
+def parse_live_standings(html: str) -> dict:
+    """
+    Parse the CURRENT-season overall standings page.
+
+    The live page renders the overall grid as a server-side table with header
+    "Rank | Team | Batting | Pitching | Total | Dif | Behind" (the archived-year
+    parser in parse_standings_page does not match this markup). Robust to
+    multi-word team names and ties.
+
+    Returns:
+        {
+          "standings": [ {rank, team, batting_pts, pitching_pts, total_pts}, ... ],
+          "by_team":   { team: {rank, points, batting_pts, pitching_pts} },
+          "num_teams": int,
+        }
+        Empty standings list if the overall table can't be found.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+
+    def _num(s: str):
+        try:
+            return float(s.replace(",", "").strip())
+        except (ValueError, AttributeError):
+            return None
+
+    overall = None
+    for table in soup.find_all("table"):
+        head = " ".join(table.get_text(" ", strip=True).split()[:6]).lower()
+        if "rank" in head and "team" in head and "total" in head:
+            overall = table
+            break
+    if overall is None:
+        return {"standings": [], "by_team": {}, "num_teams": 0}
+
+    rows = []
+    for tr in overall.find_all("tr"):
+        cells = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
+        if len(cells) < 5:
+            continue
+        rank = cells[0].strip()
+        if not rank.isdigit():
+            continue  # header / spacer row
+        # Cells: rank, team, batting, pitching, total, [dif, behind]
+        team = cells[1].strip()
+        batting = _num(cells[2])
+        pitching = _num(cells[3])
+        total = _num(cells[4])
+        if not team or total is None:
+            continue
+        rows.append({
+            "rank": int(rank), "team": team,
+            "batting_pts": batting, "pitching_pts": pitching,
+            "total_pts": total,
+        })
+
+    by_team = {r["team"]: {"rank": r["rank"], "points": r["total_pts"],
+                           "batting_pts": r["batting_pts"], "pitching_pts": r["pitching_pts"]}
+               for r in rows}
+    return {"standings": rows, "by_team": by_team, "num_teams": len(rows)}
+
+
+def fetch_live_standings(session: requests.Session, year: int) -> dict:
+    """Fetch + parse the current-season overall standings using an authenticated
+    session (the live page requires login). Returns parse_live_standings()'s dict."""
+    url = f"{BASE_URL}/standings/overall/{year}"
+    resp = session.get(url, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
+    return parse_live_standings(resp.text)
+
+
+def save_live_standings(parsed: dict, year: int) -> Path:
+    """Persist current standings to data/league_history/standings_{year}.json."""
+    LEAGUE_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+    out = LEAGUE_HISTORY_DIR / f"standings_{year}.json"
+    out.write_text(json.dumps(parsed, indent=2))
+    return out
+
+
+def get_current_standings(year: int = 2026) -> dict:
+    """
+    Convenience: read CBS cookies from the user's browser, fetch + parse the
+    live overall standings, and cache them. Returns parse_live_standings()'s
+    dict (empty standings on any failure). Used by forecast_snapshot.
+    """
+    try:
+        import sys as _sys
+        _ayrl = str(Path(__file__).resolve().parent.parent / "ayrl_tool")
+        if _ayrl not in _sys.path:
+            _sys.path.insert(0, _ayrl)
+        from scraper import session_from_browser
+        sess = session_from_browser()
+        if not sess:
+            return {"standings": [], "by_team": {}, "num_teams": 0}
+        parsed = fetch_live_standings(sess, year)
+        if parsed.get("num_teams"):
+            save_live_standings(parsed, year)
+        return parsed
+    except Exception as exc:
+        print(f"[standings] live fetch failed: {exc}")
+        return {"standings": [], "by_team": {}, "num_teams": 0}
+
+
 def compute_sgp_denominators(all_years: dict) -> dict:
     """
     DEPRECATED -- do not use to write sgp_denominators.json.

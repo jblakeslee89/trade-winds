@@ -6,15 +6,15 @@ A quick-reference guide for the Trade Winds draft tool. Covers every button, col
 
 ## 1. Quick Start
 
-Double-click the **AYRL Draft Tracker** icon on your desktop. The app loads projections in the background (takes a few seconds). When the status bar says "Ready," you're set.
+Double-click the **Trade Winds Dashboard** icon on your desktop (or the **AYRL Draft Tracker** shortcut if you set one up). The app loads projections in the background (takes a few seconds). Navigate to the **Draft Tool** tab in the left sidebar. When the status bar says "Ready," you're set.
 
 If you have a GitHub connection, the app automatically pulls the latest updates on launch. No manual steps needed.
 
 If launching from the command line instead:
 
 ```bash
-cd "Trade Winds/move_evaluator"
-python3 app_draft.py
+cd "Trade Winds"
+python3 dashboard/main.py
 ```
 
 The app auto-saves every pick to a JSON file (`data/draft_log/draft_2026.json`). If the app crashes or you close it, reopen it and your picks will reload automatically.
@@ -23,11 +23,16 @@ The app auto-saves every pick to a JSON file (`data/draft_log/draft_2026.json`).
 
 ## 2. The Three Tabs
 
-| Tab | Purpose |
-|-----|---------|
-| **Draft Board** | The main workspace. Best Available list, draft input form, team budgets, draft log. |
-| **My Team** | Live view of the Trade Winds roster: budget, surplus, projected stats, SGP by category. |
-| **Standings Forecast** | Projected roto standings for all 12 teams based on who has drafted whom so far. |
+The Draft Tool lives inside the Trade Winds Dashboard. The dashboard sidebar has six tabs; the Draft Tool is one of them. Within the Draft Tool tab:
+
+| Section | Purpose |
+|---------|---------|
+| **Best Available** (main area) | The ranked player list with all columns, position filters, search, and sort controls. |
+| **Bid Recorder** (bottom left) | Draft input form: select a player, enter the winning team and price, click Draft. |
+| **Budget Tracker** (bottom center) | 13-team grid showing each team's spent/remaining dollars and pick count. |
+| **Draft Log** (right panel) | Running list of all picks with pick number, player, team, bid, unit value, and +/- diff. |
+
+The **Standings Forecast** tab is a separate tab in the dashboard sidebar. It shows projected roto standings for all 12 teams based on who has drafted whom so far.
 
 ---
 
@@ -41,8 +46,8 @@ Each row in the Best Available list represents one undrafted player. Here is wha
 | **Role** | Special status flags. `IL` = currently on the injured list. `CL` = team's closer. `CL2` = first in line if the closer loses the job. `CL3` = second in line. `SLP` = closer sleeper. `ILS` = IL stash closer. An asterisk (`CL*`) means a committee situation. Multiple flags can appear together (e.g., `IL CL`). |
 | **Pos** | Fielding position (C, 1B, 2B, SS, 3B, OF, DH, SP, RP). |
 | **Team** | MLB team abbreviation. |
-| **$Val** | What the player is worth to your team in auction dollars. This is the fair-value price in a perfectly rational auction, based on SGP, scarcity, and the volatility discount. |
-| **Mkt $** | What the player would cost in a generic 12-team roto league. Useful as a comparison point: if $Val is higher than Mkt $, AYRL's category weights or scarcity make this player more valuable here than elsewhere. |
+| **$Val** | What the player is worth to your team in auction dollars. This is the fair-value price in a perfectly rational auction, based on SGP, scarcity, and the volatility discount. Calibrated to AYRL's specific category tightness and eligible-team universe. |
+| **Mkt $** | What the player would cost in a generic 12-team roto league using consensus SGP denominators (not AYRL-specific). Useful as a comparison point: if $Val is higher than Mkt $, AYRL's category weights or scarcity make this player more valuable here than elsewhere. If lower, the player's value is being discounted by AYRL-specific volatility or position depth. |
 | **$Fcst** | What the player is likely to cost at the AYRL auction, calibrated from past AYRL draft prices. This adjusts in real time for inflation as the draft progresses. |
 | **Stat columns** | The five projected roto stats for that player. For hitters: HR, R, RBI, SB, AVG. For pitchers: W, K, SV, ERA, WHIP. Column headers update automatically based on what you're viewing. |
 | **SGP** | Total Standings Gain Points across all 10 categories. Higher is better. |
@@ -220,7 +225,7 @@ Watch the inflation number. If the room has been overpaying all day, $1-5 player
 | Problem | Fix |
 |---------|-----|
 | **No players showing in Best Available** | Projections failed to load. Check the status bar for an error message. You likely need to import Fangraphs CSVs first (use the Data Refresh tab in the main dashboard). |
-| **App won't start** | Make sure Python 3.11+ is installed. Run `python3 app_draft.py` from the terminal to see the error message. |
+| **App won't start** | Make sure Python 3.11+ is installed. Run `python3 dashboard/main.py` from the Trade Winds directory to see the error message. |
 | **Player name not found when drafting** | The name must match projections. Try the search bar to find the exact spelling. Double-clicking from the list avoids typos entirely. |
 | **Wrong pick recorded** | Click Undo immediately. Re-enter the correct information. |
 | **Inflation seems wrong** | Inflation is based on all recorded picks. If you missed recording a few picks, the calculation will be off. Record every pick for accurate tracking. |
@@ -246,7 +251,7 @@ If it says Python 3.11 or higher, you're good. If it says "command not found" or
 
 In Terminal, paste this and press Return:
 ```
-pip3 install pandas numpy scikit-learn openpyxl requests
+pip3 install pandas numpy scikit-learn openpyxl requests customtkinter Pillow
 ```
 Wait for it to finish. You'll see a bunch of text scrolling. When it's done and you see the prompt again, you're set.
 
@@ -265,11 +270,11 @@ In Terminal, paste this:
 ```
 python3 ~/Desktop/trade-winds/move_evaluator/setup_shortcut.py
 ```
-This creates an **AYRL Draft Tracker** icon on your Desktop. Double-click it to launch the app. Every time you open it, it automatically pulls the latest updates from John.
+This creates a **Trade Winds Dashboard** icon on your Desktop. Double-click it to launch the app. Every time you open it, it automatically pulls the latest updates from John. Navigate to the Draft Tool tab in the left sidebar to access the draft rankings.
 
 ### Step 5: Verify it works
 
-Double-click the new icon. Wait a few seconds for "Loading projections..." to finish. When the status bar says "Ready" and you see players in the table, you're done.
+Double-click the new icon. Wait a few seconds for the dashboard to load. Click "Draft Tool" in the sidebar. When the status bar says "Ready" and you see players in the table, you're done.
 
 ### If projections are missing
 

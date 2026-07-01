@@ -143,11 +143,19 @@ The projection systems (ATC, Steamer, ZiPS) already account for injury history w
 
 ## 8. Market Value, Forecast Value, and Inflation
 
-The tool shows four dollar columns:
+The tool shows three dollar columns:
 
 **$Val (Dollar Value):** What the player is *worth* to your team. This is the theoretical SGP-based valuation incorporating scarcity and the volatility adjustment. Think of this as the fair price in a perfectly rational auction.
 
-**Mkt $ (Market Value):** What the player would cost in a generic 12-team roto league using consensus SGP denominators. Useful for comparison: if $Val is higher than Mkt $, the player benefits from AYRL-specific scarcity or category weighting; if lower, the player is being discounted for volatility or position depth.
+**Mkt $ (Market Value):** What the broader fantasy market thinks this player is worth, expressed in AYRL auction dollars. This is derived from NFBC (National Fantasy Baseball Championship) Average Draft Position data, which aggregates the revealed preferences of 1,400+ high-stakes drafts where participants have real money on the line.
+
+The conversion works in two steps. First, the tool takes the market's ranking of players (NFBC ADP order) as given. Second, it distributes AYRL's specific auction budget ($260 per team, 67/33 hitting/pitching split, 14 hitter and 9 pitcher roster spots) across that ranking using a log-inverse transformation that produces the convex, top-heavy dollar distribution that matches real auction behavior. The result is: "if the entire NFBC consensus walked into an AYRL draft, here's what each player would cost."
+
+This is genuinely different information from $Val. The AYRL model may value a player at $30 because of league-specific SGP denominators and scarcity multipliers, while the market consensus (aggregated from hundreds of serious drafters) prices him at $40. That gap is worth knowing. If $Val is higher than Mkt $, the AYRL model sees something the market doesn't (or AYRL's scoring rewards it more). If Mkt $ is higher, the market consensus values the player more aggressively than the model.
+
+For two-way players like Ohtani, NFBC drafts them as a single combined entity. AYRL treats them as two separate players (hitter and pitcher) who can be owned by different teams. The tool handles this by splitting the combined ADP using the 67/33 hitting/pitching budget ratio, producing separate market prices for each half that are lower than the combined ADP alone would imply.
+
+When NFBC ADP data is unavailable (early offseason, before drafts begin), the tool falls back to a generic-market SGP calculation using consensus denominators.
 
 **$Fcst (Forecast Value):** What the player is likely to *cost* at the AYRL auction, based on how past AYRL drafts have actually priced players relative to their model values. This is calibrated from historical AYRL draft data (currently 2025, with more years added automatically as they become available).
 
@@ -165,7 +173,7 @@ As the draft progresses, $Fcst adjusts in real time for inflation. If the room h
 
 ## 9. How to Use This on Draft Day
 
-**Before the draft starts:** Sort by $Val. The list represents your ranking of every draftable player, with the most valuable at the top. Study the grade column. Notice which of your target players are A-grade (safe bets) and which are C or D (risky at their projected price). Compare $Val to $Fcst to identify where the league's pricing tendencies create edges.
+**Before the draft starts:** Sort by $Val. The list represents your ranking of every draftable player, with the most valuable at the top. Study the grade column. Notice which of your target players are A-grade (safe bets) and which are C or D (risky at their projected price). Compare $Val to $Fcst to identify where the league's pricing tendencies create edges. Also compare $Val to Mkt$: when the AYRL model and 1,400 high-stakes drafters disagree on a player's worth, that tension is worth understanding before the auction starts.
 
 **During the draft:**
 
@@ -200,9 +208,13 @@ As the draft progresses, $Fcst adjusts in real time for inflation. If the room h
 
 **Grade thresholds:** Quartile-based on the composite score. A = bottom 25% (most consensus), D = top 25% (least consensus). The + flag fires when ATC's InterSK (inter-system skewness) exceeds 0.8, indicating one projection system is notably more optimistic than the others.
 
-**Forecast calibration:** Historical draft CSVs (`data/draft_log/draft_YYYY.csv`) are matched to current model values by normalized player name and side (batting/pitching). Separate OLS linear fits per side: `forecast = slope * dollar_value + intercept`. Players with model value $0 are excluded from the fit (their draft prices reflect factors outside the model, like name recognition). Minimum 15 matched players per side required; otherwise falls back to identity (forecast = dollar_value). 2025 calibration (127 matched, model > $0): hitters slope=1.14, intercept=2.4, R²=0.68; pitchers slope=0.77, intercept=5.0, R²=0.49. During the live draft, $Fcst is further multiplied by the inflation factor (remaining dollars / remaining projected value), so it adjusts in real time.
+**Forecast calibration:** Historical draft CSVs (`data/draft_log/draft_YYYY.csv`) are matched to current model values by normalized player name and side (batting/pitching). Separate OLS linear fits per side: `forecast = slope * dollar_value + intercept`. Players with model value $0 are excluded from the fit (their draft prices reflect factors outside the model, like name recognition). Minimum 15 matched players per side required; otherwise falls back to identity (forecast = dollar_value). 2025 calibration (127 matched, model > $0): hitters slope=1.12, intercept=2.6, R²=0.69; pitchers slope=0.78, intercept=4.8, R²=0.50. During the live draft, $Fcst is further multiplied by the inflation factor (remaining dollars / remaining projected value), so it adjusts in real time.
 
-**Current pool:** 1,037 players (442 hitters, 595 pitchers). $3,105 total (67% hitters, 33% pitchers). Grade distribution: A: 214, B: 309, C: 290, D: 224. Players with + suffix: 190.
+**Current pool:** 1,035 players (438 hitters, 597 pitchers). $3,103 total (67% hitters, 33% pitchers). Grade distribution: A: 209, B: 311, C: 303, D: 212. Players with + flag (positive skew): 161.
+
+**Market value conversion:** NFBC ADP data aggregated from ~1,400 high-stakes drafts, fetched daily from nfc.shgn.com via POST to the /adp.data.php endpoint. Currently matching 811 of 981 projected players (83%) to NFBC ADP rankings. Unmatched players (mostly deep prospects) receive synthetic ADP values ranked by their SGP, placing them after all matched players in the pool. The dollar conversion uses a log-inverse formula: `value_score = log(replacement_ADP / player_ADP)`, clipped at zero. This produces a convex, top-heavy distribution (ADP #1 gets ~5.4 value points, ADP #50 gets ~1.6) that matches the shape of real auction pricing. Dollars are allocated proportionally: `mkt_dollar = $1 + (value_score / total_value_scores) * discretionary_pool`. Duplicate player names in the NFBC data (e.g., two "Julio Rodriguez" entries) are resolved by keeping the best (lowest) ADP.
+
+**Two-way player handling:** Players who appear in both the hitting and pitching pools (e.g., Ohtani) have a single combined NFBC ADP. The tool splits their ADP using the standard 67/33 hitting/pitching budget ratio: the hitter row receives ADP / 0.67 and the pitcher row receives ADP / 0.33. This produces separate market prices for each half that are lower than the combined ADP would imply, reflecting that neither half alone would draft as high as the combined player.
 
 ---
 
@@ -248,14 +260,14 @@ For **rate stats (AVG, ERA, WHIP)**, the standings impact is computed as a weigh
 
 **Unit value** is the in-season equivalent of the draft dollar value. It answers: "What is this player worth in FAAB units?" The calculation uses the same SGP framework, but calibrated to the 100-unit FAAB budget rather than the $260 draft budget.
 
-**EV (Expected Value)** is the gap between what the player is worth and what you are bidding:
+**EV (Expected Value)** is the net gain or loss from the entire move, accounting for what you add, what you lose, and what you spend:
 
-- **EV = Unit Value - Your Bid**
-- Positive EV means you are getting a bargain (paying less than the player is worth)
-- Negative EV means you are overpaying
+- **EV = (Unit Value of Player In) - (Unit Value of Player Out) - (Your Bid)**
+- Positive EV means the move makes your team better after accounting for the drop and the cost
+- Negative EV means the cost and/or the player you're dropping outweigh what you're gaining
 - The tool labels this as "Positive EV" (> 3 units surplus), "Fair value" (within 3 units), or "Negative EV" (> 3 units overpay)
 
-The EV number helps you calibrate your bid. A player worth 15 units that you bid 10 on has +5 EV. A player worth 8 units that you bid 12 on has -4 EV. The tool is not saying "never make a negative EV bid"; sometimes you need a specific player to fill a roster hole. The EV number lets you make that decision with open eyes.
+This three-part formula matters because the player you drop has value too. If you pick up a 15-unit player, drop a 6-unit player, and bid 4 units, your EV is 15 - 6 - 4 = +5. The same 15-unit pickup looks worse if you're dropping a 12-unit player: 15 - 12 - 4 = -1. The tool is not saying "never make a negative EV bid"; sometimes you need a specific player to fill a roster hole. The EV number lets you make that decision with open eyes.
 
 ---
 
@@ -403,7 +415,7 @@ For rate stats, the re-ranking accounts for the weighted-average nature of AVG, 
 
 **Injury model architecture:** GradientBoosting regressor (sklearn) with StandardScaler preprocessing. 200 estimators, max depth 4, learning rate 0.08, subsample 0.8. Trained on 3,000 synthetic profiles derived from baseball injury epidemiology (Posner et al., AJSM; Conte et al.). Position risk tiers: C=5, SP=4, RP/1B/DH=3, LF/RF/3B/OF=2, SS/2B/CF=1. The model is persisted to `models/injury_risk_model.pkl` and auto-trains on first load.
 
-**PA/IP injury discount schedule:** Risk 0-2.5: 1.0x (no discount). Risk 2.5-4.5: 0.95x. Risk 4.5-6.5: 0.88x. Risk 6.5-8.0: 0.78x. Risk 8.0+: 0.65x. Applied to counting stats only; rate stats (AVG, ERA, WHIP) are not scaled.
+**PA/IP injury discount schedule:** Risk 0-2: 1.00x (no discount). Risk 3-4: 0.95x. Risk 5-6: 0.88x. Risk 7-8: 0.78x. Risk 9-10: 0.65x. Applied to counting stats only; rate stats (AVG, ERA, WHIP) are not scaled.
 
 **PA confidence scoring:** Hitter baseline = 50. Everyday (550+ PA): +20. Regular (450+): +10. Part-time (350+): +0. Bench (<350): -15. High lineup slot (1-3): +10. Low slot (7-9): -10 + PA discount (0.75-0.85x). Injury discount penalty: -(1 - discount) * 60 pts. Catcher rest: 0.93x PA. Tier thresholds: High >= 72, Moderate >= 52, Low >= 35, Speculative < 35.
 
@@ -485,7 +497,7 @@ Both the Draft Tracker and the in-season dashboard show which players are curren
 
 **In the Move Evaluator:** IL status feeds into the injury risk model as the "recent_il" feature, and the playing-time confidence model applies the appropriate PA/IP discount.
 
-**Cache:** IL data is cached for 4 hours (checked by file modification time), then re-fetched from the MLB API. The Draft Tracker refreshes IL data when "Refresh Projections" is clicked.
+**Cache:** IL data is cached to a local file and reused until a manual refresh is triggered. The Draft Tracker re-fetches IL data from the MLB API when you click "Refresh Projections" or when the Data Refresh tab runs a stats update.
 
 ---
 

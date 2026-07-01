@@ -50,6 +50,8 @@ from dashboard.tabs.ayrl_tab     import AyrlTab
 from dashboard.tabs.audit_tab    import AuditTab
 from dashboard.tabs.data_tab     import DataTab
 from dashboard.tabs.forecast_tab import ForecastTab
+from dashboard.tabs.strategy_tab import StrategyTab
+from dashboard.tabs.roster_advisor_tab import RosterAdvisorTab
 from dashboard.updater           import UpdateBanner, get_current_version
 
 
@@ -62,6 +64,8 @@ _NAV_ITEMS = [
     ("ayrl",           "📋  Moves & Money",     AyrlTab),
     ("audit",          "🔍  Roster Audit",      AuditTab),
     ("forecast",       "📈  Season Forecast",   ForecastTab),
+    ("strategy",       "♟️  Strategy",           StrategyTab),
+    ("cut_advisor",    "✂️  Cut Advisor",        RosterAdvisorTab),
     ("data",           "🔄  Data Refresh",      DataTab),
 ]
 

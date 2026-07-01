@@ -228,7 +228,7 @@ def _ensure_move_eval_path():
 _AYRL_TEAMS = [
     "", "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
     "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
-    "Trade Winds", "White Knights", "Yankees",
+    "Trade Winds", "Yankees",
 ]
 
 # ---------------------------------------------------------------------------

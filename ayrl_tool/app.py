@@ -31,7 +31,7 @@ CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
 KNOWN_TEAMS = [
     "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
     "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
-    "Trade Winds", "White Knights", "Yankees",
+    "Trade Winds", "Yankees",
 ]
 
 # ── Fonts & colours ────────────────────────────────────────────────────────────
@@ -120,6 +120,23 @@ class App(tk.Tk):
         # Manual deposit payments added by the commissioner this week
         # List of {"team": str, "amount": float, "note": str}
         self._deposit_payments: list[dict] = []
+
+        # Exclusion tracking: lets the user exclude commissioner-voided
+        # transactions before generating the spreadsheet
+        self._preview_filtered: list[dict] = []   # raw CBS txs from last preview
+        self._preview_rows: list[dict] = []        # display rows from last preview
+        self._excluded_tx_indices: set[int] = set()  # indices into _preview_filtered
+
+        # Drop reclassifications (e.g. BL = bereavement, PL = paternity).
+        # Keyed by (team_lc, player_lc) -> display label. Applied by converting
+        # the underlying Drop to an IL ($5 fee) and relabeling the row.
+        self._reclass_labels: dict[tuple[str, str], str] = {}
+
+        # Trade counterparties: CBS only records the receiving side of a trade.
+        # When a trade is partly for FAAB units, the team that sent the player
+        # (and got units back) needs a synthetic row added.
+        # Each entry: {"team": counter_team, "player": player_sent, "units": int}
+        self._trade_counters: list[dict] = []
 
         self._build_ui()
         self._load_saved_values()
@@ -280,6 +297,7 @@ class App(tk.Tk):
         cols = ("date", "team", "move", "acquired", "dropped", "bid", "cost")
         self._preview_tree = ttk.Treeview(
             tree_frame, columns=cols, show="headings", height=10,
+            selectmode="extended",
         )
         col_cfg = [
             ("date",     "Date",           90,  "center"),
@@ -294,6 +312,7 @@ class App(tk.Tk):
         style.configure("Treeview", font=FONT_SMALL, rowheight=22)
         style.configure("Treeview.Heading", font=("Helvetica Neue", 11, "bold"))
         self._preview_tree.tag_configure("alt", background=CLR_ROW_ALT)
+        self._preview_tree.tag_configure("excluded", foreground="#AEAEB2")
 
         for cid, heading, width, anchor in col_cfg:
             self._preview_tree.heading(cid, text=heading)
@@ -307,6 +326,87 @@ class App(tk.Tk):
 
         self._preview_summary = label(body3, "", font=FONT_SMALL, fg=CLR_MUTED)
         self._preview_summary.pack(anchor="w", pady=(6, 0))
+
+        # Exclude / Restore buttons
+        excl_row = tk.Frame(body3, bg=CLR_CARD)
+        excl_row.pack(anchor="w", pady=(8, 0))
+
+        tk.Button(excl_row, text="❌  Exclude Selected", font=FONT_SMALL,
+                  command=self._exclude_selected,
+                  bg="#FF3B30", fg="white", activebackground="#FF3B30",
+                  activeforeground="white", relief="flat", cursor="hand2",
+                  padx=10, pady=4).pack(side="left")
+
+        tk.Button(excl_row, text="↩  Restore All", font=FONT_SMALL,
+                  command=self._restore_excluded,
+                  bg="#E5E5EA", fg=CLR_TEXT, activebackground="#E5E5EA",
+                  relief="flat", cursor="hand2",
+                  padx=10, pady=4).pack(side="left", padx=(8, 0))
+
+        self._excl_count_lbl = label(excl_row, "", font=FONT_SMALL, fg=CLR_ORANGE)
+        self._excl_count_lbl.pack(side="left", padx=(12, 0))
+
+        # ── Step 3.5: Adjustments (reclassify drops + trade unit counterparties) ─
+        s35 = card(inner)
+        s35.pack(fill="x", **pad)
+        tk.Frame(s35, bg=CLR_ORANGE, width=4).pack(side="left", fill="y")
+        body35 = tk.Frame(s35, bg=CLR_CARD)
+        body35.pack(side="left", fill="both", expand=True, padx=16, pady=14)
+
+        label(body35, "Step 3½ — Adjustments", font=FONT_H2).pack(anchor="w")
+        label(body35,
+              "Reclassify drops (bereavement, paternity, etc.) and record FAAB units "
+              "exchanged in trades. CBS doesn't track these automatically.",
+              font=FONT_SMALL, fg=CLR_MUTED).pack(anchor="w", pady=(2, 10))
+
+        # Drop reclassifications
+        reclass_frame = tk.Frame(body35, bg=CLR_CARD)
+        reclass_frame.pack(fill="x", pady=(4, 10))
+        label(reclass_frame, "Reclassify Drops", font=("Helvetica Neue", 12, "bold")).pack(anchor="w")
+        label(reclass_frame,
+              "Convert a $25 Drop into a $5 reserve move with a custom label.",
+              font=FONT_SMALL, fg=CLR_MUTED).pack(anchor="w", pady=(0, 6))
+
+        rc_list_frame = tk.Frame(reclass_frame, bg=CLR_CARD)
+        rc_list_frame.pack(fill="x")
+        self._reclass_listbox = tk.Listbox(
+            rc_list_frame, font=FONT_SMALL, height=3,
+            relief="solid", bd=1, selectmode="single",
+        )
+        self._reclass_listbox.pack(side="left", fill="x", expand=True)
+        rc_btns = tk.Frame(rc_list_frame, bg=CLR_CARD)
+        rc_btns.pack(side="left", padx=(8, 0))
+        tk.Button(rc_btns, text="＋ Add", font=FONT_SMALL,
+                  command=self._add_reclassification,
+                  bg=CLR_BLUE, fg="white", activebackground=CLR_BLUE,
+                  activeforeground="white", relief="flat", cursor="hand2",
+                  padx=10, pady=4).pack(fill="x")
+        tk.Button(rc_btns, text="× Remove", font=FONT_SMALL,
+                  command=self._remove_reclassification,
+                  bg="#E5E5EA", fg=CLR_TEXT, relief="flat", cursor="hand2",
+                  padx=10, pady=4).pack(fill="x", pady=(4, 0))
+
+        # Trade counterparties
+        trade_frame = tk.Frame(body35, bg=CLR_CARD)
+        trade_frame.pack(fill="x", pady=(8, 0))
+        label(trade_frame, "Trade Counterparties (FAAB units)",
+              font=("Helvetica Neue", 12, "bold")).pack(anchor="w")
+        label(trade_frame,
+              "Detected trades appear here. Enter the FAAB units the sending team received, "
+              "or leave blank if the trade was player-for-player.",
+              font=FONT_SMALL, fg=CLR_MUTED).pack(anchor="w", pady=(0, 6))
+
+        self._trade_rows_frame = tk.Frame(trade_frame, bg=CLR_CARD)
+        self._trade_rows_frame.pack(fill="x")
+        # Trade rows are repopulated by _refresh_preview_display.
+        # Each row holds: {"team": str, "player": str, "units_var": StringVar}
+        self._trade_row_widgets: list[dict] = []
+        self._trade_empty_lbl = label(
+            self._trade_rows_frame,
+            "(No trades detected. Click 'Preview Transactions' first.)",
+            font=FONT_SMALL, fg=CLR_MUTED,
+        )
+        self._trade_empty_lbl.pack(anchor="w")
 
         # ── Step 4: Generate ──────────────────────────────────────────────────
         s4 = card(inner)
@@ -579,11 +679,17 @@ class App(tk.Tk):
         )
 
     def _set_this_week(self):
+        # League week runs Tuesday through next Monday morning's FAAB batch.
+        # To capture mid-week trades (which CBS only shows from the receiving
+        # team), include the full prior 7 days up to today.
         today = datetime.now()
-        monday = today - timedelta(days=today.weekday())
-        self._date_from_var.set(monday.strftime("%m/%d/%Y"))
+        from_date = today - timedelta(days=7)
+        # Label by the most recent Sunday (the week-ending date)
+        days_since_sunday = (today.weekday() + 1) % 7
+        sunday = today - timedelta(days=days_since_sunday)
+        self._date_from_var.set(from_date.strftime("%m/%d/%Y"))
         self._date_to_var.set(today.strftime("%m/%d/%Y"))
-        self._week_label_var.set(today.strftime("%B %-d"))
+        self._week_label_var.set(sunday.strftime("%B %-d"))
         self._year_var.set(str(today.year))
 
     def _get_date_range(self) -> tuple[datetime, datetime]:
@@ -913,39 +1019,378 @@ class App(tk.Tk):
             return
 
         filtered = filter_by_date_range(self._all_transactions, start, end)
-        balances  = self._get_team_balances()
-        rows, _   = build_team_summary(
-            filtered, balances, self._deposit_payments)
 
+        # Cache for exclusion feature
+        self._preview_filtered = filtered
+        self._excluded_tx_indices.clear()
+
+        self._refresh_preview_display()
+
+        n_tx = len(filtered)
+        self._set_status(
+            f"Preview ready: {len(self._preview_rows)} moves from {n_tx} transactions, "
+            f"{start.strftime('%b %-d')} – {end.strftime('%b %-d, %Y')}"
+        )
+
+    def _apply_reclassifications(self, txs: list[dict]) -> list[dict]:
+        """Convert any matching Drops to ILs in-place (deep copy first)."""
+        import copy
+        out = copy.deepcopy(txs)
+        for tx in out:
+            team_lc = tx["team"].strip().lower()
+            for p in tx["players"]:
+                key = (team_lc, p["player_name"].strip().lower())
+                if key in self._reclass_labels and p["action_type"] == "Drop":
+                    p["action_type"] = "IL"
+        return out
+
+    def _apply_post_processing(self, rows: list[dict],
+                                final_balances: dict) -> tuple[list[dict], dict]:
+        """Apply reclass labels (BL etc.) and reshape trade rows for unit-trades.
+
+        Convention for unit-trades (when --trade-counter / Adjustments enters units):
+          - Receiver row (already exists from CBS): units_bid = -units, no $5 fee
+          - Sender row (synthetic, inserted): current player = player_sent,
+            units_bid = +units, no fee
+          - +units and -units net to 0 for the control row.
+        """
+        # Relabel reclassified IL rows with custom move_type (e.g. BL).
+        for r in rows:
+            key = (r.get("team", "").strip().lower(),
+                   r.get("player_dropped", "").strip().lower())
+            label_override = self._reclass_labels.get(key)
+            if label_override and r.get("move_type") == "IL":
+                r["move_type"] = label_override
+
+        # Process each trade counterparty: reshape receiver row + add sender row.
+        for tc in self._trade_counters:
+            sender = tc["team"]
+            player_sent = tc["player"]
+            units = int(tc["units"])
+            if units <= 0:
+                continue
+
+            # Find the receiver's Trade row (player_acquired = player_sent).
+            recv_idx = None
+            for i, r in enumerate(rows):
+                if (r.get("move_type") == "Trade"
+                        and (r.get("player_acquired") or "").strip().lower()
+                            == player_sent.strip().lower()):
+                    recv_idx = i
+                    break
+            if recv_idx is None:
+                # No CBS-side row for this trade; can't reshape, skip
+                continue
+
+            recv_row = rows[recv_idx]
+            receiver = recv_row["team"]
+            # Per AYRL bylaws, every team in a trade pays $5/player. CBS already
+            # charged the receiver $5 via build_team_summary, so we leave that
+            # alone and charge $5 to the sender below.
+            TRADE_FEE = 5.0
+            recv_row["units_bid"]  = -units
+            recv_row["units_left"] -= units
+            for j in range(recv_idx + 1, len(rows)):
+                if rows[j].get("team") != receiver:
+                    break  # left the receiver's section
+                rows[j]["units_left"] -= units
+            if receiver in final_balances:
+                final_balances[receiver]["units"] -= units
+
+            # Insert a sender row right after the receiver's section.
+            # Sender (e.g. Globetrotters): current player = the player they
+            # gave up, +units bid, $5 trade fee.
+            if sender not in final_balances:
+                final_balances[sender] = {"units": 100, "deposit": 175.0}
+            final_balances[sender]["units"]   += units
+            final_balances[sender]["deposit"] -= TRADE_FEE
+
+            synth = {
+                "team":            sender,
+                "player_dropped":  player_sent,   # shown in CURRENT PLAYER column
+                "move_type":       "Trade",
+                "player_acquired": "",            # blank
+                "units_bid":       units,         # positive: gained
+                "units_left":      final_balances[sender]["units"],
+                "deposit_cost":    TRADE_FEE,
+                "deposit_left":    final_balances[sender]["deposit"],
+                "date_str":        "",
+                "effective_str":   "",
+                "is_deposit":      False,
+                "deposit_amount":  0.0,
+            }
+            # If sender already has rows in the report, append to that section;
+            # otherwise insert as its own section in alphabetical order.
+            last_sender_idx = -1
+            for i, r in enumerate(rows):
+                if r.get("team") == sender:
+                    last_sender_idx = i
+            if last_sender_idx >= 0:
+                rows.insert(last_sender_idx + 1, synth)
+            else:
+                # Insert before the first team that sorts after sender alphabetically
+                inserted = False
+                for i, r in enumerate(rows):
+                    if r.get("team") and r["team"] > sender:
+                        rows.insert(i, synth)
+                        inserted = True
+                        break
+                if not inserted:
+                    rows.append(synth)
+
+        return rows, final_balances
+
+    def _refresh_preview_display(self):
+        """Rebuild the preview tree, honouring exclusions."""
+        # Filter raw transactions: remove excluded ones
+        active_txs = [
+            tx for i, tx in enumerate(self._preview_filtered)
+            if i not in self._excluded_tx_indices
+        ]
+        active_txs = self._apply_reclassifications(active_txs)
+
+        balances = self._get_team_balances()
+        rows, final_bal = build_team_summary(
+            active_txs, balances, self._deposit_payments)
+        rows, _ = self._apply_post_processing(rows, final_bal)
+        self._preview_rows = rows
+        self._rebuild_trade_counter_ui()
+
+        # Also build rows for excluded transactions (shown greyed out)
+        excluded_txs = [
+            tx for i, tx in enumerate(self._preview_filtered)
+            if i in self._excluded_tx_indices
+        ]
+        excl_rows = []
+        if excluded_txs:
+            excl_rows, _ = build_team_summary(
+                excluded_txs, balances, [])
+
+        # Redraw the tree
         for item in self._preview_tree.get_children():
             self._preview_tree.delete(item)
 
-        for i, r in enumerate(rows):
+        row_idx = 0
+        for r in rows:
             cost_str = f"+${r['deposit_amount']:.0f}" if r.get("is_deposit") \
-                       else (f"${r['deposit_cost']:.0f}" if r["deposit_cost"] else "—")
-            bid_str  = str(r["units_bid"]) if r["units_bid"] else "—"
-            tag = "alt" if i % 2 else ""
-            self._preview_tree.insert("", "end", tags=(tag,), values=(
+                       else f"${r['deposit_cost']:.0f}"
+            self._preview_tree.insert("", "end", iid=str(row_idx),
+                                      tags=("alt",) if row_idx % 2 else (),
+                                      values=(
                 r.get("effective_str") or r.get("date_str", ""),
                 r["team"],
                 r["move_type"],
                 r.get("player_acquired") or "",
                 r.get("player_dropped") or "",
-                bid_str,
+                r["units_bid"],
                 cost_str,
             ))
+            row_idx += 1
 
-        n_moves   = len(rows)
-        n_tx      = len(filtered)
-        n_dep     = len(self._deposit_payments)
+        # Show excluded rows at the bottom, greyed out
+        for r in excl_rows:
+            if r.get("is_deposit"):
+                continue
+            cost_str = f"${r['deposit_cost']:.0f}"
+            self._preview_tree.insert("", "end", iid=str(row_idx),
+                                      tags=("excluded",),
+                                      values=(
+                r.get("effective_str") or r.get("date_str", ""),
+                r["team"],
+                f"[{r['move_type']}]",
+                r.get("player_acquired") or "",
+                r.get("player_dropped") or "",
+                r["units_bid"],
+                cost_str,
+            ))
+            row_idx += 1
+
+        # Update summary labels
+        n_active = len([r for r in rows if not r.get("is_deposit")])
+        n_dep = len(self._deposit_payments)
+        n_excl = len(self._excluded_tx_indices)
         self._preview_summary.config(
-            text=f"{n_moves} moves from {n_tx} transactions"
+            text=f"{n_active} moves"
                  + (f"  +  {n_dep} deposit payment(s)" if n_dep else "")
         )
-        self._set_status(
-            f"Preview ready: {n_moves} moves, "
-            f"{start.strftime('%b %-d')} – {end.strftime('%b %-d, %Y')}"
-        )
+        if n_excl:
+            self._excl_count_lbl.config(
+                text=f"{n_excl} transaction(s) excluded")
+        else:
+            self._excl_count_lbl.config(text="")
+
+    def _exclude_selected(self):
+        """Exclude selected preview rows from the spreadsheet."""
+        selected = self._preview_tree.selection()
+        if not selected:
+            return
+
+        # Map selected display rows back to raw transaction indices
+        for item_id in selected:
+            idx = int(item_id)
+            if idx < len(self._preview_rows):
+                row = self._preview_rows[idx]
+                src = row.get("_src_indices", [])
+                self._excluded_tx_indices.update(src)
+
+        self._refresh_preview_display()
+
+    def _restore_excluded(self):
+        """Restore all excluded transactions."""
+        if not self._excluded_tx_indices:
+            return
+        self._excluded_tx_indices.clear()
+        self._refresh_preview_display()
+
+    # ── Adjustments: drop reclassifications + trade counterparties ─────────────
+
+    def _refresh_reclass_listbox(self):
+        self._reclass_listbox.delete(0, "end")
+        for (team_lc, player_lc), label_text in self._reclass_labels.items():
+            # Find original case from KNOWN_TEAMS / preview
+            team_disp = next((t for t in KNOWN_TEAMS if t.lower() == team_lc), team_lc)
+            self._reclass_listbox.insert(
+                "end", f"{team_disp} — {player_lc.title()} → {label_text}")
+
+    def _add_reclassification(self):
+        """Open a dialog to add a (team, player, label) reclassification."""
+        dlg = tk.Toplevel(self)
+        dlg.title("Reclassify Drop")
+        dlg.configure(bg=CLR_CARD)
+        dlg.transient(self)
+        dlg.grab_set()
+
+        frm = tk.Frame(dlg, bg=CLR_CARD, padx=16, pady=14)
+        frm.pack()
+
+        label(frm, "Team:", font=FONT_BODY).grid(row=0, column=0, sticky="w", pady=4)
+        team_var = tk.StringVar()
+        ttk.Combobox(frm, textvariable=team_var, values=KNOWN_TEAMS,
+                     font=FONT_BODY, width=22, state="readonly").grid(
+            row=0, column=1, sticky="w", padx=(8, 0), pady=4)
+
+        label(frm, "Player:", font=FONT_BODY).grid(row=1, column=0, sticky="w", pady=4)
+        player_var = tk.StringVar()
+        tk.Entry(frm, textvariable=player_var, font=FONT_BODY, width=24,
+                 relief="solid", bd=1).grid(row=1, column=1, sticky="w", padx=(8, 0), pady=4)
+
+        label(frm, "Label:", font=FONT_BODY).grid(row=2, column=0, sticky="w", pady=4)
+        label_var = tk.StringVar(value="BL")
+        ttk.Combobox(frm, textvariable=label_var,
+                     values=["IL", "BL", "PL", "SUS"],
+                     font=FONT_BODY, width=8).grid(
+            row=2, column=1, sticky="w", padx=(8, 0), pady=4)
+        label(frm, "(BL=bereavement, PL=paternity, SUS=suspension)",
+              font=FONT_SMALL, fg=CLR_MUTED).grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(0, 6))
+
+        def _ok():
+            team = team_var.get().strip()
+            player = player_var.get().strip()
+            lbl = label_var.get().strip() or "IL"
+            if not team or not player:
+                messagebox.showerror("Missing", "Team and player required.")
+                return
+            self._reclass_labels[(team.lower(), player.lower())] = lbl
+            self._refresh_reclass_listbox()
+            self._refresh_preview_display()
+            dlg.destroy()
+
+        btns = tk.Frame(dlg, bg=CLR_CARD, pady=10)
+        btns.pack()
+        tk.Button(btns, text="Add", font=FONT_BTN, command=_ok,
+                  bg=CLR_BLUE, fg="white", relief="flat", padx=14, pady=6).pack(
+            side="left", padx=4)
+        tk.Button(btns, text="Cancel", font=FONT_BODY, command=dlg.destroy,
+                  bg="#E5E5EA", fg=CLR_TEXT, relief="flat", padx=14, pady=6).pack(
+            side="left", padx=4)
+
+    def _remove_reclassification(self):
+        sel = self._reclass_listbox.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        keys = list(self._reclass_labels.keys())
+        if idx < len(keys):
+            del self._reclass_labels[keys[idx]]
+            self._refresh_reclass_listbox()
+            self._refresh_preview_display()
+
+    def _rebuild_trade_counter_ui(self):
+        """Re-scan preview rows for Trade moves; build a UI row per detected trade.
+
+        Each UI row asks the user how many FAAB units the SENDING team received.
+        Sending team is parsed from the row's notes ("from <team>"). The row's
+        units field is bound to a StringVar so updates flow into _trade_counters.
+        """
+        # Detect trades from the preview rows (CBS-side, receiving team)
+        detected: list[tuple[str, str, str]] = []  # (sender_team, receiver_team, player)
+        # Note: notes field isn't on the row dict in build_team_summary output,
+        # so re-derive from raw active txs.
+        active_txs = [
+            tx for i, tx in enumerate(self._preview_filtered)
+            if i not in self._excluded_tx_indices
+        ]
+        for tx in active_txs:
+            for p in tx.get("players", []):
+                if p.get("action_type") == "Trade":
+                    detected.append((
+                        p.get("traded_from", "").strip(),
+                        tx["team"],
+                        p["player_name"],
+                    ))
+
+        # Clear existing UI rows
+        for w in self._trade_rows_frame.winfo_children():
+            w.destroy()
+        self._trade_row_widgets = []
+
+        if not detected:
+            self._trade_empty_lbl = label(
+                self._trade_rows_frame,
+                "(No trades detected. Click 'Preview Transactions' first.)",
+                font=FONT_SMALL, fg=CLR_MUTED,
+            )
+            self._trade_empty_lbl.pack(anchor="w")
+            self._trade_counters = []
+            return
+
+        # Carry forward existing units the user may have entered
+        existing = {(tc["team"], tc["player"]): tc["units"]
+                    for tc in self._trade_counters}
+        new_counters: list[dict] = []
+
+        for sender, receiver, player in detected:
+            row_f = tk.Frame(self._trade_rows_frame, bg=CLR_CARD)
+            row_f.pack(fill="x", pady=2)
+
+            label(row_f, f"{sender} → {receiver}:  {player}",
+                  font=FONT_SMALL).pack(side="left")
+            label(row_f, "  →  ", font=FONT_SMALL, fg=CLR_MUTED).pack(side="left")
+            label(row_f, f"{sender} got",
+                  font=FONT_SMALL, fg=CLR_MUTED).pack(side="left")
+
+            units_var = tk.StringVar(value=str(existing.get((sender, player), "")))
+            entry = tk.Entry(row_f, textvariable=units_var, width=4,
+                             font=FONT_SMALL, relief="solid", bd=1, justify="center")
+            entry.pack(side="left", padx=(6, 4))
+            label(row_f, "FAAB units", font=FONT_SMALL, fg=CLR_MUTED).pack(side="left")
+
+            counter_entry = {"team": sender, "player": player, "units": 0}
+            new_counters.append(counter_entry)
+
+            def _on_change(*_, var=units_var, ce=counter_entry):
+                try:
+                    ce["units"] = int(var.get().strip() or "0")
+                except ValueError:
+                    ce["units"] = 0
+            units_var.trace_add("write", _on_change)
+            _on_change()  # initial sync
+
+            self._trade_row_widgets.append(
+                {"team": sender, "player": player, "units_var": units_var})
+
+        self._trade_counters = new_counters
 
     # ── Generate ───────────────────────────────────────────────────────────────
 
@@ -982,11 +1427,23 @@ class App(tk.Tk):
             try:
                 filtered = filter_by_date_range(
                     self._all_transactions, start, end)
+                # Remove excluded transactions (user may have excluded
+                # commissioner-voided moves in the preview step)
+                active = [
+                    tx for i, tx in enumerate(filtered)
+                    if i not in self._excluded_tx_indices
+                ]
+                # Apply Step 3½ adjustments: drop reclassifications + trade counters
+                active = self._apply_reclassifications(active)
                 balances = self._get_team_balances()
                 rows, final_balances = build_team_summary(
-                    filtered, balances, self._deposit_payments)
+                    active, balances, self._deposit_payments)
+                rows, final_balances = self._apply_post_processing(
+                    rows, final_balances)
+                pool = self.cfg.get("season_deposit_pool")
                 path = generate_spreadsheet(
-                    rows, final_balances, week_label, out_path)
+                    rows, final_balances, week_label, out_path,
+                    season_deposit_pool=pool)
 
                 # Update saved balances with end-of-week figures
                 new_bal = {
@@ -1002,12 +1459,16 @@ class App(tk.Tk):
                         self._balance_vars[team]["units"].set(str(v["units"]))
                         self._balance_vars[team]["deposit"].set(f"{v['deposit']:.0f}")
 
-                # Clear deposit payments for next week
+                # Clear deposit payments + adjustments for next week
                 self._deposit_payments.clear()
+                self._reclass_labels.clear()
+                self._trade_counters.clear()
                 self.after(0, lambda: [
                     self._dep_tree.delete(i)
                     for i in self._dep_tree.get_children()
                 ])
+                self.after(0, self._refresh_reclass_listbox)
+                self.after(0, self._rebuild_trade_counter_ui)
 
                 self.after(0, lambda: self._set_status(
                     f"Done! Saved: {Path(out_path).name}  —  "

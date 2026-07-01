@@ -113,6 +113,14 @@ class ForecastTab(ctk.CTkFrame):
         )
         self._fetch_btn.pack(side="left", padx=(0, 8))
 
+        self._import_btn = ctk.CTkButton(
+            ctrl, text="Import from CBS",
+            width=130, font=FONT_BODY,
+            fg_color=BG_HOVER, hover_color=BG_PANEL, text_color=FG_DIM,
+            command=self._import_from_cbs,
+        )
+        self._import_btn.pack(side="left", padx=(0, 8))
+
         self._roster_btn = ctk.CTkButton(
             ctrl, text="Edit Rosters",
             width=110, font=FONT_BODY,
@@ -127,7 +135,15 @@ class ForecastTab(ctk.CTkFrame):
             fg_color=BLUE, hover_color=BG_HOVER, text_color="white",
             command=self._run_forecast,
         )
-        self._run_btn.pack(side="left")
+        self._run_btn.pack(side="left", padx=(0, 8))
+
+        self._snap_btn = ctk.CTkButton(
+            ctrl, text="📸 Snapshot",
+            width=110, font=FONT_BODY,
+            fg_color=BG_HOVER, hover_color=BG_PANEL, text_color=FG_DIM,
+            command=self._take_snapshot,
+        )
+        self._snap_btn.pack(side="left")
 
         # ── Status / description ───────────────────────────────────────
         self._status_var = ctk.StringVar(
@@ -292,6 +308,56 @@ class ForecastTab(ctk.CTkFrame):
 
     # ── Edit rosters ──────────────────────────────────────────────────────────
 
+    def _import_from_cbs(self):
+        """
+        Auto-populate fantasy_rosters_{year}.json from the CBS roster scrape.
+
+        Reads rosters_{year}.json (fetched via Data Refresh) and converts
+        it to the forecast roster format (team -> list of player names).
+        """
+        try:
+            year = int(self._year_var.get().strip())
+        except ValueError:
+            year = 2026
+        self._year = year
+
+        _ensure_me_path()
+        try:
+            from roster import load_rosters
+            from season_forecast import roster_path
+        except Exception as exc:
+            messagebox.showerror("Error", str(exc))
+            return
+
+        rosters = load_rosters(year)
+        if not rosters:
+            messagebox.showwarning(
+                "No CBS roster data",
+                f"No rosters_{year}.json found.\n\n"
+                "Use the Data Refresh tab to fetch rosters from CBS first.",
+            )
+            return
+
+        # Convert to forecast format: team -> [player_name, ...]
+        fantasy = {}
+        for team_name, players in rosters.items():
+            fantasy[team_name] = [p["player_name"] for p in players]
+
+        total = sum(len(v) for v in fantasy.values())
+        doc = {
+            "year":    year,
+            "as_of":   datetime.now().date().isoformat(),
+            "rosters": fantasy,
+        }
+        rpath = roster_path(year)
+        rpath.parent.mkdir(parents=True, exist_ok=True)
+        rpath.write_text(json.dumps(doc, indent=2))
+        self._refresh_roster_status()
+        messagebox.showinfo(
+            "Imported",
+            f"Imported {len(fantasy)} teams, {total} players from CBS rosters.",
+        )
+
     def _edit_rosters(self):
         """Open a simple text editor for the roster JSON."""
         try:
@@ -317,6 +383,7 @@ class ForecastTab(ctk.CTkFrame):
                 "as_of":   datetime.now().date().isoformat(),
                 "rosters": {
                     "Trade Winds":    ["Player Name 1", "Player Name 2"],
+                    "Big Reds Roids": [],
                     "Bombers":        [],
                     "Boulders":       [],
                     "Gems":           [],
@@ -326,9 +393,7 @@ class ForecastTab(ctk.CTkFrame):
                     "Legacy":         [],
                     "OGs":            [],
                     "Stompers":       [],
-                    "White Knights":  [],
                     "Yankees":        [],
-                    "Big Reds Roids": [],
                 },
             }
             current_text = json.dumps(template, indent=2)
@@ -405,6 +470,38 @@ class ForecastTab(ctk.CTkFrame):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _take_snapshot(self):
+        """Capture a dated forecast + live-actual-standings snapshot for calibration."""
+        try:
+            year = int(self._year_var.get().strip())
+        except ValueError:
+            year = self._year
+        self._snap_btn.configure(state="disabled")
+        self._status_var.set("Saving snapshot (forecast + live standings)...")
+
+        def worker():
+            try:
+                _ensure_me_path()
+                import warnings
+                warnings.filterwarnings("ignore")
+                from forecast_snapshot import take_snapshot, calibration_report
+                path = take_snapshot(year)  # auto-captures live standings
+                rep = calibration_report(year)
+                last = rep["snapshots"][-1] if rep["snapshots"] else {}
+                corr = last.get("rank_corr")
+                mae = last.get("mean_abs_rank_err")
+                msg = f"Snapshot saved: {Path(path).name}"
+                if corr is not None:
+                    msg += f"   (vs current standings: rank corr {corr}, mean |Δrank| {mae})"
+                self.after(0, lambda: self._status_var.set(msg))
+            except Exception as exc:
+                err = str(exc)
+                self.after(0, lambda: self._status_var.set(f"Snapshot error: {err}"))
+            finally:
+                self.after(0, lambda: self._snap_btn.configure(state="normal"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _on_forecast_done(self, standings, meta: dict):
         import pandas as pd
 
@@ -460,7 +557,8 @@ class ForecastTab(ctk.CTkFrame):
             k_r   = _fmt(row.get("k_rank"))
             sv_r  = _fmt(row.get("sv_rank"))
 
-            if team == "Trade Winds":
+            is_tw = team.lower().strip() == "trade winds"
+            if is_tw:
                 tag = "tw"
             elif rank <= 3:
                 tag = "top3"
@@ -486,7 +584,7 @@ class ForecastTab(ctk.CTkFrame):
             w    = _fmt(row.get("w"),    "{:.0f}")
             k    = _fmt(row.get("k"),    "{:.0f}")
             sv   = _fmt(row.get("sv"),   "{:.0f}")
-            tags = ("tw",) if team == "Trade Winds" else ()
+            tags = ("tw",) if is_tw else ()
             self._stat_tree.insert("", "end", values=(
                 team, hr, rbi, r, sb, avg, era, whip, w, k, sv
             ), tags=tags)

@@ -71,20 +71,78 @@ def roster_path(year: int) -> Path:
     return ROSTER_DIR / f"fantasy_rosters_{year}.json"
 
 
+def scrape_roster_path(year: int) -> Path:
+    """Path to the live CBS roster scrape written by roster.save_rosters()."""
+    return ROSTER_DIR / f"rosters_{year}.json"
+
+
+def sync_fantasy_rosters_from_scrape(year: int) -> dict[str, list[str]]:
+    """
+    Rebuild fantasy_rosters_{year}.json from the live CBS scrape
+    (rosters_{year}.json), converting {team: [player dict]} into
+    {team: [player_name]}. Returns the name-list map (empty if no scrape).
+
+    Keeps the forecast in lockstep with the roster scraper so it never runs on
+    stale lineups. All rostered players are included (IL players too — the team
+    still owns them; rest-of-season projections handle playing time).
+    """
+    sp = scrape_roster_path(year)
+    if not sp.exists():
+        return {}
+    try:
+        scrape = json.loads(sp.read_text())
+    except Exception as exc:
+        warnings.warn(f"[forecast] Failed to read scrape {sp}: {exc}", stacklevel=2)
+        return {}
+
+    name_map: dict[str, list[str]] = {}
+    for team, players in scrape.items():
+        names: list[str] = []
+        for p in players:
+            if isinstance(p, str):
+                nm = p
+            elif isinstance(p, dict):
+                nm = p.get("player_name") or p.get("name")
+            else:
+                nm = None
+            if nm:
+                names.append(nm)
+        name_map[team] = names
+
+    if name_map:
+        save_fantasy_rosters(year, name_map)
+    return name_map
+
+
 def load_fantasy_rosters(year: int) -> dict[str, list[str]]:
     """
-    Load fantasy team rosters from data/rosters/fantasy_rosters_{year}.json.
+    Load fantasy team rosters as {team_name: [player_name, ...]}.
 
-    Returns:
-        {team_name: [player_name, ...]}
-        Empty dict if the file doesn't exist.
+    Source priority:
+      1. The live CBS scrape (rosters_{year}.json) when it is present and at
+         least as fresh as the cached fantasy_rosters file — rebuilt on the fly
+         so the forecast always reflects current rosters.
+      2. The cached fantasy_rosters_{year}.json (manual/older snapshot).
+    Returns an empty dict if neither exists.
     """
-    path = roster_path(year)
+    path  = roster_path(year)
+    scrape = scrape_roster_path(year)
+
+    # Prefer the live scrape when it is newer than the cached fantasy file
+    # (or when no cache exists yet).
+    if scrape.exists():
+        scrape_newer = (not path.exists()) or (
+            scrape.stat().st_mtime >= path.stat().st_mtime
+        )
+        if scrape_newer:
+            synced = sync_fantasy_rosters_from_scrape(year)
+            if synced:
+                return synced
+
     if not path.exists():
         warnings.warn(
-            f"[forecast] No roster file found: {path}\n"
-            "  Create data/rosters/fantasy_rosters_{year}.json or use the "
-            "'Save Rosters' button in the Standings Forecast tab.",
+            f"[forecast] No roster data found (neither {scrape.name} nor "
+            f"{path.name}). Run 'Update CBS Data' or 'Save Rosters' first.",
             stacklevel=2,
         )
         return {}
@@ -124,6 +182,16 @@ def _clean_name(s: str) -> str:
     return nfkd.encode("ascii", errors="ignore").decode("ascii").lower().strip()
 
 
+def _strip_cbs_qualifiers(name: str) -> str:
+    """Strip CBS parenthetical qualifiers and clean for matching.
+
+    CBS adds "(Batter)" / "(Pitcher)" for dual-entity players like Ohtani,
+    and sometimes strips suffixes like "Jr.", "Sr.", "II", "III".
+    """
+    import re
+    return re.sub(r"\s*\(.*?\)\s*$", "", name).strip()
+
+
 def _match_player(
     name: str,
     batting_df: pd.DataFrame,
@@ -132,22 +200,41 @@ def _match_player(
     """
     Find a player's projected season stats in batting or pitching DataFrame.
 
+    Handles CBS name quirks:
+      - "(Batter)" / "(Pitcher)" qualifiers (Ohtani dual entity)
+      - Stripped suffixes like "Jr." (Bobby Witt vs Bobby Witt Jr.)
+
+    For "(Batter)" qualifier, search batting first; for "(Pitcher)", pitching first.
+
     Returns:
         (row_dict, side) where side is 'batting' or 'pitching', or (None, '')
     """
-    key = _clean_name(name)
-    for df, side in ((batting_df, "batting"), (pitching_df, "pitching")):
+    raw_lower = name.lower()
+    bare_name = _strip_cbs_qualifiers(name)
+    key = _clean_name(bare_name)
+
+    # Choose search order based on CBS qualifier
+    if "(pitcher)" in raw_lower:
+        search_order = ((pitching_df, "pitching"), (batting_df, "batting"))
+    else:
+        search_order = ((batting_df, "batting"), (pitching_df, "pitching"))
+
+    for df, side in search_order:
         if df.empty or "player_name" not in df.columns:
             continue
         df_keys = df["player_name"].apply(_clean_name)
-        # Exact match first
+        # Exact match
         exact = df[df_keys == key]
         if not exact.empty:
             return exact.iloc[0].to_dict(), side
-        # Partial match fallback
+        # Partial: projection name contains our search key
         partial = df[df_keys.str.contains(key, na=False)]
         if not partial.empty:
             return partial.iloc[0].to_dict(), side
+        # Reverse partial: our key contains projection name
+        for idx, proj_key in df_keys.items():
+            if proj_key and proj_key in key:
+                return df.loc[idx].to_dict(), side
     return None, ""
 
 
@@ -155,76 +242,107 @@ def _match_player(
 # Team-level stat aggregation
 # ---------------------------------------------------------------------------
 
+def _player_line(row, side: str) -> dict:
+    """Extract a clean numeric stat dict from a matched projection row."""
+    def _v(key: str, default: float = 0.0) -> float:
+        v = row.get(key)
+        if v is None:
+            return default
+        try:
+            f = float(v)
+            return f if np.isfinite(f) else default
+        except (TypeError, ValueError):
+            return default
+
+    if side == "batting":
+        return {"hr": _v("hr"), "rbi": _v("rbi"), "r": _v("r"), "sb": _v("sb"),
+                "h": _v("h"), "ab": _v("ab"), "pa": _v("pa"), "avg": _v("avg")}
+    return {"w": _v("w"), "k": _v("k"), "sv": _v("sv"), "ip": _v("ip"),
+            "er": _v("er"), "whip": _v("whip"), "era": _v("era")}
+
+
 def build_team_stat_lines(
-    rosters:     dict[str, list[str]],
-    batting_df:  pd.DataFrame,
-    pitching_df: pd.DataFrame,
+    rosters:        dict[str, list[str]],
+    batting_df:     pd.DataFrame,
+    pitching_df:    pd.DataFrame,
+    bat_spots:      Optional[int] = None,
+    pit_spots:      Optional[int] = None,
+    denominators:   Optional[dict] = None,
 ) -> dict[str, dict]:
     """
-    Aggregate projected season stats per fantasy team.
+    Aggregate projected season stats per fantasy team over each team's best
+    *active lineup*, not its entire roster.
 
-    For each team:
-      - Summing counting stats across all players
-      - Recomputing rate stats from components:
-          AVG = total_H / total_AB
-          ERA = total_ER / total_IP * 9
-          WHIP = (actual_WHIP * IP summed) / total_IP  (approximation)
+    A roto team only scores a fixed active lineup (AYRL: 14 hitters + 9
+    pitchers). Summing every rostered player would let bench/IL depth inflate
+    the counting categories, so a 36-man roster would out-project a 27-man one
+    regardless of talent. To avoid that bias we rank each team's players by
+    league-calibrated SGP (which correctly weights saves, ERA, WHIP, and
+    playing time) and keep only the top `bat_spots` hitters and `pit_spots`
+    pitchers before summing.
 
-    Returns:
-        {team_name: {stat: value, ...}}
-        Missing players are skipped with a warning.
+    Rate stats are recomputed from the selected players' components:
+        AVG  = sum(H) / sum(AB)
+        ERA  = sum(ER) / sum(IP) * 9
+        WHIP = sum(WHIP * IP) / sum(IP)
+
+    Returns {team_name: {stat: value, ...}}; missing players are warned once.
     """
+    # Active-lineup caps from league config (override via args for testing).
+    if bat_spots is None or pit_spots is None:
+        try:
+            from league_config import get_league_config
+            cfg = get_league_config()
+            bat_spots = bat_spots if bat_spots is not None else cfg.bat_roster_spots
+            pit_spots = pit_spots if pit_spots is not None else cfg.pit_roster_spots
+        except Exception:
+            bat_spots = bat_spots or 14
+            pit_spots = pit_spots or 9
+
+    if denominators is None:
+        try:
+            from sgp_engine import load_or_compute_denominators
+            denominators = load_or_compute_denominators()
+        except Exception:
+            denominators = None
+
+    from sgp_engine import compute_player_sgp
+
     team_stats: dict[str, dict] = {}
     unmatched: list[str] = []
 
     for team, players in rosters.items():
-        # Accumulators
-        bat: dict[str, float] = {
-            "hr": 0.0, "rbi": 0.0, "r": 0.0, "sb": 0.0,
-            "h": 0.0, "ab": 0.0, "pa": 0.0,
-        }
-        pit: dict[str, float] = {
-            "w": 0.0, "k": 0.0, "sv": 0.0,
-            "ip": 0.0, "er": 0.0, "whip_ip_sum": 0.0,
-        }
+        hitters: list[dict] = []
+        pitchers: list[dict] = []
 
         for player_name in players:
             row, side = _match_player(player_name, batting_df, pitching_df)
             if row is None:
                 unmatched.append(f"{player_name} ({team})")
                 continue
+            line = _player_line(row, side)
+            try:
+                line["_sgp"] = compute_player_sgp(line, denominators, side=side).get("total_sgp", 0.0)
+            except Exception:
+                # Fallback value proxy: playing time keeps full-timers over scrubs.
+                line["_sgp"] = line.get("pa", 0.0) if side == "batting" else line.get("ip", 0.0)
+            (hitters if side == "batting" else pitchers).append(line)
 
-            def _v(key: str, default: float = 0.0) -> float:
-                v = row.get(key)
-                if v is None:
-                    return default
-                try:
-                    f = float(v)
-                    return f if np.isfinite(f) else default
-                except (TypeError, ValueError):
-                    return default
+        # Keep each team's best active lineup only.
+        hitters.sort(key=lambda d: d["_sgp"], reverse=True)
+        pitchers.sort(key=lambda d: d["_sgp"], reverse=True)
+        active_bat = hitters[:bat_spots]
+        active_pit = pitchers[:pit_spots]
 
-            if side == "batting":
-                bat["hr"]  += _v("hr")
-                bat["rbi"] += _v("rbi")
-                bat["r"]   += _v("r")
-                bat["sb"]  += _v("sb")
-                bat["h"]   += _v("h")
-                bat["ab"]  += _v("ab")
-                bat["pa"]  += _v("pa")
-            else:
-                pit["w"]   += _v("w")
-                pit["k"]   += _v("k")
-                pit["sv"]  += _v("sv")
-                pit["ip"]  += _v("ip")
-                pit["er"]  += _v("er")
-                ip = _v("ip")
-                pit["whip_ip_sum"] += _v("whip") * ip
+        bat = {k: sum(p.get(k, 0.0) for p in active_bat)
+               for k in ("hr", "rbi", "r", "sb", "h", "ab", "pa")}
+        pit = {k: sum(p.get(k, 0.0) for p in active_pit)
+               for k in ("w", "k", "sv", "ip", "er")}
+        whip_ip_sum = sum(p.get("whip", 0.0) * p.get("ip", 0.0) for p in active_pit)
 
-        # Rate stats
         avg  = bat["h"] / bat["ab"] if bat["ab"] > 0 else 0.0
         era  = pit["er"] / pit["ip"] * 9 if pit["ip"] > 0 else 9.99
-        whip = pit["whip_ip_sum"] / pit["ip"] if pit["ip"] > 0 else 2.0
+        whip = whip_ip_sum / pit["ip"] if pit["ip"] > 0 else 2.0
 
         team_stats[team] = {
             "hr":  round(bat["hr"],  1),
@@ -237,8 +355,10 @@ def build_team_stat_lines(
             "sv":  round(pit["sv"],  1),
             "era": round(era, 3),
             "whip": round(whip, 3),
-            # Carry raw components for diagnostics
-            "_ip": pit["ip"], "_ab": bat["ab"], "_pa": bat["pa"],
+            # Diagnostics
+            "_ip": round(pit["ip"], 1), "_ab": round(bat["ab"], 1),
+            "_pa": round(bat["pa"], 1),
+            "_n_hit": len(active_bat), "_n_pit": len(active_pit),
         }
 
     if unmatched:
@@ -288,7 +408,10 @@ def compute_forecast_standings(
         rows.append(row)
     df = pd.DataFrame(rows).set_index("team")
 
-    # Rank each category (method='min': ties get the same rank)
+    # Roto points: best stat = N points, worst = 1 point (N = number of teams).
+    # Rank ascending: rank 1 = worst stat value; convert to points = rank.
+    # For inverse cats (ERA/WHIP): lowest value is best, so rank descending
+    # gives rank 1 to worst (highest ERA), then points = rank.
     all_cats = BATTING_CATS + PITCHING_CATS
     rank_df  = pd.DataFrame(index=df.index)
 
@@ -298,12 +421,13 @@ def compute_forecast_standings(
             continue
         vals = pd.to_numeric(df[cat], errors="coerce")
         if cat in INVERSE_CATS:
-            # Lower ERA/WHIP is better; rank ascending so rank 1 = most points
-            rank_df[f"{cat}_rank"] = vals.rank(method="min", ascending=True).astype(int)
-        else:
+            # Lower ERA/WHIP is better -> rank descending so worst (highest) = 1 pt
             rank_df[f"{cat}_rank"] = vals.rank(method="min", ascending=False).astype(int)
+        else:
+            # Higher is better -> rank ascending so worst (lowest) = 1 pt
+            rank_df[f"{cat}_rank"] = vals.rank(method="min", ascending=True).astype(int)
 
-    # Total points = sum of category ranks (higher = better standing)
+    # Total points = sum of category points (higher = better standing)
     rank_cols = [f"{c}_rank" for c in all_cats if f"{c}_rank" in rank_df.columns]
     rank_df["total_points"] = rank_df[rank_cols].sum(axis=1)
 
@@ -380,7 +504,7 @@ def run_season_forecast(
         "batting_players": len(batting_df) if not batting_df.empty else 0,
         "pitching_players": len(pitching_df) if not pitching_df.empty else 0,
         "generated_at":    datetime.now().isoformat(timespec="seconds"),
-        "batting_source":  str(batting_df.get("_source", pd.Series()).iloc[0]) if not batting_df.empty else "none",
+        "batting_source":  str(batting_df["_source"].iloc[0]) if (not batting_df.empty and "_source" in batting_df.columns) else "pre-season projections",
     }
 
     return standings, metadata

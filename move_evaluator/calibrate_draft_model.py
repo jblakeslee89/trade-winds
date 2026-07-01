@@ -26,7 +26,7 @@ DRAFT_2025_CSV = BASE_DIR / "data" / "draft_log" / "draft_2025.csv"
 MODEL_HITTING_PCT = 0.67
 MODEL_PITCHING_PCT = 0.33
 MODEL_BUDGET = 260
-MODEL_N_TEAMS = 13
+MODEL_N_TEAMS = 12
 MODEL_SCARCITY = {
     "C": 1.15, "SS": 1.05, "2B": 1.02, "3B": 1.00,
     "1B": 0.98, "OF": 1.00, "DH": 0.95,

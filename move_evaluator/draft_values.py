@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from league_config import get_league_config
-from projections import get_blended_batting, get_blended_pitching
+from projections import get_blended_batting, get_blended_pitching, _normalize_input_name
 from sgp_engine import (
     BATTING_CATS,
     GENERIC_MARKET_DENOMINATORS,
@@ -402,6 +402,18 @@ def _compute_volatility_adjustment(
     return df
 
 
+def _load_nfbc_adp() -> pd.DataFrame:
+    """Load the most recent NFBC ADP snapshot from the cache directory."""
+    nfbc_dir = BASE_DIR / "data" / "nfbc_adp"
+    files = sorted(nfbc_dir.glob("nfbc_adp_*.csv"), reverse=True)
+    if not files:
+        return pd.DataFrame()
+    try:
+        return pd.read_csv(files[0])
+    except Exception:
+        return pd.DataFrame()
+
+
 def _add_market_values(
     df: pd.DataFrame,
     batting_df: pd.DataFrame,
@@ -412,9 +424,225 @@ def _add_market_values(
     pitcher_spots: int,
 ) -> pd.DataFrame:
     """
-    Compute generic-market auction values using consensus denominators
-    and merge as a 'market_value' column. Shows where AYRL-specific edges
-    exist vs. a standard 12-team mixed league.
+    Compute market consensus dollar values and merge as 'market_value'.
+
+    Primary method: use NFBC ADP rankings (aggregated from hundreds of
+    high-stakes drafts) as the player ordering, then distribute AYRL's
+    auction dollars across that ordering. This gives "what the market
+    thinks each player is worth, priced in AYRL dollars."
+
+    Fallback: if no NFBC ADP data is available, falls back to the generic-
+    market SGP calculation using consensus denominators.
+    """
+    nfbc_df = _load_nfbc_adp()
+
+    if not nfbc_df.empty:
+        df = _market_values_from_nfbc(df, nfbc_df, hit_pool, pit_pool,
+                                       hitter_spots, pitcher_spots)
+    else:
+        warnings.warn(
+            "[market_values] No NFBC ADP data found. Falling back to "
+            "generic-market SGP calculation. Run `fetch_nfbc_adp()` to "
+            "get market consensus data.",
+            stacklevel=2,
+        )
+        df = _market_values_from_generic_sgp(df, batting_df, pitching_df,
+                                              hit_pool, pit_pool,
+                                              hitter_spots, pitcher_spots)
+    return df
+
+
+def _market_values_from_nfbc(
+    df: pd.DataFrame,
+    nfbc_df: pd.DataFrame,
+    hit_pool: float,
+    pit_pool: float,
+    hitter_spots: int,
+    pitcher_spots: int,
+) -> pd.DataFrame:
+    """
+    Convert NFBC ADP rankings into AYRL-calibrated auction dollars.
+
+    The market provides the ranking (who is better than whom). AYRL's
+    league parameters provide the pricing (budget, roster size, pool split).
+
+    Algorithm:
+      1. Match each player in our projections to their NFBC ADP rank.
+      2. Split into hitter and pitcher pools (using our projection sides).
+      3. Within each pool, rank by ADP (lower ADP = better).
+      4. Set replacement level at the (N+1)th player, where N = total
+         roster spots in that pool across all teams.
+      5. Distribute the pool's dollars proportionally to above-replacement
+         ADP rank distance, so ADP #1 gets the most and replacement-level
+         players get $1.
+    """
+    # Identify the name and ADP columns in the NFBC data
+    name_col = next(
+        (c for c in nfbc_df.columns if "name" in c.lower() or "player" in c.lower()),
+        None,
+    )
+    adp_col = next((c for c in nfbc_df.columns if "adp" in c.lower()), None)
+
+    if name_col is None or adp_col is None:
+        warnings.warn(
+            "[market_values] NFBC data missing name/adp columns. "
+            f"Found columns: {list(nfbc_df.columns)}. Falling back to generic SGP.",
+            stacklevel=2,
+        )
+        df["market_value"] = 0.0
+        return df
+
+    # Build a normalized-name -> ADP lookup from NFBC.
+    # Keep the best (lowest) ADP for duplicate names. NFBC lists multiple
+    # players with the same name (e.g., two "Julio Rodriguez" entries);
+    # our projections refer to the major-league starter, who has the best ADP.
+    nfbc_lookup: dict[str, float] = {}
+    for _, row in nfbc_df.iterrows():
+        name = row.get(name_col)
+        adp = row.get(adp_col)
+        if pd.notna(name) and pd.notna(adp):
+            try:
+                norm = _normalize_input_name(str(name))
+                adp_val = float(adp)
+                if norm not in nfbc_lookup or adp_val < nfbc_lookup[norm]:
+                    nfbc_lookup[norm] = adp_val
+            except (ValueError, TypeError):
+                continue
+
+    # Match each player in our values DataFrame to their NFBC ADP
+    df["_nfbc_adp"] = df["player_name"].apply(
+        lambda n: nfbc_lookup.get(_normalize_input_name(n), np.nan)
+    )
+
+    matched = df["_nfbc_adp"].notna().sum()
+    total = len(df[df["total_sgp"] > 0])  # only count players with real projections
+    if matched > 0:
+        print(f"[market_values] Matched {matched}/{total} projected players to NFBC ADP")
+
+    # Handle two-way players (e.g. Ohtani). In NFBC, two-way players are
+    # drafted as a single combined entity. In AYRL, they are split into
+    # separate hitter and pitcher rows that can be owned by different teams.
+    # We split their ADP using the standard hitting/pitching budget ratio
+    # (67/33), which approximates how much of their combined draft cost
+    # is attributable to each side.
+    #
+    # For the hitter row, we create a synthetic ADP as if only the hitting
+    # portion of their value existed: ADP * (1 / hitting_share).
+    # For the pitcher row: ADP * (1 / pitching_share).
+    # This pushes both rows down from the combined ADP, reflecting that
+    # neither half alone would go as high as the combined player.
+    two_way_names = (
+        df[df["_nfbc_adp"].notna()]
+        .groupby("player_name")
+        .filter(lambda g: g["side"].nunique() > 1)["player_name"]
+        .unique()
+    )
+    if len(two_way_names) > 0:
+        for name in two_way_names:
+            name_mask = df["player_name"] == name
+            combined_adp = df.loc[name_mask, "_nfbc_adp"].iloc[0]
+            # Hitter gets 67% of the value -> appears at a worse (higher) ADP
+            # reflecting that the hitting half alone wouldn't draft as high
+            hit_mask = name_mask & (df["side"] == "batting")
+            pit_mask = name_mask & (df["side"] == "pitching")
+            df.loc[hit_mask, "_nfbc_adp"] = combined_adp / DEFAULT_HITTING_PCT
+            df.loc[pit_mask, "_nfbc_adp"] = combined_adp / DEFAULT_PITCHING_PCT
+            print(
+                f"[market_values] Two-way split for {name}: "
+                f"ADP {combined_adp:.1f} -> hit {combined_adp/DEFAULT_HITTING_PCT:.1f}, "
+                f"pit {combined_adp/DEFAULT_PITCHING_PCT:.1f}"
+            )
+
+    # Initialize market_value column
+    df["market_value"] = 0.0
+
+    # Split into pools and assign dollars using ADP rank order
+    for side, pool_dollars, n_spots in [
+        ("batting", hit_pool, hitter_spots),
+        ("pitching", pit_pool, pitcher_spots),
+    ]:
+        mask = df["side"] == side
+        side_df = df.loc[mask].copy()
+
+        # Players with NFBC ADP: rank by ADP (ascending = better)
+        # Players without: rank after all ADP players by their SGP (as tiebreaker)
+        has_adp = side_df["_nfbc_adp"].notna()
+        max_adp = side_df.loc[has_adp, "_nfbc_adp"].max() if has_adp.any() else 500.0
+
+        # Give unmatched players a synthetic ADP just below the worst matched player,
+        # ordered by their SGP so the best unmatched player ranks first among them
+        side_df["_sort_adp"] = side_df["_nfbc_adp"].copy()
+        if (~has_adp).any():
+            unmatched_idx = (
+                side_df.loc[~has_adp]
+                .sort_values("total_sgp", ascending=False)
+                .index
+            )
+            synthetic_start = max_adp + 1 if pd.notna(max_adp) else 500.0
+            synthetic_adps = np.arange(
+                synthetic_start, synthetic_start + len(unmatched_idx), dtype=float
+            )
+            for idx, syn_adp in zip(unmatched_idx, synthetic_adps):
+                side_df.at[idx, "_sort_adp"] = syn_adp
+
+        # Sort by ADP (ascending: best player first), keeping original index
+        side_df = side_df.sort_values("_sort_adp")
+
+        # Replacement level: the (N+1)th player in the pool
+        repl_idx = min(n_spots, len(side_df) - 1)
+        repl_adp = side_df.iloc[repl_idx]["_sort_adp"] if repl_idx < len(side_df) else max_adp + 100
+
+        # Convert ADP to a value score using log-inverse transformation.
+        # Raw ADP distance is roughly linear, which produces compressed
+        # dollar values (top player ~$22). Real auction prices are convex:
+        # the #1 player is worth far more than 2x the #50 player.
+        #
+        # We use log(replacement_ADP / player_ADP) as the value score.
+        # This gives ADP #1 (1.2) a score of ~log(270/1.2) = 5.4
+        # and ADP #50 (54) a score of ~log(270/54) = 1.6
+        # producing the top-heavy distribution that matches real auctions.
+        side_df["_above_repl"] = np.log(
+            repl_adp / side_df["_sort_adp"].clip(lower=0.5)
+        ).clip(lower=0.0)
+        total_above_repl = side_df["_above_repl"].sum()
+
+        # Discretionary dollars (pool minus $1 per roster spot)
+        discretionary = pool_dollars - (n_spots * MIN_BID)
+        if discretionary < 0:
+            discretionary = 0
+
+        # Allocate dollars proportionally
+        if total_above_repl > 0:
+            side_df["_mkt_dollar"] = MIN_BID + (
+                side_df["_above_repl"] / total_above_repl
+            ) * discretionary
+        else:
+            side_df["_mkt_dollar"] = MIN_BID
+
+        # Sub-replacement players get $0
+        side_df.loc[side_df["_above_repl"] <= 0, "_mkt_dollar"] = 0.0
+
+        # Write back to main df using index alignment
+        df.loc[side_df.index, "market_value"] = side_df["_mkt_dollar"]
+
+    # Clean up temp columns
+    df = df.drop(columns=["_nfbc_adp", "_sort_adp", "_above_repl", "_mkt_dollar"],
+                 errors="ignore")
+    return df
+
+
+def _market_values_from_generic_sgp(
+    df: pd.DataFrame,
+    batting_df: pd.DataFrame,
+    pitching_df: pd.DataFrame,
+    hit_pool: float,
+    pit_pool: float,
+    hitter_spots: int,
+    pitcher_spots: int,
+) -> pd.DataFrame:
+    """
+    Fallback: compute market values using generic-market SGP denominators.
+    Used when NFBC ADP data is not available.
     """
     mkt_bat = _compute_sgp_rows(batting_df, GENERIC_MARKET_DENOMINATORS, "batting")
     mkt_pit = _compute_sgp_rows(pitching_df, GENERIC_MARKET_DENOMINATORS, "pitching")
@@ -424,11 +652,6 @@ def _add_market_values(
 
     mkt_combined = pd.concat([mkt_bat, mkt_pit], ignore_index=True)
 
-    # Build a lookup keyed on (player_name, side) so two-way players
-    # (e.g. Ohtani) get the correct market value for each row.
-    # Ohtani-the-hitter gets his batting market value; Ohtani-the-pitcher
-    # gets his pitching market value. In AYRL they are effectively two
-    # separate players who can be owned by different teams.
     mkt_lookup = dict(zip(
         zip(mkt_combined["player_name"].str.lower(), mkt_combined["side"]),
         mkt_combined["dollar_value"],

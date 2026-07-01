@@ -171,7 +171,7 @@ _CONFIGS: dict[int, LeagueConfig] = {
 
     2025: LeagueConfig(
         year               = 2025,
-        n_teams            = 12,
+        n_teams            = 13,
         total_units        = 100,
         bat_roster_spots   = 14,
         pit_roster_spots   = 9,
@@ -179,7 +179,8 @@ _CONFIGS: dict[int, LeagueConfig] = {
         pit_budget_frac    = 0.33,
         eligible_mlb_teams = _ELIGIBLE_2025,
         excluded_mlb_teams = _EXCLUDED_2025,
-        notes              = "n_teams assumed 12; excluded teams assumed same as 2026. Update if different.",
+        notes              = "n_teams=13 confirmed from standings_2025.json (includes White Knights, "
+                             "who left after 2025). Excluded teams assumed same as 2026.",
     ),
 
     2024: LeagueConfig(

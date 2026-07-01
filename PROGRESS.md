@@ -1,7 +1,7 @@
 # Trade Winds Dashboard — Build Progress Log
 
 > **Living document.** Every session should read this first and update it last.
-> Last updated: 2026-03-09
+> Last updated: 2026-03-23
 
 ---
 
@@ -20,6 +20,7 @@ modern Mac look and feel.
 | Roster Audit | Team category strengths/weaknesses + Trade Winds roster | `move_evaluator/` |
 | Draft Tool | Pre-draft player rankings list; live bid recorder for auction | New (`dashboard/tabs/draft_tab.py`) |
 | Data Refresh | Fangraphs imports, roster refresh, model retraining | `move_evaluator/` |
+| Standings Forecast | Projected roto standings based on drafted players | `move_evaluator/` |
 | Ask Claude | Chat with Sonnet to explain model output (DEFERRED) | Anthropic API |
 
 ---
@@ -67,7 +68,8 @@ Trade Winds/
 │   │   ├── ayrl_tab.py         # Moves & Money spreadsheet generator
 │   │   ├── audit_tab.py        # Roster Audit
 │   │   ├── draft_tab.py        # Draft Tool
-│   │   └── data_tab.py         # Data Refresh
+│   │   ├── data_tab.py         # Data Refresh
+│   │   └── forecast_tab.py     # Standings Forecast
 │   └── assets/
 │       └── logo.png            # Trade Winds logo (user saves here)
 ├── move_evaluator/             # EXISTING — backend unchanged
@@ -242,17 +244,20 @@ Format: Markdown → PDF via pandoc, or Word-compatible .docx
 
 | File | Location | Status |
 |------|----------|--------|
-| Fangraphs projection CSVs (8 files) | `move_evaluator/data/` | Current |
+| Fangraphs projection CSVs (12 files: full + ROS) | `move_evaluator/data/projections/` | Current |
 | Standings 2021-2025 | `move_evaluator/data/league_history/` | Current |
 | SGP denominators | `move_evaluator/data/league_history/sgp_denominators.json` | Current |
 | Roster cache | `move_evaluator/data/rosters/` | Empty (needs live scrape) |
-| Team profiles | `move_evaluator/data/profiles/` | Empty (needs roster scrape first) |
-| Transaction JSONs (bid model training) | `move_evaluator/data/league_history/` | Empty — critical gap |
+| Team profiles | `move_evaluator/data/rosters/` | Empty (needs roster scrape first) |
+| Transaction JSONs (bid model training) | `move_evaluator/data/league_history/` | Empty; bid model uses heuristic fallback (40% of unit value) |
 | 2024 transaction CSV (R prototype) | `Trade_Winds_Scrape/2024.csv` | Historical reference only |
-| Draft log 2026 | `move_evaluator/data/draft_log/` | Not yet created |
+| Draft log 2026 | `move_evaluator/data/draft_log/draft_2026.json` | Active (picks recorded) |
+| Draft log 9988 (practice) | `move_evaluator/data/draft_log/draft_9988.json` | Practice draft |
+| Cheat sheet 2026 | `move_evaluator/data/draft_log/cheat_sheet_2026.xlsx` | Current |
+| Closer depth charts | `move_evaluator/data/closer_monkey/` | Current |
+| FAAB SGP log | `move_evaluator/data/league_history/faab_sgp_log.jsonl` | Collecting (for 2027 arbitrage model) |
 
-**Critical gap:** No transaction JSONs → bid model uses heuristic fallback (40% of unit value).
-To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_history.save_transactions()`.
+**Remaining gap:** No transaction JSONs for bid model training. To fix: use `ayrl_tool` to scrape historical CBS transactions and save via `bid_history.save_transactions()`.
 
 ---
 
@@ -280,3 +285,5 @@ To fix: use `ayrl_tool` to scrape historical transactions and save via `bid_hist
 | 2026-03-10 | Phase 6 complete: Data Refresh tab (data_tab.py) — Fangraphs full/ROS import, CBS history fetch + bid model retrain, roster scrape + team profiles |
 | 2026-03-10 | Draft Tool polish: clickable column headers (▲/▼ toggle), correct high→low default for positive stats, ERA/WHIP default low→high, removed sort combobox; UV explanation label added; "Undo Selected" replaces "Undo Last" (click any drafted row to remove that pick) |
 | 2026-03-10 | Trade Evaluator enhancements: (1) "Trading with:" dropdown shows the other team's category standings impact alongside yours (league ripple effects); (2) "Also DROP / Also ADD (FAAB)" optional fields chain post-trade moves into a single combined SGP verdict |
+| 2026-03-19 | FAAB SGP decomposition logger wired into evaluator for 2027 cross-market arbitrage model; data refresh |
+| 2026-03-23 | Added Mkt$ column to cheat sheet export; documentation audit and update (METHODOLOGY.md, README.md, DRAFT_DAY_GUIDE.md, SETUP_FOR_KEN.md, PROGRESS.md) |

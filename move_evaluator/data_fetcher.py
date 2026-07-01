@@ -367,12 +367,46 @@ def fetch_il_history(
     return df
 
 
-def fetch_current_il_list(year: int = 2026) -> set[str]:
+# Status codes returned by /teams/{id}/roster that indicate the IL.
+# D7 / D10 / D15 / D60 are 7/10/15/60-day injury list designations.
+# IL15 / IL10 / IL60 / IL7 are alternate spellings; include all variants.
+# Restricted, suspended, paternity, and bereavement lists are intentionally
+# excluded -- they are not IL but the player is also not active.
+_IL_STATUS_CODES = {
+    "D7", "D10", "D15", "D60",
+    "IL7", "IL10", "IL15", "IL60",
+}
+
+# Status codes that mean "rostered but not currently in MLB" -- player is on
+# the 40-man but optioned to the minors, restricted, suspended, etc. Used
+# only to flag players who are unavailable for fantasy purposes; not stored
+# in the IL list itself.
+_INACTIVE_NON_IL_CODES = {
+    "MIN",   # minor leagues
+    "RST",   # restricted list
+    "SU",    # suspended
+    "BRV",   # bereavement leave
+    "PL",    # paternity list
+    "DES",   # designated for assignment
+}
+
+
+def fetch_current_il_list(year: int = 2026, force: bool = False) -> set[str]:
     """
     Fetch the current MLB injured list from the MLB Stats API.
 
     Returns a set of normalized player names (lowercase, stripped) for players
     currently on the IL. Uses a 4-hour cache to avoid repeated API calls.
+
+    Primary method: scan every MLB team's roster (rosterType=fullRoster) and
+    keep any player whose status.code is an IL designation (D7/D10/D15/D60).
+    This is authoritative because MLB tags the status directly per player.
+
+    Fallback: scan the recent /transactions feed for "placed on IL" minus
+    "activated/reinstated" within a 30-day window. This is less reliable
+    because IL placements predating the window are missed (e.g. early-season
+    IL trips that have not yet ended), but it captures very recent moves
+    that may not have propagated to the team roster endpoint yet.
 
     Free endpoint, no authentication required.
     """
@@ -382,7 +416,7 @@ def fetch_current_il_list(year: int = 2026) -> set[str]:
     cache_path = IL_DIR / f"current_il_{year}.json"
 
     # Check cache TTL (4 hours)
-    if cache_path.exists():
+    if not force and cache_path.exists():
         age_hours = (time.time() - cache_path.stat().st_mtime) / 3600
         if age_hours < 4.0:
             try:
@@ -394,65 +428,76 @@ def fetch_current_il_list(year: int = 2026) -> set[str]:
 
     print("[current_il] Fetching current IL from MLB Stats API...")
 
-    # The injuries endpoint is not available on all API versions.
-    # Use the 40-man roster approach: fetch all teams and check roster status.
-    # Simpler approach: use the people/search with IL status filter.
-    # Most reliable: /injuries endpoint when available, fall back to
-    # parsing transactions for recent IL placements without activations.
     il_names: set[str] = set()
 
+    # ---- Primary: per-team roster scan (status codes are authoritative) ----
     try:
-        # Try the injuries endpoint first (available in some API versions)
+        teams_resp = requests.get(
+            f"{_MLB_API_BASE}/teams",
+            params={"sportId": 1, "activeStatus": "Y"},
+            timeout=30,
+        )
+        teams_resp.raise_for_status()
+        team_ids = [t.get("id") for t in teams_resp.json().get("teams", []) if t.get("id")]
+
+        for tid in team_ids:
+            try:
+                r = requests.get(
+                    f"{_MLB_API_BASE}/teams/{tid}/roster",
+                    params={"rosterType": "fullRoster"},
+                    timeout=20,
+                )
+                if r.status_code != 200:
+                    continue
+                for entry in r.json().get("roster", []):
+                    status = entry.get("status", {}) or {}
+                    code = status.get("code", "")
+                    if code in _IL_STATUS_CODES:
+                        full = entry.get("person", {}).get("fullName", "")
+                        norm = _normalize_input_name(full)
+                        if norm:
+                            il_names.add(norm)
+            except Exception:
+                continue
+        print(f"[current_il]   roster-scan found {len(il_names)} IL players across {len(team_ids)} teams")
+    except Exception as e:
+        warnings.warn(f"[current_il] Team-roster scan failed: {e}")
+
+    # ---- Fallback / supplement: recent transaction feed (catches very ----
+    # recent moves not yet reflected in roster data)
+    try:
+        from datetime import datetime, timedelta
+        end = datetime.now().strftime("%Y-%m-%d")
+        start = (datetime.now() - timedelta(days=14)).strftime("%Y-%m-%d")
         resp = requests.get(
-            f"{_MLB_API_BASE}/injuries",
-            params={"sportId": 1},
-            timeout=20,
+            f"{_MLB_API_BASE}/transactions",
+            params={
+                "sportId": 1,
+                "startDate": start,
+                "endDate": end,
+                "limit": 5000,
+            },
+            timeout=30,
         )
         if resp.status_code == 200:
-            data = resp.json()
-            for record in data.get("injuries", data.get("people", [])):
-                person = record.get("person", record)
-                name = person.get("fullName", "")
-                if name:
-                    il_names.add(_normalize_input_name(name))
-    except Exception:
-        pass
-
-    # Fallback: scan recent transactions for IL placements without activations
-    if not il_names:
-        try:
-            from datetime import datetime, timedelta
-            end = datetime.now().strftime("%Y-%m-%d")
-            start = (datetime.now() - timedelta(days=90)).strftime("%Y-%m-%d")
-            resp = requests.get(
-                f"{_MLB_API_BASE}/transactions",
-                params={
-                    "sportId": 1,
-                    "startDate": start,
-                    "endDate": end,
-                    "limit": 5000,
-                },
-                timeout=30,
-            )
-            if resp.status_code == 200:
-                placed: set[str] = set()
-                activated: set[str] = set()
-                for tx in resp.json().get("transactions", []):
-                    desc = (tx.get("description", "") or "").lower()
-                    person = tx.get("person", {})
-                    name = _normalize_input_name(
-                        person.get("fullName", "")
-                    )
-                    if not name:
-                        continue
-                    # Match: "placed ... on the 60-day injured list" etc.
-                    if "placed" in desc and ("injured list" in desc or "disabled list" in desc):
-                        placed.add(name)
-                    elif "activated" in desc or "reinstated" in desc:
-                        activated.add(name)
-                il_names = placed - activated
-        except Exception as e:
-            warnings.warn(f"[current_il] Transaction fallback failed: {e}")
+            placed: set[str] = set()
+            activated: set[str] = set()
+            for tx in resp.json().get("transactions", []):
+                desc = (tx.get("description", "") or "").lower()
+                person = tx.get("person", {})
+                name = _normalize_input_name(person.get("fullName", ""))
+                if not name:
+                    continue
+                if "placed" in desc and ("injured list" in desc or "disabled list" in desc):
+                    placed.add(name)
+                elif "activated" in desc or "reinstated" in desc:
+                    activated.add(name)
+            extra = (placed - activated) - il_names
+            if extra:
+                print(f"[current_il]   transaction-feed added {len(extra)} recent IL moves")
+                il_names |= (placed - activated)
+    except Exception as e:
+        warnings.warn(f"[current_il] Transaction supplement failed: {e}")
 
     # Cache result
     IL_DIR.mkdir(parents=True, exist_ok=True)
@@ -548,6 +593,123 @@ def _normalize_actuals_cols(
     return df.rename(columns=rename)
 
 
+# ---------------------------------------------------------------------------
+# Fangraphs leaders API (modern JSON endpoint)
+# ---------------------------------------------------------------------------
+# pybaseball 2.2.7 scrapes the retired ``leaders-legacy.aspx`` page, which now
+# returns HTTP 403. The modern JSON API at /api/leaders/major-league/data is the
+# same family of endpoint the projection importer already uses successfully, so
+# we fetch YTD actuals there directly and keep pybaseball only as a fallback.
+
+import re as _re
+
+_FG_LEADERS_URL = "https://www.fangraphs.com/api/leaders/major-league/data"
+_FG_CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
+
+# Auto-refresh YTD actuals when the cache is older than this many hours, so the
+# season forecast stays current without forcing a slow re-fetch on every view.
+ACTUALS_MAX_AGE_HOURS = 18
+
+
+def _cache_is_fresh(path: Path, max_age_hours: float = ACTUALS_MAX_AGE_HOURS) -> bool:
+    """True if the cache file exists and is younger than max_age_hours."""
+    if not path.exists():
+        return False
+    try:
+        age_h = (time.time() - path.stat().st_mtime) / 3600.0
+        return age_h < max_age_hours
+    except OSError:
+        return False
+
+
+def _fg_cookies() -> dict[str, str]:
+    """Best-effort Fangraphs member cookie from the shared tool config."""
+    try:
+        uuid = json.loads(_FG_CONFIG_PATH.read_text()).get("fg_uuid", "")
+        if uuid:
+            return {"fg_uuid": uuid, "fg_is_member": "true"}
+    except Exception:
+        pass
+    return {}
+
+
+def _strip_html(val) -> str:
+    """FG API wraps Name/Team in <a> tags; return the inner text."""
+    if not isinstance(val, str):
+        return val
+    return _re.sub(r"<[^>]+>", "", val).strip()
+
+
+def _ip_notation_to_decimal(ip):
+    """Convert Fangraphs IP notation (79.1 = 79 1/3, 79.2 = 79 2/3) to true
+    decimal innings so summed IP and ER/IP-derived ERA/WHIP are correct."""
+    try:
+        ip = float(ip)
+    except (TypeError, ValueError):
+        return ip
+    whole = int(ip)
+    frac = round(ip - whole, 1)
+    if frac == 0.1:
+        return round(whole + 1 / 3, 3)
+    if frac == 0.2:
+        return round(whole + 2 / 3, 3)
+    return ip
+
+
+def fetch_fg_leaders_actuals(stats: str, year: int, qual) -> pd.DataFrame:
+    """
+    Fetch YTD real-world stat lines from the Fangraphs leaders JSON API.
+
+    Args:
+        stats: "bat" or "pit"
+        year:  season
+        qual:  qualifier (min PA for bat, min IP for pit; 0 = all)
+
+    Returns a DataFrame using Fangraphs' raw column names (Name, Team, PA, HR,
+    ...) so it flows through ``_normalize_actuals_cols`` exactly like the old
+    pybaseball output. Returns an empty frame on any failure.
+    """
+    params = {
+        "pos": "all", "stats": stats, "lg": "all", "qual": str(qual),
+        "season": str(year), "season1": str(year), "month": "0", "team": "0",
+        "pageitems": "100000", "pagenum": "1", "ind": "0", "rost": "0",
+        "players": "0", "type": "8",
+    }
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+        ),
+        "Referer": "https://www.fangraphs.com/",
+        "Accept": "application/json",
+    }
+    try:
+        sess = requests.Session()
+        sess.cookies.update(_fg_cookies())
+        resp = sess.get(_FG_LEADERS_URL, params=params, headers=headers, timeout=30)
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception as exc:
+        warnings.warn(f"[actuals] FG leaders API ({stats}) failed: {exc}", stacklevel=2)
+        return pd.DataFrame()
+
+    rows = payload.get("data", payload) if isinstance(payload, dict) else payload
+    if not rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(rows)
+    # Prefer the clean PlayerName field; otherwise strip HTML from Name.
+    if "PlayerName" in df.columns:
+        df["Name"] = df["PlayerName"]
+    elif "Name" in df.columns:
+        df["Name"] = df["Name"].map(_strip_html)
+    if "Team" in df.columns:
+        df["Team"] = df["Team"].map(_strip_html)
+    if stats == "pit" and "IP" in df.columns:
+        df["IP"] = df["IP"].map(_ip_notation_to_decimal)
+    return df
+
+
 def fetch_fangraphs_batting_actuals(
     year: int = 2025,
     min_pa: int = 50,
@@ -570,25 +732,31 @@ def fetch_fangraphs_batting_actuals(
     """
     cache_path = ACTUALS_DIR / f"batting_{year}.csv"
 
-    if cache_path.exists() and not force:
+    if _cache_is_fresh(cache_path) and not force:
         print(f"[actuals] Loading cached batting actuals: {cache_path}")
         df = pd.read_csv(cache_path)
         return _normalize_actuals_cols(df, _BATTING_ACTUALS_ALIASES)
 
-    try:
-        import pybaseball
-        pybaseball.cache.enable()
-    except ImportError:
-        raise ImportError("pybaseball is not installed. Run: pip install pybaseball")
-
+    # Primary source: modern Fangraphs leaders JSON API.
     print(f"[actuals] Fetching {year} Fangraphs batting stats (min PA={min_pa})...")
-    try:
-        df = pybaseball.batting_stats(year, qual=min_pa)
-    except Exception as exc:
-        warnings.warn(f"[actuals] batting_stats({year}) failed: {exc}", stacklevel=2)
-        return pd.DataFrame()
+    df = fetch_fg_leaders_actuals("bat", year, qual=min_pa)
+
+    # Fallback: pybaseball (scrapes the retired leaders-legacy page; may 403).
+    if df is None or df.empty:
+        try:
+            import pybaseball
+            pybaseball.cache.enable()
+            df = pybaseball.batting_stats(year, qual=min_pa)
+        except ImportError:
+            warnings.warn("[actuals] pybaseball not installed; FG API returned nothing.", stacklevel=2)
+        except Exception as exc:
+            warnings.warn(f"[actuals] batting_stats({year}) fallback failed: {exc}", stacklevel=2)
 
     if df is None or df.empty:
+        # Last resort: a stale cache beats falling back to preseason projections.
+        if cache_path.exists():
+            warnings.warn("[actuals] Re-fetch failed; using stale batting cache.", stacklevel=2)
+            return _normalize_actuals_cols(pd.read_csv(cache_path), _BATTING_ACTUALS_ALIASES)
         warnings.warn(
             f"[actuals] No batting data returned for {year}. "
             "Season may not have started yet.",
@@ -623,25 +791,31 @@ def fetch_fangraphs_pitching_actuals(
     """
     cache_path = ACTUALS_DIR / f"pitching_{year}.csv"
 
-    if cache_path.exists() and not force:
+    if _cache_is_fresh(cache_path) and not force:
         print(f"[actuals] Loading cached pitching actuals: {cache_path}")
         df = pd.read_csv(cache_path)
         return _normalize_actuals_cols(df, _PITCHING_ACTUALS_ALIASES)
 
-    try:
-        import pybaseball
-        pybaseball.cache.enable()
-    except ImportError:
-        raise ImportError("pybaseball is not installed. Run: pip install pybaseball")
-
+    # Primary source: modern Fangraphs leaders JSON API.
     print(f"[actuals] Fetching {year} Fangraphs pitching stats (min IP={min_ip})...")
-    try:
-        df = pybaseball.pitching_stats(year, qual=min_ip)
-    except Exception as exc:
-        warnings.warn(f"[actuals] pitching_stats({year}) failed: {exc}", stacklevel=2)
-        return pd.DataFrame()
+    df = fetch_fg_leaders_actuals("pit", year, qual=min_ip)
+
+    # Fallback: pybaseball (scrapes the retired leaders-legacy page; may 403).
+    if df is None or df.empty:
+        try:
+            import pybaseball
+            pybaseball.cache.enable()
+            df = pybaseball.pitching_stats(year, qual=min_ip)
+        except ImportError:
+            warnings.warn("[actuals] pybaseball not installed; FG API returned nothing.", stacklevel=2)
+        except Exception as exc:
+            warnings.warn(f"[actuals] pitching_stats({year}) fallback failed: {exc}", stacklevel=2)
 
     if df is None or df.empty:
+        # Last resort: a stale cache beats falling back to preseason projections.
+        if cache_path.exists():
+            warnings.warn("[actuals] Re-fetch failed; using stale pitching cache.", stacklevel=2)
+            return _normalize_actuals_cols(pd.read_csv(cache_path), _PITCHING_ACTUALS_ALIASES)
         warnings.warn(
             f"[actuals] No pitching data returned for {year}.",
             stacklevel=2,
@@ -666,12 +840,20 @@ _NFBC_ADP_URL = "https://nfc.shgn.com/adp/baseball"
 
 def fetch_nfbc_adp(force: bool = False) -> pd.DataFrame:
     """
-    Scrape NFBC ADP from nfc.shgn.com/adp/baseball.
+    Fetch NFBC ADP from nfc.shgn.com/adp/baseball.
+
+    The ADP table is loaded dynamically via a POST to /adp.data.php,
+    which returns HTML table rows. We parse those into a DataFrame with
+    columns: player, team, position, adp, min_pick, max_pick, n_picks.
 
     Cached at data/nfbc_adp/nfbc_adp_{YYYY-MM-DD}.csv.
     One snapshot per calendar day; subsequent calls return the cached version.
 
-    Private use only — do not redistribute the data.
+    The ADP data aggregates across all NFBC high-stakes drafts (typically
+    1,000+ drafts by mid-season), representing revealed market consensus
+    from serious fantasy players with real money at stake.
+
+    Private use only; do not redistribute the data.
     """
     today = datetime.today().strftime("%Y-%m-%d")
     cache_path = NFBC_DIR / f"nfbc_adp_{today}.csv"
@@ -692,8 +874,27 @@ def fetch_nfbc_adp(force: bool = False) -> pd.DataFrame:
         "Accept-Language": "en-US,en;q=0.9",
     }
 
+    _NFBC_DATA_URL = "https://nfc.shgn.com/adp.data.php"
+
     try:
-        resp = requests.get(_NFBC_ADP_URL, headers=headers, timeout=20)
+        # Establish a session (NFBC may set cookies on the page load)
+        session = requests.Session()
+        session.headers.update(headers)
+        session.get(_NFBC_ADP_URL, timeout=20)
+
+        # POST to the data endpoint to get the dynamically loaded table rows
+        resp = session.post(
+            _NFBC_DATA_URL,
+            data={
+                "sport": "baseball",
+                "num_teams": "0",      # all team sizes
+                "draft_type": "0",     # all draft types
+                "position": "",        # all positions
+                "league_teams": "0",   # all leagues
+            },
+            headers={"X-Requested-With": "XMLHttpRequest"},
+            timeout=30,
+        )
         resp.raise_for_status()
     except Exception as e:
         warnings.warn(
@@ -704,49 +905,51 @@ def fetch_nfbc_adp(force: bool = False) -> pd.DataFrame:
         )
         return pd.DataFrame()
 
-    # pandas read_html can parse tables from raw HTML
+    if not resp.text.strip():
+        warnings.warn("[nfbc_adp] Empty response from NFBC data endpoint.", stacklevel=2)
+        return pd.DataFrame()
+
+    # The response is raw <tr> elements. Wrap in a table with headers to parse.
+    import re
+    from io import StringIO
+
+    header = (
+        "<thead><tr>"
+        "<th>rk</th><th>player</th><th>team</th><th>position</th>"
+        "<th>adp</th><th>min</th><th>max</th><th>diff</th>"
+        "<th>n_picks</th><th>lg_team</th><th>pick</th>"
+        "</tr></thead>"
+    )
+    html = f"<table>{header}<tbody>{resp.text}</tbody></table>"
+
+    # Strip percentage values from colspan/width attrs that break pandas parser
+    html = re.sub(r"(colspan|rowspan|width)\s*=\s*[\"']?\d+%[\"']?", "", html)
+
     try:
-        tables = pd.read_html(resp.text)
+        tables = pd.read_html(StringIO(html))
     except Exception as e:
-        warnings.warn(
-            f"[nfbc_adp] Could not parse ADP table from HTML: {e}",
-            stacklevel=2,
-        )
+        warnings.warn(f"[nfbc_adp] Could not parse ADP table: {e}", stacklevel=2)
         return pd.DataFrame()
 
-    # The ADP table is typically the largest table on the page
-    if not tables:
-        warnings.warn("[nfbc_adp] No tables found on the NFBC ADP page.", stacklevel=2)
+    if not tables or tables[0].empty:
+        warnings.warn("[nfbc_adp] Parsed table is empty.", stacklevel=2)
         return pd.DataFrame()
 
-    def _normalize_cols(t: pd.DataFrame) -> list[str]:
-        return [str(c).strip().lower().replace(" ", "_") for c in t.columns]
+    df = tables[0]
+    df.columns = ["rk", "player", "team", "position", "adp",
+                   "min_pick", "max_pick", "diff", "n_picks", "lg_team", "pick"]
 
-    # First pass: try the largest table
-    df = max(tables, key=len).copy()
-    df.columns = _normalize_cols(df)
-
-    # Validate: the NFBC ADP table must have an 'adp' column.
-    # If the largest table doesn't, scan remaining tables by descending size.
-    if "adp" not in df.columns:
-        for candidate in sorted(tables, key=len, reverse=True)[1:]:
-            cand_cols = _normalize_cols(candidate)
-            if "adp" in cand_cols:
-                df = candidate.copy()
-                df.columns = cand_cols
-                break
-        else:
-            warnings.warn(
-                "[nfbc_adp] No table with an 'adp' column found. "
-                f"Largest table had columns: {list(df.columns)}",
-                stacklevel=2,
-            )
-            return pd.DataFrame()
+    # Clean up: keep useful columns, coerce types
+    df = df[["player", "team", "position", "adp", "min_pick", "max_pick", "n_picks"]].copy()
+    df["adp"] = pd.to_numeric(df["adp"], errors="coerce")
+    df["n_picks"] = pd.to_numeric(df["n_picks"], errors="coerce")
+    df = df.dropna(subset=["player", "adp"])
 
     df["_fetched"] = today
 
+    n_drafts = int(df["n_picks"].max()) if df["n_picks"].notna().any() else "unknown"
     df.to_csv(cache_path, index=False)
-    print(f"[nfbc_adp] Saved {len(df)} players to {cache_path}")
+    print(f"[nfbc_adp] Saved {len(df)} players to {cache_path} (from ~{n_drafts} drafts)")
     return df
 
 
@@ -809,6 +1012,14 @@ def refresh_all(year: int = 2025, force: bool = False) -> dict[str, str]:
         status["nfbc_adp"] = "ok"
     except Exception as e:
         status["nfbc_adp"] = f"error: {e}"
+
+    # NFBC FAAB market (AWB clearing prices from Fangraphs)
+    try:
+        from faab_scraper import refresh_faab_market
+        n = refresh_faab_market(force=force)
+        status["faab_market"] = f"ok ({n} records)"
+    except Exception as e:
+        status["faab_market"] = f"error: {e}"
 
     return status
 

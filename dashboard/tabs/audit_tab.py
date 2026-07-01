@@ -130,7 +130,7 @@ class AuditTab(ctk.CTkFrame):
         self._load_btn.pack(side="left", padx=(0, 6))
 
         self._refresh_btn = ctk.CTkButton(
-            ctrl, text="Refresh Available", width=130, font=FONT_BODY,
+            ctrl, text="Refresh Rosters", width=130, font=FONT_BODY,
             fg_color=NAVY, hover_color=BG_HOVER, text_color=FG_DIM,
             command=self._run_refresh_available,
         )
@@ -179,7 +179,7 @@ class AuditTab(ctk.CTkFrame):
             ("name", "Player", 140, "w"),
             ("pos",  "Pos",     36, "center"),
             ("il",   "IL",      26, "center"),
-            ("uval", "$Val",    42, "center"),
+            ("uval", "Units",   42, "center"),
             ("hr",   "HR",      34, "center"),
             ("rbi",  "RBI",     34, "center"),
             ("r",    "R",       34, "center"),
@@ -219,7 +219,7 @@ class AuditTab(ctk.CTkFrame):
             ("name", "Player", 140, "w"),
             ("pos",  "Pos",     36, "center"),
             ("il",   "IL",      26, "center"),
-            ("uval", "$Val",    42, "center"),
+            ("uval", "Units",   42, "center"),
             ("era",  "ERA",     44, "center"),
             ("whip", "WHIP",    48, "center"),
             ("w",    "W",       30, "center"),
@@ -284,7 +284,7 @@ class AuditTab(ctk.CTkFrame):
             ("name", "Player",   160, "w"),
             ("pos",  "Pos",       40, "center"),
             ("il",   "IL",        26, "center"),
-            ("uval", "$Val",      48, "center"),
+            ("uval", "Units",     48, "center"),
             ("sgp",  "SGP",       52, "center"),
         ]
         fa_wrap = ctk.CTkFrame(right, fg_color="transparent")
@@ -353,21 +353,18 @@ class AuditTab(ctk.CTkFrame):
             try:
                 from roster import load_rosters, load_available_players
                 from team_profile import load_profiles
-                from projections import get_player_projection
-                from sgp_engine import compute_player_sgp, load_or_compute_denominators
+                from projections import (
+                    get_player_projection, get_blended_batting, get_blended_pitching,
+                )
+                from sgp_engine import (
+                    compute_player_sgp, compute_all_unit_values,
+                    load_or_compute_denominators,
+                )
                 from standings_context import MY_TEAM as _MY_TEAM
-                from data_fetcher import fetch_current_il_list
 
                 rosters = load_rosters(year)
                 profiles = load_profiles(year)
-                available = load_available_players(year) or []
                 denoms = load_or_compute_denominators()
-
-                # Current IL from MLB API (for FA indicators)
-                try:
-                    il_set = fetch_current_il_list(year)
-                except Exception:
-                    il_set = set()
 
                 if not rosters:
                     self.after(0, lambda: self._on_error(
@@ -398,65 +395,121 @@ class AuditTab(ctk.CTkFrame):
                             my_profile = profile
                             break
 
+                # Build proper unit values from the full projection pool
+                batting_df = get_blended_batting()
+                pitching_df = get_blended_pitching()
+                all_uv = compute_all_unit_values(
+                    batting_df, pitching_df, denoms, year=year,
+                )
+
+                # Build a lookup: normalized projection name -> unit_value
+                from projections import _normalize_input_name
+                uv_lookup: dict[str, float] = {}
+                for _, row in all_uv.iterrows():
+                    nm = _normalize_input_name(str(row.get("player_name", "")))
+                    uv_lookup[nm] = row.get("unit_value", 0.0)
+
+                # CBS strips suffixes like "Jr.", "Sr.", "II", "III" and
+                # adds qualifiers like "(Batter)", "(Pitcher)" for dual
+                # entities (Ohtani). Build a mapping from CBS name ->
+                # projection name for unit value lookups and owned-player
+                # exclusion.
+                import re as _re
+                def _resolve_name(cbs_name: str) -> str:
+                    """Return the projection-pool name for a CBS roster name."""
+                    norm = _normalize_input_name(cbs_name)
+                    if norm in uv_lookup:
+                        return norm
+                    # Strip CBS parenthetical qualifiers: "(Batter)", "(Pitcher)"
+                    bare = _re.sub(r"\s*\(.*?\)\s*$", "", cbs_name).strip()
+                    bare_norm = _normalize_input_name(bare)
+                    if bare_norm in uv_lookup:
+                        return bare_norm
+                    # CBS may have stripped Jr./Sr./II/III; use fuzzy lookup
+                    proj = get_player_projection(bare)
+                    if proj and "player_name" in proj:
+                        return _normalize_input_name(proj["player_name"])
+                    return norm
+
+                # Set of all owned player names (projection-space) across all teams
+                owned_names: set[str] = set()
+                for team_players in rosters.values():
+                    for p in team_players:
+                        resolved = _resolve_name(p.get("player_name", ""))
+                        owned_names.add(resolved)
+
                 # Enrich roster with projections + SGP + unit value
                 enriched_roster = []
                 for p in my_roster:
                     name = p.get("player_name", "")
+                    # Strip CBS parenthetical qualifiers for projection lookup
+                    bare_name = _re.sub(r"\s*\(.*?\)\s*$", "", name).strip()
                     try:
-                        proj = get_player_projection(name) or {}
+                        proj = get_player_projection(bare_name) or {}
                     except Exception:
                         proj = {}
                     sgp = compute_player_sgp(proj, denoms) if proj else {}
                     total_sgp = sgp.get("total_sgp", 0.0)
-                    # Estimate unit value from SGP (rough: 1 SGP ~ 8 units in AYRL)
-                    unit_val = max(0, round(total_sgp * 8))
+
+                    # Use the projection name for display and lookup
+                    proj_name = proj.get("player_name", name) if proj else name
+                    norm = _normalize_input_name(proj_name)
+                    unit_val = uv_lookup.get(norm, 0.0)
+
                     enriched_roster.append({
-                        **p, "proj": proj, "sgp": sgp,
+                        **p,
+                        "player_name": proj_name,  # show projection name (with Jr., etc.)
+                        "proj": proj, "sgp": sgp,
                         "total_sgp": total_sgp, "unit_value": unit_val,
                     })
 
-                # Enrich available players with projections + SGP
+                # Build available player list from the CBS available players
+                # cache (matches the CBS "Available" filter). Enrich each
+                # player with projections and unit values.
+                from roster import load_available_players
+                cbs_available = load_available_players(year) or []
+
                 enriched_fa = []
-                for p in available:
-                    name = p.get("player_name", "")
+                for p in cbs_available:
+                    cbs_name = p.get("player_name", "")
+                    bare = _re.sub(r"\s*\(.*?\)\s*$", "", cbs_name).strip()
                     try:
-                        proj = get_player_projection(name) or {}
+                        proj = get_player_projection(bare) or {}
                     except Exception:
                         proj = {}
-                    if not proj:
-                        continue  # skip FAs without projections
-                    sgp = compute_player_sgp(proj, denoms)
+                    proj_name = proj.get("player_name", cbs_name) if proj else cbs_name
+                    norm = _normalize_input_name(proj_name)
+                    # Skip players already on a roster
+                    if norm in owned_names:
+                        continue
+                    uv = uv_lookup.get(norm, 0.0)
+                    sgp = compute_player_sgp(proj, denoms) if proj else {}
                     total_sgp = sgp.get("total_sgp", 0.0)
-                    unit_val = max(0, round(total_sgp * 8))
-                    if unit_val <= 0:
-                        continue  # skip zero-value FAs
-                    on_il = p.get("on_il", False)
-                    # Also check MLB API IL list
-                    from projections import _normalize_input_name
-                    norm_name = _normalize_input_name(name)
-                    if norm_name in il_set:
-                        on_il = True
                     enriched_fa.append({
-                        **p, "proj": proj, "sgp": sgp,
-                        "total_sgp": total_sgp, "unit_value": unit_val,
-                        "on_il": on_il,
+                        "player_name": proj_name,
+                        "position": p.get("position", proj.get("position", "")),
+                        "mlb_team": p.get("mlb_team", proj.get("team", "")),
+                        "on_il": p.get("on_il", False),
+                        "proj": proj, "sgp": sgp,
+                        "total_sgp": total_sgp,
+                        "unit_value": uv,
                     })
 
-                # Sort FAs by unit value descending
                 enriched_fa.sort(key=lambda x: x["unit_value"], reverse=True)
 
                 # Compute replacement values per position (best FA at each pos)
                 repl_vals: dict[str, float] = {}
                 for fa in enriched_fa:
                     pos = _normalize_pos(fa.get("position", ""))
-                    if pos not in repl_vals:
+                    if pos and pos not in repl_vals:
                         repl_vals[pos] = fa["unit_value"]
 
                 n_il = sum(1 for p in my_roster if p.get("on_il"))
                 n_proj = sum(1 for p in enriched_roster if p["proj"])
+                n_fa_val = sum(1 for p in enriched_fa if p["unit_value"] > 0)
                 msg = (
                     f"Loaded {year}: {len(my_roster)} rostered, "
-                    f"{len(enriched_fa)} available FAs, "
+                    f"{len(enriched_fa)} CBS free agents ({n_fa_val} with value), "
                     f"{n_il} on IL, {n_proj} with projections."
                 )
 
@@ -467,13 +520,14 @@ class AuditTab(ctk.CTkFrame):
 
             except Exception as exc:
                 import traceback
+                traceback.print_exc()
                 err = str(exc)
                 self.after(0, lambda: self._on_error(f"Error: {err}"))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _run_refresh_available(self):
-        """Fetch available players from CBS and reload."""
+        """Fetch rosters from CBS (to update owned/available lists) and reload."""
         try:
             year = int(self._year_var.get().strip())
         except ValueError:
@@ -482,29 +536,59 @@ class AuditTab(ctk.CTkFrame):
 
         self._refresh_btn.configure(state="disabled")
         self._load_btn.configure(state="disabled")
-        self._status_var.set("Logging in to CBS and fetching available players...")
+        self._status_var.set("Logging in to CBS and fetching rosters...")
 
         def worker():
             try:
-                from ayrl_tool.scraper import login
-                from roster import fetch_available_players, save_available_players
+                import json as _json
+                from pathlib import Path as _Path
+                cfg_path = _Path.home() / ".ayrl_tool_config.json"
+                if not cfg_path.exists():
+                    self.after(0, lambda: self._on_error(
+                        "No CBS credentials. Run setup first."
+                    ))
+                    return
+                cfg = _json.load(open(cfg_path))
+                cbs_user = cfg.get("username", "")
+                cbs_pass = cfg.get("password", "")
 
-                session = login()
+                import sys
+                ayrl_dir = str(_Path(__file__).parent.parent.parent / "ayrl_tool")
+                if ayrl_dir not in sys.path:
+                    sys.path.insert(0, ayrl_dir)
+                from scraper import login
+                session = login(cbs_user, cbs_pass)
                 if session is None:
                     self.after(0, lambda: self._on_error(
                         "CBS login failed. Check credentials in ~/.ayrl_tool_config.json"
                     ))
                     return
 
-                players = fetch_available_players(session, year)
-                if players:
-                    save_available_players(players, year)
-                    msg = f"Fetched {len(players)} available players from CBS."
-                    self.after(0, lambda: self._log(msg))
+                from roster import (
+                    fetch_all_rosters, save_rosters,
+                    fetch_available_players, save_available_players,
+                )
+                rosters = fetch_all_rosters(session, year)
+                if rosters:
+                    save_rosters(rosters, year)
+                    total = sum(len(p) for p in rosters.values())
+                    self.after(0, lambda: self._log(
+                        f"Fetched {len(rosters)} teams, {total} players."
+                    ))
+                    # Also refresh available players list
+                    self.after(0, lambda: self._status_var.set(
+                        "Fetching available players from CBS..."
+                    ))
+                    avail = fetch_available_players(session, year)
+                    if avail:
+                        save_available_players(avail, year)
+                        self.after(0, lambda: self._log(
+                            f"Fetched {len(avail)} available free agents."
+                        ))
                     self.after(0, self._run_load)
                 else:
                     self.after(0, lambda: self._on_error(
-                        "No available players found. CBS page may have changed."
+                        "No roster data returned from CBS."
                     ))
 
             except Exception as exc:
@@ -574,7 +658,7 @@ class AuditTab(ctk.CTkFrame):
             has_pitching = any(k in proj for k in ("era", "whip", "w", "k", "sv", "ip"))
             is_pitcher = has_pitching and not has_batting
 
-            val_str = f"${unit_val}" if unit_val > 0 else "$0"
+            val_str = f"{unit_val:.0f}" if unit_val > 0 else "0"
 
             if is_pitcher:
                 era = proj.get("era")
@@ -630,7 +714,7 @@ class AuditTab(ctk.CTkFrame):
 
             vals = (
                 name, pos, il_text,
-                f"${unit_val}" if unit_val > 0 else "$0",
+                f"{unit_val:.0f}" if unit_val > 0 else "0",
                 f"{total_sgp:.1f}",
             )
             self._fa_tree.insert("", "end", values=vals, tags=tag)

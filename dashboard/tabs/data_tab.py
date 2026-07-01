@@ -745,6 +745,31 @@ class DataTab(ctk.CTkFrame):
             font=FONT_SMALL, text_color=FG_DIM, anchor="w",
         ).pack(side="left")
 
+        # ── FAAB Market Data (NFBC AWB) ──────────────────────────────
+        row4 = ctk.CTkFrame(f, fg_color=BG_PANEL, corner_radius=8)
+        row4.pack(fill="x", pady=(0, 8))
+        inner4 = ctk.CTkFrame(row4, fg_color="transparent")
+        inner4.pack(fill="x", padx=14, pady=10)
+
+        self._btn_faab_market = ctk.CTkButton(
+            inner4, text="Refresh FAAB Market Data",
+            width=220, font=FONT_BODY,
+            fg_color="#00695c", hover_color="#004d40", text_color="white",
+            command=self._run_faab_market_refresh,
+        )
+        self._btn_faab_market.pack(side="left", padx=(0, 12))
+
+        self._faab_market_status_var = ctk.StringVar(value="")
+        ctk.CTkLabel(
+            inner4, textvariable=self._faab_market_status_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).pack(side="left", padx=(0, 12))
+
+        ctk.CTkLabel(
+            inner4, text="(NFBC AWB clearing prices from Fangraphs. Updates weekly.)",
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        ).pack(side="left")
+
     def _get_year(self) -> str:
         """Get year from the advanced field, defaulting to 2026."""
         try:
@@ -834,6 +859,28 @@ class DataTab(ctk.CTkFrame):
             return "Bid model: not trained yet"
         except Exception:
             return ""
+
+    def _run_faab_market_refresh(self):
+        self._btn_faab_market.configure(state="disabled")
+        self._faab_market_status_var.set("Scraping Fangraphs...")
+        self._append_log("Refreshing FAAB market data (NFBC AWB)...\n")
+
+        def worker():
+            try:
+                _ensure_me_path()
+                from faab_scraper import refresh_faab_market
+                n = refresh_faab_market(force=True)
+                msg = f"{n} AWB records"
+                self.after(0, lambda: self._faab_market_status_var.set(msg + "  \u2713"))
+                self.after(0, lambda: self._append_log(f"FAAB market refresh complete: {msg}\n"))
+            except Exception as e:
+                err = str(e)
+                self.after(0, lambda: self._faab_market_status_var.set(f"Error: {err[:60]}"))
+                self.after(0, lambda: self._append_log(f"FAAB market error: {err}\n"))
+            finally:
+                self.after(0, lambda: self._btn_faab_market.configure(state="normal"))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _run_cbs_history_fetch_all(self):
         from bid_history import HISTORY_DIR

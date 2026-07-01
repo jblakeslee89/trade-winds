@@ -1,6 +1,6 @@
-# AYRL Draft Tracker: Setup Instructions
+# Trade Winds Dashboard: Setup Instructions
 
-Hey Ken, here's how to get the draft tool running on your Mac. Should take about 10 minutes. Call me if you get stuck on any step.
+Hey Ken, here's how to get the dashboard running on your Mac. Should take about 10 minutes. Call me if you get stuck on any step.
 
 ---
 
@@ -21,12 +21,12 @@ Hey Ken, here's how to get the draft tool running on your Mac. Should take about
 In Terminal, paste this entire line and press Enter:
 
 ```
-pip3 install pandas numpy scikit-learn openpyxl requests
+pip3 install pandas numpy scikit-learn openpyxl requests customtkinter Pillow
 ```
 
 Wait for it to finish. You'll see a bunch of text scrolling. When it stops and you see the `$` prompt again, you're good.
 
-### Step 3: Download the draft tool
+### Step 3: Download the project
 
 In Terminal, paste this and press Enter:
 
@@ -41,15 +41,15 @@ If your Mac asks to install "developer tools" or "command line tools," click Ins
 ### Step 4: Test it
 
 ```
-cd ~/TradeWinds/move_evaluator
-python3 app_draft.py
+cd ~/TradeWinds
+python3 dashboard/main.py
 ```
 
-Wait about 5 seconds. When you see player names in the Best Available table, it's working. Close the app (Cmd+Q).
+Wait about 5 seconds. The Trade Winds Dashboard should open with a sidebar on the left. Click "Draft Tool" in the sidebar. When you see player names in the Best Available table, it's working. Close the app (Cmd+Q).
 
 ---
 
-## On draft morning (Saturday March 28)
+## On draft morning
 
 ### Pull the latest version
 
@@ -65,16 +65,17 @@ This grabs any last-minute updates John pushed (fresh projections, bug fixes). T
 ### Launch the app
 
 ```
-cd ~/TradeWinds/move_evaluator
-python3 app_draft.py
+cd ~/TradeWinds
+python3 dashboard/main.py
 ```
 
 Or if you set up the shortcut (see below), just double-click it.
 
 ### Before we start drafting
 
-1. Click **Refresh Projections** in the top bar. This pulls the latest IL status and closer roles (needs WiFi).
-2. Optional: click **Export Cheat Sheet** to print a backup copy.
+1. Click **Draft Tool** in the left sidebar.
+2. Click **Refresh Projections** in the top bar. This pulls the latest IL status and closer roles (needs WiFi).
+3. Optional: click **Export Cheat Sheet** to print a backup copy.
 
 ---
 
@@ -89,15 +90,14 @@ So you never have to open Terminal again after setup:
    #!/bin/bash
    cd ~/TradeWinds
    git pull --quiet 2>/dev/null
-   cd move_evaluator
-   python3 app_draft.py
+   python3 dashboard/main.py
    ```
-4. Save it to your Desktop as `DraftTracker.command`
+4. Save it to your Desktop as `TradeWinds.command`
 5. Open Terminal and run:
    ```
-   chmod +x ~/Desktop/DraftTracker.command
+   chmod +x ~/Desktop/TradeWinds.command
    ```
-6. Now you can double-click `DraftTracker.command` on your Desktop to launch the app. It automatically grabs John's latest updates before opening.
+6. Now you can double-click `TradeWinds.command` on your Desktop to launch the app. It automatically grabs John's latest updates before opening.
 
 ---
 
@@ -105,7 +105,7 @@ So you never have to open Terminal again after setup:
 
 | What you want to do | What to type in Terminal |
 |----------------------|------------------------|
-| Launch the app | `cd ~/TradeWinds/move_evaluator && python3 app_draft.py` |
+| Launch the app | `cd ~/TradeWinds && python3 dashboard/main.py` |
 | Get John's latest updates | `cd ~/TradeWinds && git pull` |
 | Check Python version | `python3 --version` |
 
@@ -119,10 +119,10 @@ Your Mac needs developer tools. Run `xcode-select --install` in Terminal, click 
 **"command not found: python3"**
 Python isn't installed. Go to https://www.python.org/downloads/ and install it.
 
-**"No module named pandas" (or numpy, sklearn, etc.)**
+**"No module named pandas" (or numpy, sklearn, customtkinter, etc.)**
 Run the pip install command from Step 2 again.
 
-**App opens but no players show up**
+**App opens but no players show up in Draft Tool**
 The projection files might be missing. Text John.
 
 **App won't open at all**

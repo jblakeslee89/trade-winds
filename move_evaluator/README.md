@@ -1,67 +1,89 @@
-# Trade Winds Move Evaluator
+# Trade Winds
 
-Decision-support tool for AYRL fantasy baseball moves. Evaluates pickups, drops,
-and trades in terms of both roto standings points gained/lost and AYRL unit value,
-calibrated specifically to your league's universe and cost structure.
+Unified desktop application for AYRL fantasy baseball. Combines an in-season move evaluator, a pre-draft auction tool, and a CBS transaction scraper into a single CustomTkinter dashboard.
 
 ## What it does
 
-For any proposed move (add, drop, trade) it returns:
-- Roto point delta across all 5x5 categories vs. your current roster
-- Unit value estimate for the player (what they're actually worth in AYRL units)
-- EV verdict (positive/negative relative to your bid or cost)
-- Opponent impact (who else wanted this player, what do they lose)
-- Injury risk score (XGBoost fragility model)
+**Move Evaluator** (in-season): For any proposed move (add, drop, trade) it returns:
+- SGP delta across all 5x5 categories vs. your current roster
+- Unit value estimate (what the player is worth in AYRL FAAB units)
+- EV verdict (net gain/loss after accounting for the drop and your bid)
+- Opponent impact (who else is likely bidding and how much)
+- Injury risk score (GradientBoosting fragility model)
 - Playing time confidence (projected PA, lineup slot, injury-adjusted)
-- Bid prediction for known AYRL opponents (Phase 3)
+- Standings impact (how the move shifts your roto standings position)
+
+**Draft Tracker** (pre-draft): Auction cheat sheet and live bid recorder:
+- Blended projections (ATC 45%, Steamer 35%, ZiPS 20%) converted to dollar values
+- Positional scarcity adjustments, consensus grades (A/B/C/D), volatility discounts
+- Live inflation tracking and forecast recalibration during the auction
+- Budget tracker, standings forecast, cheat sheet export
+
+**Moves & Money** (commissioner tool): CBS Sports scraper that fetches transactions and calculates AYRL fees, generating an Excel spreadsheet for league payments.
 
 ## Architecture
 
 ```
-move_evaluator/
-  data/
-    projections/    Fangraphs CSVs (ATC, Steamer, ZiPS, Depth Charts)
-    statcast/       Baseball Savant data via pybaseball
-    il_history/     MLB Stats API injury transaction history
-    prospects/      Fangraphs The Board CSVs
-    nfbc_adp/       NFBC ADP snapshots
-    league_history/ Derived from CBS transaction scrape
-  models/
-    injury_risk.pkl XGBoost fragility scorer
-    pa_model.pkl    XGBoost playing time adjuster
-    bid_model.pkl   XGBoost opponent bid predictor (Phase 3)
-  projections.py    Projection blending + PA adjustment
-  sgp_engine.py     Standings gain points calibrated to AYRL
-  roster.py         AYRL roster state tracker
-  evaluator.py      Core move evaluation engine
-  opponent_model.py Opponent bid prediction
-  prospect.py       Minor leaguer FV-to-stat curve
-  data_fetcher.py   On-demand data refresh (pybaseball, MLB Stats API, NFBC)
-  app_eval.py       macOS Tkinter UI
+Trade Winds/
+  dashboard/                  Unified desktop app (entry point)
+    main.py                   python3 dashboard/main.py
+    app.py                    Main window, sidebar, tab routing
+    theme.py                  Color constants, font system
+    tabs/
+      moves_tab.py            Move Evaluator (pickup/drop/trade)
+      draft_tab.py            Draft Tracker (rankings + bid recorder)
+      ayrl_tab.py             Moves & Money (CBS scraper)
+      audit_tab.py            Roster Audit (category strengths)
+      data_tab.py             Data Refresh (Fangraphs, CBS, models)
+      forecast_tab.py         Standings Forecast (draft projections)
+  move_evaluator/             Backend: valuation engine
+    evaluator.py              Core move evaluation
+    sgp_engine.py             Standings Gain Points calibrated to AYRL
+    projections.py            Projection blending + PA adjustment
+    draft_values.py           SGP-to-dollar conversion, scarcity
+    draft_tracker.py          Live draft tracking + inflation
+    roster.py                 AYRL roster state tracker
+    team_profile.py           Category strength analysis
+    standings_context.py      Historical standings lookup
+    injury_model.py           GradientBoosting fragility scorer
+    pa_confidence.py          Playing time confidence scorer
+    bid_model.py              GradientBoosting opponent bid predictor
+    bid_history.py            Bid model training data
+    closer_monkey.py          Closer depth chart fetcher
+    data_fetcher.py           Fangraphs, Statcast, MLB Stats API
+    league_config.py          AYRL bylaws (teams, rosters, scoring)
+    season_forecast.py        End-of-season projection
+    data/
+      projections/            Fangraphs CSVs (ATC, Steamer, ZiPS, Depth Charts)
+      league_history/         5 years of standings + SGP denominators
+      draft_log/              Draft picks (JSON) + cheat sheet (XLSX)
+      il_history/             MLB Stats API injury transactions
+      rosters/                CBS-scraped team rosters
+      closer_monkey/          Closer depth charts
+    models/
+      injury_risk_model.pkl   GradientBoosting fragility model
+      bid_model.pkl           GradientBoosting bid predictor
+  ayrl_tool/                  CBS integration: scraper + fee calculator
+    scraper.py                CBS login, transaction fetch
+    fee_calculator.py         AYRL fee math
+    spreadsheet.py            Excel generator
 ```
 
-## Build phases
-
-- **Phase 1:** Projection ingestion, SGP engine, basic evaluator UI
-- **Phase 2:** XGBoost injury risk + playing time adjustment models
-- **Phase 3:** Opponent bid prediction from AYRL transaction history
-- **Phase 4:** Full roster audit dashboard + trade evaluator
-
-## Data sources and costs
+## Data sources
 
 | Source | Cost | What it provides |
 |---|---|---|
-| Fangraphs membership | $80/year | ATC, Steamer, ZiPS, Depth Charts, Prospects CSVs |
-| Baseball Savant (pybaseball) | Free | Statcast metrics, batting order history |
-| Lahman Database | Free | Historical stats for model training |
+| Fangraphs membership | ~$80/year | ATC, Steamer, ZiPS, Depth Charts projection CSVs |
 | MLB Stats API | Free | IL history, roster transactions |
-| NFBC ADP | Free (scrape) | High-stakes consensus ADP |
+| Closer Monkey | Free | Closer depth charts and role rankings |
+| CBS Sports (AYRL league) | Free | Rosters, transactions, standings |
 
 ## Running
 
 ```bash
-cd move_evaluator
-python3 app_eval.py
+python3 dashboard/main.py
 ```
 
 Requires Python 3.11+ and dependencies listed in `requirements.txt`.
+
+For detailed methodology, see [METHODOLOGY.md](METHODOLOGY.md). For draft day instructions, see [docs/DRAFT_DAY_GUIDE.md](docs/DRAFT_DAY_GUIDE.md).
