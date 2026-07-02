@@ -113,6 +113,54 @@ GENERIC_MARKET_DENOMINATORS: dict[str, float] = {
     "sv":   7.5,     # 7.5 saves
 }
 
+# ---------------------------------------------------------------------------
+# Representative full-season team totals (AB, IP) for rate-stat weighting
+# ---------------------------------------------------------------------------
+# Canonical values live in league_config.py (TEAM_AB_FULL / TEAM_IP_FULL)
+# with full provenance notes; these are last-resort fallbacks for when that
+# import fails. AYRL standings history carries no team AB/IP, so the values
+# are roster-arithmetic estimates, not league-calibrated.
+
+_TEAM_AB_FULL_FALLBACK = 5500.0
+_TEAM_IP_FULL_FALLBACK = 1440.0
+
+# Approximate league AB/PA ratio, used only when a projection row is missing
+# AB and the AVG marginal must fall back to PA (see compute_player_sgp).
+_AB_PER_PA_FALLBACK = 0.90
+
+# Cache so team totals are resolved once per process, not per SGP call.
+_team_totals_cache: dict[str, float] = {}
+
+
+def _get_team_totals() -> tuple[float, float]:
+    """
+    Return (team_ab_full, team_ip_full): representative full-season team
+    AB and IP totals used to weight rate-stat marginals.
+
+    Resolved from league_config (TEAM_AB_FULL / TEAM_IP_FULL) on first use
+    and cached for the life of the process. A deadband rounds each value to
+    the nearest 10 so tiny recalibrations don't churn every downstream SGP
+    and unit value.
+    """
+    if _team_totals_cache:
+        return _team_totals_cache["ab"], _team_totals_cache["ip"]
+
+    ab, ip = _TEAM_AB_FULL_FALLBACK, _TEAM_IP_FULL_FALLBACK
+    try:
+        from league_config import TEAM_AB_FULL, TEAM_IP_FULL
+        ab, ip = float(TEAM_AB_FULL), float(TEAM_IP_FULL)
+    except ImportError:
+        pass
+
+    # Deadband: round to the nearest 10
+    ab = round(ab / 10.0) * 10.0
+    ip = round(ip / 10.0) * 10.0
+
+    _team_totals_cache["ab"] = ab
+    _team_totals_cache["ip"] = ip
+    return ab, ip
+
+
 # Map CBS Sports category abbreviations -> internal engine names
 _CBS_CAT_MAP: dict[str, str] = {
     "BA": "avg", "HR": "hr", "R": "r", "RBI": "rbi", "SB": "sb",
@@ -400,29 +448,37 @@ def compute_player_sgp(
         val = float(raw)
 
         if cat == "avg":
-            # AVG is a rate stat. SGP = marginal BA above league average,
-            # scaled by the player's PA weight relative to a full team's AB.
-            # A full-season team accumulates ~5500 AB (13 hitters * ~420 AB).
-            # The player's contribution: (player_BA - league_BA) * PA / TEAM_AB_FULL
-            # then divide by the BA denominator (which is a team-level BA shift).
-            pa = float(player_stats.get("pa", 0) or 0)
-            if pa <= 0:
+            # AVG is a rate stat computed per AB, so the marginal team-BA
+            # impact must be AB-weighted:
+            #   (player_BA - league_BA) * AB / TEAM_AB_FULL
+            # then divide by the BA denominator (a team-level BA shift).
+            # Weighting by PA instead would overcredit walk-heavy hitters
+            # (walks never touch the AVG numerator or denominator).
+            # Fallback: if a row genuinely lacks AB, approximate it as
+            # PA * _AB_PER_PA_FALLBACK (league-typical AB/PA) rather than
+            # raw PA, to avoid reintroducing that bias.
+            ab = float(player_stats.get("ab", 0) or 0)
+            if ab <= 0:
+                pa = float(player_stats.get("pa", 0) or 0)
+                ab = pa * _AB_PER_PA_FALLBACK
+            if ab <= 0:
                 sgp_vals[cat] = 0.0
                 continue
             league_ba = get_rate_baseline("avg")
-            team_ab_full = 5500.0  # representative full-season team AB total
-            marginal = (val - league_ba) * pa / team_ab_full
+            team_ab_full, _ = _get_team_totals()
+            marginal = (val - league_ba) * ab / team_ab_full
             sgp_vals[cat] = round(marginal / denom, 3)
 
         elif cat in INVERSE_CATS:
             # ERA / WHIP: lower is better.
             # SGP = IP-weighted marginal improvement over league average, / denom.
-            # A full-season team pitches ~1440 IP (12 pitchers * ~120 IP each).
-            # Weighting by IP prevents a 20-IP guy from looking as valuable as
-            # a 200-IP ace just because his rate stat is equally good.
+            # TEAM_IP_FULL (league_config) is the representative full-season
+            # team IP total. Weighting by IP prevents a 20-IP guy from looking
+            # as valuable as a 200-IP ace just because his rate stat is
+            # equally good.
             ip = float(player_stats.get("ip", 0) or 0)
             league_rate = get_rate_baseline(cat)
-            team_ip_full = 1440.0
+            _, team_ip_full = _get_team_totals()
             if ip > 0:
                 marginal = (league_rate - val) * ip / team_ip_full
                 sgp_vals[cat] = round(marginal / denom, 3)
@@ -571,8 +627,9 @@ def _compute_rate_baselines(
 
     Results are cached in _rate_baseline_cache after the first call.
     Pass batting_df / pitching_df to avoid redundant I/O.
-    n_batters/n_pitchers default to ROSTER_SPOTS * N_TEAMS (fallback) or
-    cfg.bat_spots_total / cfg.pit_spots_total when league_config is available.
+    n_batters/n_pitchers default to cfg.bat_spots_total / cfg.pit_spots_total
+    when league_config is available, else BAT_ROSTER_SPOTS * N_TEAMS /
+    PIT_ROSTER_SPOTS * N_TEAMS.
     """
     global _rate_baseline_cache
     if _rate_baseline_cache:
@@ -590,9 +647,10 @@ def _compute_rate_baselines(
             except Exception:
                 pass
         if n_batters is None:
-            n_batters = ROSTER_SPOTS * N_TEAMS
+            # Hitter slots only (ROSTER_SPOTS includes pitcher slots)
+            n_batters = BAT_ROSTER_SPOTS * N_TEAMS
         if n_pitchers is None:
-            n_pitchers = 10 * N_TEAMS
+            n_pitchers = PIT_ROSTER_SPOTS * N_TEAMS
 
     try:
         if batting_df is None or pitching_df is None:

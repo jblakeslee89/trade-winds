@@ -84,6 +84,34 @@ class LeagueConfig:
 
 
 # ---------------------------------------------------------------------------
+# Representative full-season team totals (AB, IP)
+# ---------------------------------------------------------------------------
+# Used by sgp_engine.py to weight rate-stat (AVG, ERA, WHIP) marginals:
+# a player's rate contribution is scaled by his AB (or IP) share of a full
+# AYRL team's season total.
+#
+# Provenance: the AYRL standings history (data/league_history/
+# standings_2021.json .. standings_2025.json) records only the 10 roto
+# category values per team -- no team AB or IP -- so these CANNOT be
+# calibrated from league history. They are roster-arithmetic estimates:
+#   TEAM_AB_FULL: 14 active hitter slots * ~395 effective AB per slot ~ 5500
+#   TEAM_IP_FULL:  9 active pitcher slots * ~160 IP per slot          ~ 1440
+# Cross-check (2026 blended projections, eligible-team pool): counting the
+# top 14*12 hitters at full projected AB gives ~6640 AB/team and the top
+# 9*12 pitchers ~1370 IP/team; those are zero-downtime upper bounds, so the
+# constants below (which allow for injuries, bench churn, and part-timers)
+# sit plausibly beneath/near them. League minimum thresholds (4200 AB REHAB
+# Rule, 900 IP Midgets Rule) bound them from below.
+#
+# How to update: if the CBS standings scrape ever exposes team AB/IP, set
+# these to the multi-year mean per-team value (divide each season's total by
+# that season's own num_teams -- 2024/2025 had 13 teams) rounded to the
+# nearest 10, and note the source years here.
+TEAM_AB_FULL: int = 5500
+TEAM_IP_FULL: int = 1440
+
+
+# ---------------------------------------------------------------------------
 # 2026 eligible teams (confirmed from bylaws Section 4)
 # ---------------------------------------------------------------------------
 # 22 eligible franchises; 8 excluded (Angels, Cardinals, Guardians, Rockies,

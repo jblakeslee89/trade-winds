@@ -45,6 +45,11 @@ BLEND_WEIGHTS: dict[str, float] = {
 }
 
 
+# Calibration files we have already announced (log the notice once per file
+# per process, not once per blend call).
+_calibration_notice_shown: set[str] = set()
+
+
 def load_calibrated_weights(year: Optional[int] = None) -> dict[str, float]:
     """
     Load calibrated blend weights from data/calibration/weights_{year}.json.
@@ -75,6 +80,9 @@ def load_calibrated_weights(year: Optional[int] = None) -> dict[str, float]:
                 continue
             total = sum(valid.values())
             norm  = {s: round(w / total, 4) for s, w in valid.items()}
+            if str(path) not in _calibration_notice_shown:
+                print(f"[projections] Using calibrated blend weights from {path.name}: {norm}")
+                _calibration_notice_shown.add(str(path))
             return norm
         except Exception:
             continue
@@ -221,15 +229,27 @@ def _active_weights(
 
     Args:
         available_systems: list of system names that have data loaded
-        weights_dict: weights to use (defaults to BLEND_WEIGHTS for full-season,
-                      pass ROS_BLEND_WEIGHTS for ROS mode)
+        weights_dict: weights to use. When None (full-season mode), calibrated
+                      weights from data/calibration/weights_{year}.json are used
+                      if present, else BLEND_WEIGHTS. ROS blends pass
+                      ROS_BLEND_WEIGHTS explicitly and are never calibrated
+                      (the calibration file only covers full-season systems).
     """
     if weights_dict is None:
-        weights_dict = BLEND_WEIGHTS
+        # Full-season blend: prefer calibrated weights when a calibration file
+        # exists; load_calibrated_weights() falls back to BLEND_WEIGHTS itself.
+        # Zero-fill any default system the calibration file excluded so the
+        # blend loop can still index it (it contributes nothing to the blend).
+        weights_dict = {**{s: 0.0 for s in BLEND_WEIGHTS}, **load_calibrated_weights()}
     active = {s: weights_dict[s] for s in available_systems if s in weights_dict}
     if not active:
         raise ValueError("No valid projection systems available to blend.")
     total = sum(active.values())
+    if total <= 0:
+        # Every available system was excluded by the calibration file;
+        # fall back to the hardcoded defaults rather than divide by zero.
+        active = {s: BLEND_WEIGHTS.get(s, 1.0) for s in available_systems}
+        total = sum(active.values())
     return {s: w / total for s, w in active.items()}
 
 

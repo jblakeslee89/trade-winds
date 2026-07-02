@@ -30,8 +30,12 @@ How it works
    - MAE  (mean absolute error) per system
    - RMSE (root mean squared error) per system
    - Bias (mean signed error: positive = over-projected)
-5. Computes optimal blend weights via inverse-MAE weighting across all stats.
-   Optionally computes separate weights for SP, RP, and batters.
+   Rate stats (AVG, ERA, WHIP) are weighted by actual playing time (PA/IP).
+5. Computes optimal blend weights via inverse-MAE weighting across all stats,
+   with each stat's MAE normalized by its SGP denominator
+   (data/league_history/sgp_denominators.json) so errors are compared in
+   standings-gain units. Optionally computes separate weights for SP, RP,
+   and batters.
 6. Saves results to:
    - data/calibration/weights_{year}.json  (for projections.py to load)
    - data/calibration/errors_{year}.json   (full error report)
@@ -92,6 +96,45 @@ PITCHING_EVAL_STATS = ["w", "k", "sv", "era", "whip"]
 # Higher-weight stats matter more to AYRL 5x5 standings; used in combined error.
 BATTING_STAT_WEIGHTS  = {"hr": 1.5, "rbi": 1.5, "r": 1.0, "sb": 1.2, "avg": 0.8}
 PITCHING_STAT_WEIGHTS = {"w": 1.0,  "k":   1.5, "sv": 1.2, "era": 1.5, "whip": 1.3}
+
+# Rate stats are weighted by actual playing time when computing errors, so a
+# 12-IP reliever's ERA miss doesn't count the same as a 200-IP ace's.
+RATE_STAT_PT_COL = {"avg": "pa", "era": "ip", "whip": "ip"}
+
+# ── SGP denominators (converts raw stat error into standings-gain units) ─────
+
+_SGP_DENOM_PATH = _ME_DIR / "data" / "league_history" / "sgp_denominators.json"
+
+# AYRL 5x5 category -> key in sgp_denominators.json. The names match 1:1 today;
+# the map is kept explicit so a rename on either side fails loudly here.
+SGP_DENOM_KEYS = {
+    "hr": "hr", "rbi": "rbi", "r": "r", "sb": "sb", "avg": "avg",
+    "w": "w", "k": "k", "sv": "sv", "era": "era", "whip": "whip",
+}
+
+
+def load_sgp_denominators(path: Path = _SGP_DENOM_PATH) -> Optional[dict[str, float]]:
+    """
+    Load per-category SGP denominators from data/league_history/.
+
+    A denominator is the mean stat gap between adjacent AYRL standings
+    positions (e.g. avg 0.0021, k 42.09), so MAE / denominator expresses a
+    system's error in standings points rather than raw stat units.
+
+    Returns {canonical_stat: denominator} or None if the file is missing or
+    unreadable (callers then fall back to raw-MAE weighting).
+    """
+    try:
+        doc = json.loads(Path(path).read_text())
+        raw = doc.get("denominators", {})
+        out: dict[str, float] = {}
+        for stat, key in SGP_DENOM_KEYS.items():
+            v = raw.get(key)
+            if v is not None and float(v) > 0:
+                out[stat] = float(v)
+        return out or None
+    except Exception:
+        return None
 
 # Full-season projection systems we evaluate
 FULL_SEASON_SYSTEMS = ["atc", "steamer", "zips"]
@@ -209,25 +252,60 @@ def load_archived_projections(
 # Error computation
 # ---------------------------------------------------------------------------
 
-def _mae(predicted: np.ndarray, actual: np.ndarray) -> float:
+def _error_mask(
+    predicted: np.ndarray,
+    actual: np.ndarray,
+    weights: Optional[np.ndarray] = None,
+) -> Optional[np.ndarray]:
+    """Shared finite-value mask; returns None when fewer than 5 comparable rows."""
     mask = np.isfinite(predicted) & np.isfinite(actual)
+    if weights is not None:
+        mask &= np.isfinite(weights) & (weights > 0)
     if mask.sum() < 5:
+        return None
+    return mask
+
+
+def _mae(
+    predicted: np.ndarray,
+    actual: np.ndarray,
+    weights: Optional[np.ndarray] = None,
+) -> float:
+    mask = _error_mask(predicted, actual, weights)
+    if mask is None:
         return np.nan
-    return float(np.abs(predicted[mask] - actual[mask]).mean())
+    err = np.abs(predicted[mask] - actual[mask])
+    if weights is None:
+        return float(err.mean())
+    return float(np.average(err, weights=weights[mask]))
 
 
-def _rmse(predicted: np.ndarray, actual: np.ndarray) -> float:
-    mask = np.isfinite(predicted) & np.isfinite(actual)
-    if mask.sum() < 5:
+def _rmse(
+    predicted: np.ndarray,
+    actual: np.ndarray,
+    weights: Optional[np.ndarray] = None,
+) -> float:
+    mask = _error_mask(predicted, actual, weights)
+    if mask is None:
         return np.nan
-    return float(np.sqrt(((predicted[mask] - actual[mask]) ** 2).mean()))
+    sq = (predicted[mask] - actual[mask]) ** 2
+    if weights is None:
+        return float(np.sqrt(sq.mean()))
+    return float(np.sqrt(np.average(sq, weights=weights[mask])))
 
 
-def _bias(predicted: np.ndarray, actual: np.ndarray) -> float:
-    mask = np.isfinite(predicted) & np.isfinite(actual)
-    if mask.sum() < 5:
+def _bias(
+    predicted: np.ndarray,
+    actual: np.ndarray,
+    weights: Optional[np.ndarray] = None,
+) -> float:
+    mask = _error_mask(predicted, actual, weights)
+    if mask is None:
         return np.nan
-    return float((predicted[mask] - actual[mask]).mean())
+    err = predicted[mask] - actual[mask]
+    if weights is None:
+        return float(err.mean())
+    return float(np.average(err, weights=weights[mask]))
 
 
 def compute_system_errors(
@@ -238,6 +316,10 @@ def compute_system_errors(
 ) -> dict[str, dict[str, float]]:
     """
     Compute per-stat errors for one projection system vs actuals.
+
+    Counting-stat errors are unweighted per-player means. Rate-stat errors
+    (AVG, ERA, WHIP; see RATE_STAT_PT_COL) are weighted by actual playing
+    time (PA or IP), so low-usage players don't distort rate accuracy.
 
     Returns:
         {stat: {"mae": float, "rmse": float, "bias": float, "n": int}}
@@ -280,10 +362,20 @@ def compute_system_errors(
         a_vals = pd.to_numeric(merged[acol], errors="coerce").values
         n      = int(np.isfinite(p_vals).sum())
 
+        # Playing-time weights for rate stats: prefer actual PA/IP, fall back
+        # to the unsuffixed or projected column if actuals lack it.
+        pt_weights: Optional[np.ndarray] = None
+        pt_col = RATE_STAT_PT_COL.get(stat)
+        if pt_col is not None:
+            for cand in (f"{pt_col}_act", pt_col, f"{pt_col}_proj"):
+                if cand in merged.columns:
+                    pt_weights = pd.to_numeric(merged[cand], errors="coerce").values
+                    break
+
         errors[stat] = {
-            "mae":  _mae(p_vals, a_vals),
-            "rmse": _rmse(p_vals, a_vals),
-            "bias": _bias(p_vals, a_vals),
+            "mae":  _mae(p_vals, a_vals, pt_weights),
+            "rmse": _rmse(p_vals, a_vals, pt_weights),
+            "bias": _bias(p_vals, a_vals, pt_weights),
             "n":    n,
         }
 
@@ -298,19 +390,32 @@ def compute_optimal_weights(
     system_errors: dict[str, dict[str, dict[str, float]]],
     eval_stats: list[str],
     stat_weights: dict[str, float],
+    sgp_denominators: Optional[dict[str, float]] = None,
 ) -> dict[str, float]:
     """
-    Compute optimal blend weights via inverse-MAE across all stats.
+    Compute optimal blend weights via inverse composite error across all stats.
 
     For each system, compute a composite error score:
-      composite_error = sum(stat_weight * MAE_stat) / sum(stat_weights)
+      composite_error = sum(stat_weight * MAE_stat / sgp_denom_stat) / sum(stat_weights)
+
+    Dividing each stat's MAE by its SGP denominator (the mean stat gap between
+    adjacent AYRL standings positions, from data/league_history/
+    sgp_denominators.json) expresses every error in standings-gain units, so
+    an AVG miss and a K miss with equal standings cost contribute equally.
+    Without normalization, high-magnitude stats (K MAE ~ 20) swamp
+    low-magnitude ones (AVG MAE ~ 0.02).
 
     Then weight inversely: w_system = (1 / composite_err) / sum(1 / composite_errs)
 
     Args:
-        system_errors: {system: {stat: {"mae": ..., "rmse": ..., ...}}}
-        eval_stats:    stats to include in composite
-        stat_weights:  per-stat importance multipliers
+        system_errors:    {system: {stat: {"mae": ..., "rmse": ..., ...}}}
+        eval_stats:       stats to include in composite
+        stat_weights:     per-stat importance multipliers
+        sgp_denominators: {stat: denominator} from load_sgp_denominators().
+                          When provided, stats without a denominator entry
+                          (non-roto stats) are dropped from the composite.
+                          When None, falls back to raw weighted MAE (legacy
+                          behaviour, scale-dominated; avoid for real runs).
 
     Returns:
         {system: normalized_weight}
@@ -325,6 +430,12 @@ def compute_optimal_weights(
             mae = stat_errs[stat].get("mae")
             if mae is None or not np.isfinite(mae):
                 continue
+            if sgp_denominators is not None:
+                denom = sgp_denominators.get(stat)
+                if denom is None or denom <= 0:
+                    # Not a roto category (no standings value); drop it.
+                    continue
+                mae = mae / denom
             sw = stat_weights.get(stat, 1.0)
             weighted_mae += sw * mae
             total_w      += sw
@@ -382,6 +493,15 @@ def run_calibration(
 
     Returns:
         Full results dict (also saved to data/calibration/).
+
+    Known limitation (survivorship bias):
+        Actuals are fetched with min_pa=50 / min_ip=10, and errors are computed
+        only on players present in BOTH the projections and the actuals. Players
+        who busted out entirely (injury, demotion, release) never reach the
+        thresholds and are silently excluded, so a system that over-projects
+        fragile players is scored only on its survivors and looks more accurate
+        than it is. Fixing this requires scoring missing players against a
+        zero/replacement-level actual line; deliberately not attempted here.
     """
     print(f"\n=== Trade Winds Projection Calibration: {year} ===\n")
 
@@ -468,6 +588,15 @@ def run_calibration(
     # ── Compute optimal weights ───────────────────────────────────────────
     print("\n--- Optimal weights ---")
 
+    sgp_denoms = load_sgp_denominators()
+    if sgp_denoms is None:
+        print(
+            f"  WARNING: {_SGP_DENOM_PATH.name} not found or unreadable; "
+            "falling back to raw-MAE weighting (scale-dominated)."
+        )
+    else:
+        print(f"  Normalizing errors by SGP denominators ({len(sgp_denoms)} categories).")
+
     combined_errors: dict[str, dict] = {}
     for system in FULL_SEASON_SYSTEMS:
         combined_errors[system] = {
@@ -477,7 +606,9 @@ def run_calibration(
     all_stats   = BATTING_EVAL_STATS + PITCHING_EVAL_STATS
     all_weights = {**BATTING_STAT_WEIGHTS, **PITCHING_STAT_WEIGHTS}
 
-    optimal_weights = compute_optimal_weights(combined_errors, all_stats, all_weights)
+    optimal_weights = compute_optimal_weights(
+        combined_errors, all_stats, all_weights, sgp_denominators=sgp_denoms
+    )
     print(f"  Optimal weights: {optimal_weights}")
     print(f"  (Current defaults: atc=0.45, steamer=0.35, zips=0.20)")
 
@@ -501,7 +632,8 @@ def run_calibration(
                     )
                     type_errs[system] = errs
                 weights_by_type[ptype] = compute_optimal_weights(
-                    type_errs, PITCHING_EVAL_STATS, PITCHING_STAT_WEIGHTS
+                    type_errs, PITCHING_EVAL_STATS, PITCHING_STAT_WEIGHTS,
+                    sgp_denominators=sgp_denoms,
                 )
             else:
                 type_errs = {}
@@ -511,7 +643,8 @@ def run_calibration(
                     )
                     type_errs[system] = errs
                 weights_by_type[ptype] = compute_optimal_weights(
-                    type_errs, BATTING_EVAL_STATS, BATTING_STAT_WEIGHTS
+                    type_errs, BATTING_EVAL_STATS, BATTING_STAT_WEIGHTS,
+                    sgp_denominators=sgp_denoms,
                 )
 
         print(f"\n  Per-type weights:")
@@ -519,20 +652,25 @@ def run_calibration(
             print(f"    {ptype:8s}: {tw}")
 
     # ── Build results dict ────────────────────────────────────────────────
-    n_bat_compared = max(
-        (list(bat_errors.values())[0].get(BATTING_EVAL_STATS[0], {}).get("n", 0)
-         if bat_errors else 0),
-        0
-    )
-    n_pit_compared = max(
-        (list(pit_errors.values())[0].get(PITCHING_EVAL_STATS[0], {}).get("n", 0)
-         if pit_errors else 0),
-        0
-    )
+    # Sample size = the largest per-stat "n" across every system and stat
+    # (players matched between projections and actuals). The old code read
+    # only the first system's first stat, which under- or misreported it.
+    def _max_players_compared(errors_by_system: dict[str, dict]) -> int:
+        return max(
+            (
+                stat_err.get("n", 0)
+                for errs in errors_by_system.values()
+                for stat_err in errs.values()
+            ),
+            default=0,
+        )
+
+    n_bat_compared = _max_players_compared(bat_errors)
+    n_pit_compared = _max_players_compared(pit_errors)
 
     results = {
         "year":                 year,
-        "method":               "inverse_mae",
+        "method":               "inverse_sgp_mae" if sgp_denoms else "inverse_mae",
         "weights":              optimal_weights,
         "weights_by_type":      weights_by_type or None,
         "n_batters_compared":   n_bat_compared,

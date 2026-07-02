@@ -64,7 +64,7 @@ _FORECAST_EXPLAINER = """\
 
 • Pts = total roto points across all 10 categories. Proj = each team's rank by that total (1 = projected champion). The per-category columns show the team's projected points in that category. SGP is a secondary value score from AYRL standings-gain denominators.
 
-• AYRL minimums (900 IP for ERA/WHIP, 4200 AB for AVG) exist in the league rules but are NOT checked by this forecast; every team is scored as if it qualifies.
+• AYRL qualifying minimums are modeled per the bylaws: ERA and WHIP points require the league to collectively reach 900 IP (the Midgets' Rule), and AVG requires 4,200 AB across all teams (the REHAB Rule). If the league's projected total falls short, that category's points are voided for every team. The thresholds are league-wide; an individual team below them is never penalized. A "Threshold watch" note appears on the status line when a projected total is below a minimum or within 5% above it.
 
 • The freshness line below the header is the main sanity check: stale actuals or a stale standings scrape quietly inflate the forecast. Ages turn gold past 18h (actuals) or 48h (standings), red past double that.
 """
@@ -588,9 +588,22 @@ class ForecastTab(ctk.CTkFrame):
                     if a is not None]
         act_age = max(act_ages) if act_ages else None
 
-        self._fresh_var.set(
-            f"{head}  ·  standings {_age_txt(st_age)}  ·  actuals {_age_txt(act_age)}"
-        )
+        fresh_txt = f"{head}  ·  standings {_age_txt(st_age)}  ·  actuals {_age_txt(act_age)}"
+
+        # AYRL qualifying-minimum watch (Midgets' Rule / REHAB Rule).
+        mins = meta.get("minimums") or {}
+        watch = (mins.get("league_at_risk") or []) + (mins.get("teams_at_risk") or [])
+        if watch:
+            bits = []
+            for e in watch:
+                who = e.get("team") or "league"
+                bits.append(
+                    f"{who} projected {e.get('projected', 0):,.0f} {e.get('stat', '?')} "
+                    f"({e.get('rule', '?')} minimum {e.get('minimum', 0):,.0f})"
+                )
+            fresh_txt += "  ·  Threshold watch: " + "; ".join(bits)
+
+        self._fresh_var.set(fresh_txt)
 
         color = FG_DIM
         if ((act_age is not None and act_age > _ACTUALS_STALE_H)

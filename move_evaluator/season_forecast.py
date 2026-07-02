@@ -62,6 +62,99 @@ BATTING_CATS  = ["hr", "rbi", "r", "sb", "avg"]
 PITCHING_CATS = ["era", "whip", "w", "k", "sv"]
 INVERSE_CATS  = {"era", "whip"}   # lower is better
 
+# ── AYRL qualifying minimums (bylaws Section 8) ───────────────────────────────
+# "Midgets' Rule": ERA/WHIP points are awarded only if the league collectively
+# reaches 900 IP. "REHAB Rule": AVG points require 4,200 AB across all teams.
+# Per the bylaws the thresholds are LEAGUE-WIDE, not per-team: a shortfall
+# voids the category's points for everyone; individual team stats below these
+# numbers are never penalized.
+IP_MINIMUM = 900.0     # Midgets' Rule (ERA, WHIP)
+AB_MINIMUM = 4200.0    # REHAB Rule (AVG)
+MINIMUM_AT_RISK_MARGIN = 0.05   # "threshold watch" band: within 5% above
+
+
+def check_qualifying_minimums(team_stats: dict[str, dict]) -> dict:
+    """
+    Evaluate the AYRL qualifying minimums against projected full-season
+    volumes (the `_ab` / `_ip` diagnostics on each team's stat line).
+
+    Bylaws text (Section 8, Qualifying Minimums):
+      - ERA and WHIP: minimum 900 IP across all teams in the league for
+        category points to be awarded (the "Midgets' Rule" -- if the league
+        does not collectively reach 900 IP, ERA/WHIP points are not counted).
+      - AVG: minimum 4,200 AB across all teams (the "REHAB Rule").
+      - Individual team stats below these thresholds are not penalized;
+        the threshold is league-wide.
+
+    Returns a dict:
+      ip_minimum / ab_minimum     -- the bylaws thresholds
+      rule_scope                  -- always "league"
+      league_proj_ip / league_proj_ab -- summed projected volumes
+      voided_categories           -- categories whose points are not counted
+                                     ('era'/'whip' and/or 'avg')
+      league_at_risk              -- league totals below a threshold or within
+                                     MINIMUM_AT_RISK_MARGIN above it
+      teams_at_risk               -- informational only (never penalized):
+                                     teams whose own projected volume is below
+                                     a threshold number or within 5% above it
+    """
+    # Volume diagnostics may be absent on older / hand-built stat lines; a
+    # missing volume is UNKNOWN, not zero -- the rule is only evaluated when
+    # the data is present.
+    has_ab = any("_ab" in s for s in team_stats.values())
+    has_ip = any("_ip" in s for s in team_stats.values())
+    league_ab = sum(float(s.get("_ab") or 0.0) for s in team_stats.values())
+    league_ip = sum(float(s.get("_ip") or 0.0) for s in team_stats.values())
+
+    voided: list[str] = []
+    if has_ip and league_ip < IP_MINIMUM:
+        voided += ["era", "whip"]
+    if has_ab and league_ab < AB_MINIMUM:
+        voided.append("avg")
+
+    def _watch(value: float, minimum: float) -> bool:
+        return value < minimum * (1.0 + MINIMUM_AT_RISK_MARGIN)
+
+    def _entry(scope: str, stat: str, projected: float, minimum: float,
+               team: Optional[str] = None) -> dict:
+        e = {
+            "scope":     scope,
+            "stat":      stat,                      # "IP" or "AB"
+            "rule":      "Midgets" if stat == "IP" else "REHAB",
+            "projected": round(projected, 1),
+            "minimum":   minimum,
+            "below":     projected < minimum,
+        }
+        if team is not None:
+            e["team"] = team
+        return e
+
+    league_at_risk: list[dict] = []
+    if has_ip and _watch(league_ip, IP_MINIMUM):
+        league_at_risk.append(_entry("league", "IP", league_ip, IP_MINIMUM))
+    if has_ab and _watch(league_ab, AB_MINIMUM):
+        league_at_risk.append(_entry("league", "AB", league_ab, AB_MINIMUM))
+
+    teams_at_risk: list[dict] = []
+    for team, s in team_stats.items():
+        if "_ip" in s and _watch(float(s.get("_ip") or 0.0), IP_MINIMUM):
+            teams_at_risk.append(
+                _entry("team", "IP", float(s.get("_ip") or 0.0), IP_MINIMUM, team))
+        if "_ab" in s and _watch(float(s.get("_ab") or 0.0), AB_MINIMUM):
+            teams_at_risk.append(
+                _entry("team", "AB", float(s.get("_ab") or 0.0), AB_MINIMUM, team))
+
+    return {
+        "ip_minimum":        IP_MINIMUM,
+        "ab_minimum":        AB_MINIMUM,
+        "rule_scope":        "league",
+        "league_proj_ip":    round(league_ip, 1),
+        "league_proj_ab":    round(league_ab, 1),
+        "voided_categories": voided,
+        "league_at_risk":    league_at_risk,
+        "teams_at_risk":     teams_at_risk,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Roster I/O
@@ -543,12 +636,20 @@ def compute_forecast_standings(
 
     For INVERSE_CATS (ERA, WHIP), lower is better (rank 1 = worst ERA).
 
+    AYRL qualifying minimums (see check_qualifying_minimums): if the league's
+    projected full-season volume falls below 900 IP (Midgets' Rule) or
+    4,200 AB (REHAB Rule), the affected category's points are not counted --
+    every team gets 0 in it. The thresholds are league-wide; a single team
+    below them is not penalized, so non-voided categories still conserve the
+    full 1..N point pool (adjusted for ties).
+
     Returns:
         DataFrame sorted by total_sgp desc (projected rank 1 = best):
           team, proj_rank, total_sgp,
           hr_rank, rbi_rank, r_rank, sb_rank, avg_rank,
           era_rank, whip_rank, w_rank, k_rank, sv_rank,
-          hr, rbi, r, sb, avg, era, whip, w, k, sv
+          hr, rbi, r, sb, avg, era, whip, w, k, sv,
+          proj_ab, proj_ip, below_ab_min, below_ip_min (informational flags)
     """
     if not team_stats:
         return pd.DataFrame()
@@ -584,6 +685,14 @@ def compute_forecast_standings(
             # Higher is better -> rank ascending so worst (lowest) = 1 pt
             rank_df[f"{cat}_rank"] = vals.rank(method="average", ascending=True)
 
+    # AYRL qualifying minimums: a league-wide shortfall voids the category
+    # (points not counted for anyone). Individual teams are never penalized.
+    minimums = check_qualifying_minimums(team_stats)
+    for cat in minimums["voided_categories"]:
+        col = f"{cat}_rank"
+        if col in rank_df.columns:
+            rank_df[col] = 0.0
+
     # Total points = sum of category points (higher = better standing)
     rank_cols = [f"{c}_rank" for c in all_cats if f"{c}_rank" in rank_df.columns]
     rank_df["total_points"] = rank_df[rank_cols].sum(axis=1)
@@ -611,6 +720,17 @@ def compute_forecast_standings(
     result = result.sort_values("total_points", ascending=False).reset_index(drop=True)
     result.insert(0, "proj_rank", range(1, len(result) + 1))
     result = result.rename(columns={"index": "team"})
+
+    # Per-team projected volumes + informational threshold flags (the bylaws
+    # thresholds are league-wide, so these flags never affect scoring).
+    # Missing volume data is NaN (unknown), never flagged.
+    def _vol(t, key):
+        v = team_stats[t].get(key)
+        return round(float(v), 1) if v is not None else np.nan
+    result["proj_ab"] = result["team"].map(lambda t: _vol(t, "_ab"))
+    result["proj_ip"] = result["team"].map(lambda t: _vol(t, "_ip"))
+    result["below_ab_min"] = result["proj_ab"] < AB_MINIMUM
+    result["below_ip_min"] = result["proj_ip"] < IP_MINIMUM
 
     return result
 
@@ -714,6 +834,9 @@ def run_season_forecast(
     }
     if mode == "ytd+ros":
         metadata["season_elapsed_fraction"] = round(_season_elapsed_fraction(year), 3)
+
+    # AYRL qualifying minimums (Midgets' Rule / REHAB Rule) status
+    metadata["minimums"] = check_qualifying_minimums(team_stats)
 
     return standings, metadata
 
