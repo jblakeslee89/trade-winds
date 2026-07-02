@@ -1,31 +1,35 @@
 """
-injury_model.py — Phase 2 injury risk scoring for Trade Winds Move Evaluator.
+injury_model.py — Injury risk scoring for Trade Winds Move Evaluator.
 
-Replaces the simple IL-stint rule table in evaluator.py with a structured
-feature-engineering + GradientBoosting model that accounts for:
-  - IL stint history (count + recency)
-  - Player position risk category
-  - Projected workload (PA for hitters, IP for pitchers)
-  - Age (older players carry higher soft-tissue injury risk)
-  - Pitcher role (SP carry more workload risk than RP)
+PRIMARY basis (since July 2026): the real-outcome IL event model fitted by
+il_panel.py on actual MLB injured-list history (2021-2026 caches in
+data/il_history/, logistic regression with season-grouped CV). When the
+fitted artifact (data/il_history/il_event_model.json) is present:
 
-The model is trained on synthetically constructed injury profiles derived
-from well-established baseball injury epidemiology patterns:
-  - Pitchers injured more than hitters (especially SP)
-  - Catchers most injury-prone position
-  - Age 30+ carries elevated risk
-  - High IP pitchers have fatigue-related injury risk
-  - Players with 2+ prior IL stints have elevated repeat risk
+  - il_probability(player_name, ...) returns P(any IL event) for a given
+    remaining-season window plus the empirical missed-fraction distribution.
+    This feeds the Monte Carlo standings simulation in season_forecast.py.
+  - InjuryRiskModel.score() grounds its 0-10 risk_score and label on the
+    same model: risk_score = 10 x P(IL event over a full season) and the
+    label maps probability bands
+        p < 0.35  -> Low
+        p < 0.45  -> Moderate
+        p < 0.55  -> Elevated
+        p < 0.70  -> High
+        p >= 0.70 -> Severe
+    (league base rate is ~0.43, so "Moderate" brackets the typical player).
 
-Model is persisted to models/injury_risk_model.pkl. If the .pkl is missing,
-InjuryRiskModel.load() trains and saves it automatically.
+FALLBACK basis: the original Phase 2 GradientBoosting model trained on
+synthetic labels (models/injury_risk_model.pkl). It is kept so the public
+scoring API keeps working when the real-outcome artifact has not been
+trained on this machine. The synthetic-label formula is a known defect;
+prefer the real-outcome basis.
 
-Output: risk_score on 0-10 scale (0 = negligible, 10 = near-certain IL)
-  0-2:  Low risk
-  3-4:  Moderate risk
-  5-6:  Elevated risk
-  7-8:  High risk
-  9-10: Severe risk (multi-stint, high workload, advanced age)
+Public API (consumed by evaluator.py, draft_values.py, bid_model.py):
+  InjuryRiskModel.load(), .score(...) -> (risk_score 0-10, label)
+  score_from_il_summary(...)          -> (risk_score, label, il_stints)
+  il_probability(...)                 -> {"p_event_ros", "missed_frac_dist",
+                                          "basis", ...}
 """
 
 from __future__ import annotations
@@ -324,6 +328,149 @@ def _load_or_train() -> object:
 
 
 # ---------------------------------------------------------------------------
+# Real-outcome IL probability (il_panel.py artifact)
+# ---------------------------------------------------------------------------
+
+# Probability-band -> label mapping (full-season P(IL event); base rate ~0.43).
+_P_LABEL_BANDS = [
+    (0.35, "Low"),
+    (0.45, "Moderate"),
+    (0.55, "Elevated"),
+    (0.70, "High"),
+]
+
+
+def _p_to_label(p: float) -> str:
+    for cut, label in _P_LABEL_BANDS:
+        if p < cut:
+            return label
+    return "Severe"
+
+
+# Fallback constants baked from the July 2026 fit (used when the artifact is
+# missing AND the caches cannot be read): stratified empirical rates by
+# prior-stint bucket x position group, and a coarse missed-fraction summary.
+_DEFAULT_BUCKET_RATES = {
+    "P|0": 0.383, "P|1": 0.508, "P|2": 0.548,
+    "C|0": 0.311, "C|1": 0.385, "C|2": 0.650,
+    "B|0": 0.349, "B|1": 0.477, "B|2": 0.667,
+}
+_DEFAULT_MF_MEAN = {"P": 0.43, "C": 0.25, "B": 0.32, "all": 0.38}
+_DEFAULT_MF_Q = {
+    "all": [0.011, 0.054, 0.065, 0.081, 0.097, 0.118, 0.140, 0.161, 0.194,
+            0.226, 0.263, 0.312, 0.371, 0.435, 0.516, 0.605, 0.710, 0.812,
+            0.919, 1.0, 1.0],
+}
+
+
+def _sigmoid(z: float) -> float:
+    return 1.0 / (1.0 + float(np.exp(-z)))
+
+
+def _p_season_from_features(
+    artifact:  Optional[dict],
+    prior1:    int,
+    prior2:    int,
+    pos_group: str,
+    age:       Optional[float],
+) -> tuple[float, str]:
+    """P(IL event over a FULL season) -> (p, basis)."""
+    if artifact and artifact.get("coef"):
+        cap  = int(artifact.get("stint_cap", 3))
+        age_c = ((float(age) - 27.0) / 5.0) if (age is not None and np.isfinite(age)) else 0.0
+        x = [min(prior1, cap), min(prior2, cap),
+             1.0 if pos_group == "P" else 0.0,
+             1.0 if pos_group == "C" else 0.0,
+             age_c]
+        z = float(artifact["intercept"]) + float(np.dot(artifact["coef"], x))
+        return _sigmoid(z), "model"
+    rates = (artifact or {}).get("bucket_rates") or _DEFAULT_BUCKET_RATES
+    key = f"{pos_group}|{min(prior1, 2)}"
+    return float(rates.get(key, rates.get(f"B|{min(prior1, 2)}", 0.43))), "bucket_rates"
+
+
+def il_probability(
+    player_name:      str,
+    side:             Optional[str] = None,   # "batting" | "pitching"
+    window_fraction:  float = 1.0,            # remaining share of the season
+    position:         Optional[str] = None,
+) -> dict:
+    """
+    Real-outcome IL probability for a player over a remaining-season window.
+
+    Features come from the player's actual IL history (MLB transaction caches
+    in data/il_history/): stints beginning in the trailing 365 days (prior1)
+    and 365-730 days (prior2) relative to today, position group, and age.
+    The fitted full-season probability is rescaled to the window via the
+    constant-hazard identity p_w = 1 - (1 - p_season) ** w and clamped to
+    [0.02, 0.90].
+
+    The missed-fraction distribution is the empirical distribution of
+    (IL days / season days) among players who had an IL event, per position
+    group, expressed as a 21-point quantile grid. Callers sampling for a
+    partial window apply the sampled fraction to the window's share directly
+    (stint length is treated as scaling with the window; this slightly
+    understates long stints late in the season and overstates truncated
+    ones, second-order effects that mean anchoring absorbs).
+
+    Returns:
+      {"p_event_ros": float,
+       "missed_frac_dist": {"quantiles": [...21 floats...], "mean": float},
+       "basis": "model" | "bucket_rates",
+       "pos_group": "P" | "C" | "B",
+       "p_event_season": float,
+       "features": {"prior1", "prior2", "age"}}
+    """
+    artifact = None
+    feats = None
+    try:
+        import il_panel
+        artifact = il_panel.load_artifact()
+        feats = il_panel.player_feature_index().get(il_panel._norm_name(player_name))
+    except Exception:
+        pass
+
+    prior1 = int(feats["prior1"]) if feats else 0
+    prior2 = int(feats["prior2"]) if feats else 0
+    age    = feats.get("age") if feats else None
+
+    # Position group: the caller's side settles P vs non-P (correct for the
+    # Ohtani dual entities); the MLB index settles catcher vs other hitter.
+    idx_grp = feats.get("pos_group") if feats else None
+    pos_str = str(position or "").strip().upper()
+    if side == "pitching" or pos_str in ("SP", "RP", "CL", "P"):
+        grp = "P"
+    elif pos_str == "C" or (idx_grp == "C" and side != "pitching"):
+        grp = "C"
+    elif side == "batting":
+        grp = "B"
+    else:
+        grp = idx_grp or "B"
+
+    p_season, basis = _p_season_from_features(artifact, prior1, prior2, grp, age)
+
+    w = min(max(float(window_fraction), 0.0), 1.0)
+    p_window = 1.0 - (1.0 - p_season) ** w
+    lo, hi = (artifact or {}).get("p_clamp", [0.02, 0.90])
+    p_window = float(np.clip(p_window, lo, hi))
+
+    mf_q    = (artifact or {}).get("missed_frac_quantiles") or _DEFAULT_MF_Q
+    mf_mean = (artifact or {}).get("missed_frac_mean") or _DEFAULT_MF_MEAN
+    quantiles = mf_q.get(grp) or mf_q.get("all")
+    mean      = mf_mean.get(grp) or mf_mean.get("all")
+
+    return {
+        "p_event_ros":      p_window,
+        "p_event_season":   float(np.clip(p_season, lo, hi)),
+        "missed_frac_dist": {"quantiles": list(quantiles), "mean": float(mean)},
+        "basis":            basis,
+        "pos_group":        grp,
+        "features":         {"prior1": prior1, "prior2": prior2,
+                             "age": None if age is None or not np.isfinite(age) else round(float(age), 1)},
+    }
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -371,12 +518,44 @@ class InjuryRiskModel:
             (risk_score, label) where:
               risk_score: float 0-10
               label:      "Low" | "Moderate" | "Elevated" | "High" | "Severe"
+
+        Basis: when the real-outcome IL artifact exists, risk_score is
+        10 x P(IL event over a full season) from that model (il_stints maps
+        to the trailing-season stint feature) and the label follows the
+        probability bands documented in the module docstring. Otherwise the
+        legacy synthetic-label GradientBoosting score is used.
         """
         pos_str = str(position or "").strip().upper()
         is_pitcher = (
             projected_ip is not None and projected_ip > 0
         ) or pos_str in ("SP", "RP", "CL", "P")
 
+        # ── Preferred basis: real-outcome IL event model ──────────────────
+        artifact = None
+        try:
+            import il_panel
+            artifact = il_panel.load_artifact()
+        except Exception:
+            artifact = None
+        if artifact and artifact.get("coef"):
+            if is_pitcher:
+                grp = "P"
+            elif pos_str == "C":
+                grp = "C"
+            else:
+                grp = "B"
+            # il_stints is "recent history" (evaluator feeds the latest
+            # completed season); recency splits it toward prior1.
+            prior1 = il_stints if days_since_last_il < 730 else 0
+            prior2 = 0 if days_since_last_il < 730 else il_stints
+            p_season, _basis = _p_season_from_features(
+                artifact, prior1, prior2, grp,
+                float(age) if age is not None else None,
+            )
+            p_season = float(np.clip(p_season, 0.02, 0.90))
+            return round(10.0 * p_season, 1), _p_to_label(p_season)
+
+        # ── Fallback basis: legacy synthetic-label GBM ────────────────────
         features = build_features(
             il_stints           = il_stints,
             days_since_last_il  = days_since_last_il,
@@ -457,7 +636,22 @@ def score_from_il_summary(
     il_stints = 0
     days_since = 999
 
-    if il_summary is not None and pd is not None and not il_summary.empty:
+    # Preferred stint source: the real-outcome panel index (actual IL
+    # placements parsed from MLB transaction history). The legacy il_summary
+    # DataFrame path below stays as a fallback.
+    try:
+        import il_panel
+        feats = il_panel.player_feature_index().get(il_panel._norm_name(player_name))
+        if feats is not None:
+            il_stints = int(feats.get("prior1", 0)) + int(feats.get("prior2", 0))
+            if feats.get("prior1", 0) > 0:
+                days_since = 180   # within the trailing season
+            elif feats.get("prior2", 0) > 0:
+                days_since = 540
+    except Exception:
+        feats = None
+
+    if il_stints == 0 and il_summary is not None and pd is not None and not il_summary.empty:
         from projections import _normalize_input_name
         name_lower = _normalize_input_name(player_name)
         match = il_summary[

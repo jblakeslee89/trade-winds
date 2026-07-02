@@ -69,6 +69,12 @@ _FORECAST_EXPLAINER = """\
 
 • Uncertainty columns come from a Monte Carlo simulation: the forecast is re-run 1,000 times, perturbing each team's projected stats by how much the projection systems disagree on its players (a calibrated floor is used where disagreement data is missing). The qualifying minimums are re-checked in every simulated season.
 
+• Each simulated season also draws injuries per player, with IL probabilities and lengths grounded in actual 2021-2026 MLB injured-list history.
+
+• When a simulated injury hits, the missed share of that player's stats is backfilled at the level of the best free agents available, so the slot produces waiver-wire output instead of nothing.
+
+• Projections already bake in average durability, so the injury draws are anchored to leave the expected totals unchanged; they only widen the bands and add downside for teams built on fragile stars.
+
 • P(1st) and P(Top3) are the share of simulated seasons in which the team finishes first or in the top three. Pts band is the 10th to 90th percentile of the team's simulated total points.
 
 • In season mode only the rest-of-season share of each stat is perturbed; banked totals are never perturbed, so the bands tighten as the season progresses.

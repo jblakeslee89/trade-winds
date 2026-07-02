@@ -455,6 +455,92 @@ def _player_dispersion(row: dict, line: dict, side: str) -> dict:
     return {"var": var, "used_xsys": used_xsys}
 
 
+# Replacement-level fallback rates (used only when the free-agent pool cannot
+# be computed): roughly 80% of league-average production per AB / per IP.
+_REPL_DEFAULT_BAT = {"h": 0.238, "hr": 0.025, "rbi": 0.095, "r": 0.105, "sb": 0.010}
+_REPL_DEFAULT_PIT = {"w": 0.050, "k": 0.900, "er": 0.500, "whipnum": 1.350, "sv": 0.0}
+# Best-available FA pool size used for the replacement rates: one full active
+# lineup's worth per side, i.e. the depth a real injury replacement comes from.
+_REPL_POOL_BAT = 14
+_REPL_POOL_PIT = 9
+
+
+def compute_replacement_rates(
+    rosters:      dict[str, list[str]],
+    batting_df:   pd.DataFrame,
+    pitching_df:  pd.DataFrame,
+    denominators: Optional[dict] = None,
+    n_bat:        int = _REPL_POOL_BAT,
+    n_pit:        int = _REPL_POOL_PIT,
+) -> dict:
+    """
+    Per-AB / per-IP replacement rates from the best UNROSTERED players in the
+    projection pool (the free agents an injured star's slot would actually be
+    filled from). The top `n_bat` hitters and `n_pit` pitchers by SGP are
+    aggregated; rates are their component sums divided by their AB / IP sums.
+    Saves are deliberately 0: a waiver replacement almost never inherits a
+    closer role. Rostered players are excluded by normalized exact-name match
+    against the CBS rosters; the rare name mismatch leaves a rostered player
+    in the pool and nudges the rates slightly upward, a second-order effect.
+
+    Returns {"bat": {h, hr, rbi, r, sb per AB}, "pit": {w, k, er, whipnum
+    per IP, sv=0}}; falls back to _REPL_DEFAULT_* when a side has no pool.
+    """
+    rostered = set()
+    for players in rosters.values():
+        for nm in players:
+            rostered.add(_clean_name(_strip_cbs_qualifiers(nm)))
+
+    try:
+        from sgp_engine import compute_player_sgp
+    except Exception:
+        compute_player_sgp = None
+
+    def _pool(df: pd.DataFrame, side: str, n_keep: int) -> list[dict]:
+        if df.empty or "player_name" not in df.columns:
+            return []
+        cands = []
+        for _, row in df.iterrows():
+            if _clean_name(row.get("player_name", "")) in rostered:
+                continue
+            line = _player_line(row, side)
+            vol = line.get("ab", 0.0) if side == "batting" else line.get("ip", 0.0)
+            if vol <= 0:
+                continue
+            if compute_player_sgp is not None:
+                try:
+                    line["_sgp"] = compute_player_sgp(
+                        line, denominators, side=side).get("total_sgp", 0.0)
+                except Exception:
+                    line["_sgp"] = vol
+            else:
+                line["_sgp"] = vol
+            cands.append(line)
+        cands.sort(key=lambda d: d["_sgp"], reverse=True)
+        return cands[:n_keep]
+
+    out = {"bat": dict(_REPL_DEFAULT_BAT), "pit": dict(_REPL_DEFAULT_PIT)}
+
+    bat_pool = _pool(batting_df, "batting", n_bat)
+    ab_sum = sum(p.get("ab", 0.0) for p in bat_pool)
+    if ab_sum > 0:
+        out["bat"] = {c: round(sum(p.get(c, 0.0) for p in bat_pool) / ab_sum, 5)
+                      for c in ("h", "hr", "rbi", "r", "sb")}
+
+    pit_pool = _pool(pitching_df, "pitching", n_pit)
+    ip_sum = sum(p.get("ip", 0.0) for p in pit_pool)
+    if ip_sum > 0:
+        out["pit"] = {
+            "w":       round(sum(p.get("w", 0.0) for p in pit_pool) / ip_sum, 5),
+            "k":       round(sum(p.get("k", 0.0) for p in pit_pool) / ip_sum, 5),
+            "er":      round(sum(p.get("er", 0.0) for p in pit_pool) / ip_sum, 5),
+            "whipnum": round(sum(p.get("whip", 0.0) * p.get("ip", 0.0)
+                                 for p in pit_pool) / ip_sum, 5),
+            "sv":      0.0,
+        }
+    return out
+
+
 def build_team_stat_lines(
     rosters:        dict[str, list[str]],
     batting_df:     pd.DataFrame,
@@ -462,6 +548,9 @@ def build_team_stat_lines(
     bat_spots:      Optional[int] = None,
     pit_spots:      Optional[int] = None,
     denominators:   Optional[dict] = None,
+    include_injuries:       bool = True,
+    injury_window_fraction: Optional[float] = None,
+    injury_comp_share:      float = 1.0,
 ) -> dict[str, dict]:
     """
     Aggregate projected season stats per fantasy team over each team's best
@@ -479,6 +568,17 @@ def build_team_stat_lines(
         AVG  = sum(H) / sum(AB)
         ERA  = sum(ER) / sum(IP) * 9
         WHIP = sum(WHIP * IP) / sum(IP)
+
+    Injury layer inputs (include_injuries=True): each active player also gets
+    a real-outcome IL probability (injury_model.il_probability, grounded in
+    2021-2026 MLB IL history) scaled to `injury_window_fraction` of a season
+    (default: the calendar remaining-season fraction). Per-player category
+    components x `injury_comp_share` (1.0 when the input lines are already
+    ROS-only; the remaining-season share when they are full-season lines) are
+    stored under the team's `_inj_players` key, together with `_inj_repl`
+    (free-agent replacement rates, see compute_replacement_rates) and
+    `_inj_mf_q` (missed-fraction quantile grids). simulate_forecast_standings
+    consumes these; the deterministic table ignores them.
 
     Returns {team_name: {stat: value, ...}}; missing players are warned once.
     """
@@ -502,6 +602,22 @@ def build_team_stat_lines(
 
     from sgp_engine import compute_player_sgp
 
+    # ── Injury-layer setup (shared across teams) ─────────────────────────
+    _il_prob = None
+    repl_rates = None
+    if include_injuries:
+        if injury_window_fraction is None:
+            injury_window_fraction = max(
+                1.0 - _season_elapsed_fraction(datetime.now().year), 0.02)
+        try:
+            from injury_model import il_probability as _il_prob
+            repl_rates = compute_replacement_rates(
+                rosters, batting_df, pitching_df, denominators)
+        except Exception as exc:
+            warnings.warn(f"[forecast] Injury layer unavailable ({exc}); "
+                          "simulation will run without it.", stacklevel=2)
+            _il_prob = None
+
     team_stats: dict[str, dict] = {}
     unmatched: list[str] = []
 
@@ -515,6 +631,8 @@ def build_team_stat_lines(
                 unmatched.append(f"{player_name} ({team})")
                 continue
             line = _player_line(row, side)
+            line["_name"] = player_name
+            line["_side"] = side
             line["_disp"] = _player_dispersion(row, line, side)
             try:
                 line["_sgp"] = compute_player_sgp(line, denominators, side=side).get("total_sgp", 0.0)
@@ -576,6 +694,46 @@ def build_team_stat_lines(
         )
         team_stats[team]["_disp_n_xsys"]    = n_xsys
         team_stats[team]["_disp_n_players"] = len(active_bat) + len(active_pit)
+
+        # ── Injury-layer inputs (see docstring) ──────────────────────────
+        if _il_prob is not None:
+            inj_list: list[dict] = []
+            mf_grids: dict[str, list] = {}
+            basis = None
+            share = float(injury_comp_share)
+            for p in active_bat + active_pit:
+                side = p.get("_side", "batting")
+                try:
+                    info = _il_prob(p.get("_name", ""), side=side,
+                                    window_fraction=injury_window_fraction)
+                except Exception:
+                    continue
+                grp = info["pos_group"]
+                mf  = info["missed_frac_dist"]
+                mf_grids.setdefault(grp, list(mf["quantiles"]))
+                basis = basis or info["basis"]
+                entry = {
+                    "p":       round(float(info["p_event_ros"]), 4),
+                    "grp":     grp,
+                    "mf_mean": round(float(mf["mean"]), 4),
+                    "side":    "bat" if side == "batting" else "pit",
+                }
+                if side == "batting":
+                    for c in ("hr", "rbi", "r", "sb", "h", "ab"):
+                        entry[c] = round(float(p.get(c, 0.0)) * share, 3)
+                else:
+                    entry["w"]  = round(float(p.get("w",  0.0)) * share, 3)
+                    entry["k"]  = round(float(p.get("k",  0.0)) * share, 3)
+                    entry["sv"] = round(float(p.get("sv", 0.0)) * share, 3)
+                    entry["ip"] = round(float(p.get("ip", 0.0)) * share, 3)
+                    entry["er"] = round(float(p.get("er", 0.0)) * share, 3)
+                    entry["whipnum"] = round(
+                        float(p.get("whip", 0.0)) * float(p.get("ip", 0.0)) * share, 3)
+                inj_list.append(entry)
+            team_stats[team]["_inj_players"] = inj_list
+            team_stats[team]["_inj_repl"]    = repl_rates
+            team_stats[team]["_inj_mf_q"]    = mf_grids
+            team_stats[team]["_inj_basis"]   = basis
 
     if unmatched:
         warnings.warn(
@@ -743,9 +901,11 @@ def combine_actual_and_ros(
         # Simulation dispersion: only the ROS share of the season is
         # uncertain, so the ROS-line variances pass through unchanged and the
         # banked actual portion contributes zero variance. This is what makes
-        # late-season forecasts visibly tighter than April ones.
+        # late-season forecasts visibly tighter than April ones. The injury-
+        # layer inputs (_inj_*) pass through the same way: they describe the
+        # ROS share only, so banked stats are immune to simulated injuries.
         for k, v in ros.items():
-            if k.startswith("_var_") or k.startswith("_disp_"):
+            if k.startswith(("_var_", "_disp_", "_inj_")):
                 combined[team][k] = v
 
     return combined
@@ -879,6 +1039,7 @@ def simulate_forecast_standings(
     seed: int = 42,
     return_draws: bool = False,
     deterministic: Optional[pd.DataFrame] = None,
+    injuries: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Monte Carlo uncertainty on the deterministic forecast: re-run the roto
@@ -897,6 +1058,30 @@ def simulate_forecast_standings(
       - Teams with no _var_* diagnostics at all fall back to team-level CV
         floors (_SIM_TEAM_*), so hand-built stat lines still simulate.
 
+    Injury layer (injuries=True, active when the stat lines carry
+    _inj_players from build_team_stat_lines):
+      - Per draw, per rostered player: Bernoulli(p_event_ros) decides whether
+        the player has an IL event; if so a missed fraction is sampled from
+        the empirical missed-fraction quantile grid for the player's position
+        group (real 2021-2026 IL outcomes via il_panel.py).
+      - The player's ROS components are reduced by the missed fraction and
+        the missed share is backfilled at free-agent replacement level
+        (_inj_repl per-AB / per-IP rates; saves backfill at 0). IP and AB are
+        backfilled one-for-one, so playing-time volume is unchanged.
+      - MEAN ANCHORING (healthy-branch upscaling): projection means already
+        embed average durability, so naively subtracting sampled injury time
+        would double-count it and drag the center down. Instead the healthy
+        branch of each player-component is scaled by
+            k = (C - EL*R) / (C * (1 - EL)),  EL = p * E[missed_frac],
+        which makes E[(1-L)*C*k + L*R] = C exactly: expected team-category
+        totals match the deterministic forecast, and the layer only reshapes
+        the distribution (wider bands, left skew, lower P(1st) for teams
+        whose lead rides on fragile stars). The anchoring is exact except for
+        components with a zero projection or below-replacement players
+        (k clamped at 0), both negligible at team scale. A player with
+        p = 1 and missed fraction 1 has no healthy branch and therefore
+        contributes exactly the replacement backfill in every draw.
+
     The AYRL qualifying minimums are applied PER DRAW on that draw's league
     totals: ERA/WHIP points void in draws where simulated league IP < 900
     (AB is not perturbed, so the REHAB Rule is constant across draws).
@@ -909,13 +1094,17 @@ def simulate_forecast_standings(
                      exact continuity. Otherwise det_rank is recomputed from
                      the (rounded) category means, which matches the
                      deterministic table except on exact total-point ties.
+      injuries:      set False to disable the injury layer (the base
+                     projection-noise simulation is unchanged either way).
 
     Returns (summary_df, metadata):
       summary_df: team, det_rank, exp_pts, p10_pts, p90_pts,
                   p_first, p_top3, p_bottom3, mean_rank
       metadata:   n_draws, seed, noise_source ("xsys_sd" when any player
                   dispersion came from the cross-system SDs, otherwise
-                  "cv_floor_fallback"), void probabilities, timing.
+                  "cv_floor_fallback"), void probabilities, timing, and
+                  injury_model {enabled, basis, mean_anchoring, avg_p_event,
+                  n_players}.
     """
     import time as _time
     t0 = _time.perf_counter()
@@ -990,29 +1179,115 @@ def simulate_forecast_standings(
         vals[c] = _draw(np.nan_to_num(means[c]), sd_cnt[c])
         vals[c] = np.where(np.isfinite(means[c])[None, :], vals[c], np.nan)
 
-    # AVG: perturb H, AB fixed.
+    # Rate-stat component draws (rates themselves are formed after the
+    # injury shocks below so the components stay internally consistent).
     h_ok = np.isfinite(h) & np.isfinite(ab) & (ab > 0)
     h_draws = _draw(np.where(h_ok, h, 0.0), np.where(h_ok, sd_h, 0.0))
-    vals["avg"] = np.where(
-        h_ok[None, :], h_draws / np.where(h_ok, ab, 1.0)[None, :],
-        np.tile(means["avg"], (n_draws, 1)),
-    )
 
     # IP: playing-time noise, shared by ERA and WHIP denominators and by the
-    # per-draw Midgets' Rule check.
+    # per-draw Midgets' Rule check. Injuries do not perturb IP: the missed
+    # share is backfilled one-for-one at replacement level.
     ip_ok = np.isfinite(ip) & (ip > 0)
     ip_draws = _draw(np.where(ip_ok, ip, 0.0), np.where(ip_ok, sd_ip, 0.0))
     ip_denom = np.maximum(ip_draws, 1e-9)
 
     er_ok = np.isfinite(er) & ip_ok
     er_draws = _draw(np.where(er_ok, er, 0.0), np.where(er_ok, sd_er, 0.0))
+
+    wn_ok = np.isfinite(whipnum) & ip_ok
+    wn_draws = _draw(np.where(wn_ok, whipnum, 0.0), np.where(wn_ok, sd_wnum, 0.0))
+
+    # ── Injury layer (see docstring: sampling, backfill, mean anchoring) ──
+    inj_players: list[tuple[int, dict]] = []
+    if injuries:
+        for i, t in enumerate(teams):
+            for p in (team_stats[t].get("_inj_players") or []):
+                try:
+                    if float(p.get("p", 0.0)) > 0.0:
+                        inj_players.append((i, p))
+                except (TypeError, ValueError):
+                    continue
+    inj_meta: dict = {
+        "enabled":        bool(inj_players),
+        "requested":      bool(injuries),
+        "basis":          next((team_stats[t].get("_inj_basis") for t in teams
+                                if team_stats[t].get("_inj_basis")), None),
+        "mean_anchoring": "healthy_branch_upscale",
+        "n_players":      len(inj_players),
+        "avg_p_event":    None,
+    }
+    if inj_players:
+        n_p   = len(inj_players)
+        tidx  = np.array([i for i, _ in inj_players])
+        p_arr = np.clip(np.array([float(p.get("p", 0.0)) for _, p in inj_players]),
+                        0.0, 1.0)
+        mf_mean = np.array([float(p.get("mf_mean", 0.35)) for _, p in inj_players])
+        grps    = [str(p.get("grp", "all")) for _, p in inj_players]
+        inj_meta["avg_p_event"] = round(float(p_arr.mean()), 4)
+        inj_meta["avg_missed_frac_given_event"] = round(float(mf_mean.mean()), 4)
+
+        grids: dict[str, np.ndarray] = {}
+        for t in teams:
+            for g, q in (team_stats[t].get("_inj_mf_q") or {}).items():
+                if g not in grids and q:
+                    grids[g] = np.asarray(q, dtype=float)
+
+        # Event and missed-fraction draws (players x draws, vectorized).
+        event = rng.random((n_draws, n_p)) < p_arr[None, :]
+        u = rng.random((n_draws, n_p))
+        frac = np.empty((n_draws, n_p))
+        for g in set(grps):
+            cols = np.array([gg == g for gg in grps])
+            grid = grids.get(g)
+            if grid is None or grid.size < 2:
+                frac[:, cols] = mf_mean[cols][None, :]
+            else:
+                frac[:, cols] = np.interp(
+                    u[:, cols], np.linspace(0.0, 1.0, grid.size), grid)
+        loss = np.where(event, frac, 0.0)                 # L in the docstring
+        el = np.clip(p_arr * mf_mean, 0.0, 1.0 - 1e-6)    # E[L] per player
+
+        repl = next((team_stats[t].get("_inj_repl") for t in teams
+                     if team_stats[t].get("_inj_repl")), None) or {}
+        rb = repl.get("bat") or _REPL_DEFAULT_BAT
+        rp = repl.get("pit") or _REPL_DEFAULT_PIT
+        ab_p = np.array([float(p.get("ab", 0.0) or 0.0) for _, p in inj_players])
+        ip_p = np.array([float(p.get("ip", 0.0) or 0.0) for _, p in inj_players])
+
+        member = np.zeros((n_p, n))
+        member[np.arange(n_p), tidx] = 1.0
+
+        def _shock(comp: str, side_key: str) -> np.ndarray:
+            """(n_draws, n_teams) injury shock for one component."""
+            c_arr = np.array([float(p.get(comp, 0.0) or 0.0)
+                              for _, p in inj_players])
+            rate = float((rb if side_key == "bat" else rp).get(comp, 0.0) or 0.0)
+            r_arr = rate * (ab_p if side_key == "bat" else ip_p)
+            k_fac = np.where(
+                c_arr > 1e-9,
+                (c_arr - el * r_arr) / np.maximum(c_arr * (1.0 - el), 1e-12),
+                1.0,
+            )
+            k_fac = np.maximum(k_fac, 0.0)   # below-replacement clamp
+            x = (1.0 - loss) * (c_arr * k_fac)[None, :] + loss * r_arr[None, :]
+            return (x - c_arr[None, :]) @ member
+
+        for c in ("hr", "rbi", "r", "sb", "w", "k", "sv"):
+            vals[c] = np.maximum(vals[c] + _shock(c, "bat" if c in
+                                                  ("hr", "rbi", "r", "sb") else "pit"), 0.0)
+        h_draws  = np.maximum(h_draws  + _shock("h",       "bat"), 0.0)
+        er_draws = np.maximum(er_draws + _shock("er",      "pit"), 0.0)
+        wn_draws = np.maximum(wn_draws + _shock("whipnum", "pit"), 0.0)
+
+    # ── Rate stats from (possibly injury-shocked) components ─────────────
+    vals["avg"] = np.where(
+        h_ok[None, :], h_draws / np.where(h_ok, ab, 1.0)[None, :],
+        np.tile(means["avg"], (n_draws, 1)),
+    )
     vals["era"] = np.where(
         er_ok[None, :], 9.0 * er_draws / ip_denom,
         np.tile(means["era"], (n_draws, 1)),
     )
-
-    wn_ok = np.isfinite(whipnum) & ip_ok
-    wn_draws = _draw(np.where(wn_ok, whipnum, 0.0), np.where(wn_ok, sd_wnum, 0.0))
     vals["whip"] = np.where(
         wn_ok[None, :], wn_draws / ip_denom,
         np.tile(means["whip"], (n_draws, 1)),
@@ -1108,6 +1383,7 @@ def simulate_forecast_standings(
         "players_total":      n_disp_players,
         "p_void_era_whip":    round(float(void_ip_mask.mean()), 4),
         "p_void_avg":         1.0 if void_avg else 0.0,
+        "injury_model":       inj_meta,
         "elapsed_seconds":    round(_time.perf_counter() - t0, 3),
     }
     if return_draws:
@@ -1125,6 +1401,7 @@ def simulate_forecast_standings(
 def run_season_forecast(
     year: int,
     force_actuals: bool = False,
+    injuries: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Run the full season forecast pipeline.
@@ -1169,8 +1446,15 @@ def run_season_forecast(
             batting_df  = _true_ros_batting()
             pitching_df = _true_ros_pitching()
             print("[forecast] Aggregating active-roster ROS stat lines...")
-            ros_team = build_team_stat_lines(rosters, batting_df, pitching_df)
             frac     = _season_elapsed_fraction(year)
+            # ROS lines: the whole line is at risk (comp share 1.0) over the
+            # remaining-season window.
+            ros_team = build_team_stat_lines(
+                rosters, batting_df, pitching_df,
+                include_injuries=injuries,
+                injury_window_fraction=max(1.0 - frac, 0.02),
+                injury_comp_share=1.0,
+            )
             combined = combine_actual_and_ros(actual_cats, ros_team, frac)
             if combined is not None:
                 team_stats = combined
@@ -1190,7 +1474,15 @@ def run_season_forecast(
         print("[forecast] Building projected season pitching stats...")
         pitching_df = get_season_blended_pitching(year=year, force_actuals=force_actuals)
         print("[forecast] Aggregating team stat lines...")
-        team_stats  = build_team_stat_lines(rosters, batting_df, pitching_df)
+        # Full-season lines: only the remaining-season share of each player's
+        # stats is exposed to a new injury, so comp share = window fraction.
+        _remaining = max(1.0 - _season_elapsed_fraction(year), 0.02)
+        team_stats  = build_team_stat_lines(
+            rosters, batting_df, pitching_df,
+            include_injuries=injuries,
+            injury_window_fraction=_remaining,
+            injury_comp_share=_remaining,
+        )
 
     print(f"[forecast] Computing forecast standings (mode: {mode})...")
     denoms = load_or_compute_denominators()
@@ -1226,12 +1518,17 @@ def run_season_forecast(
     # metadata["simulation"] (with its own n_draws/seed/noise_source keys).
     try:
         sim_table, sim_meta = simulate_forecast_standings(
-            team_stats, n_draws=1000, seed=42, deterministic=standings
+            team_stats, n_draws=1000, seed=42, deterministic=standings,
+            injuries=injuries,
         )
         sim_meta["table"] = sim_table
         metadata["simulation"] = sim_meta
+        _inj = sim_meta.get("injury_model") or {}
         print(f"[forecast] Simulated {sim_meta['n_draws']} seasons in "
-              f"{sim_meta['elapsed_seconds']}s (noise: {sim_meta['noise_source']})")
+              f"{sim_meta['elapsed_seconds']}s (noise: {sim_meta['noise_source']}, "
+              f"injuries: {'on' if _inj.get('enabled') else 'off'}"
+              + (f", avg p_event {_inj.get('avg_p_event')}" if _inj.get("enabled") else "")
+              + ")")
     except Exception as exc:
         warnings.warn(f"[forecast] Standings simulation failed: {exc}", stacklevel=2)
         metadata["simulation"] = {"error": str(exc)}
@@ -1248,13 +1545,17 @@ if __name__ == "__main__":
 
     year = 2026
     force = False
+    injuries = True
     for arg in sys.argv[1:]:
         if arg == "--refresh":
             force = True
+        elif arg == "--no-injuries":
+            injuries = False
         elif arg.isdigit():
             year = int(arg)
 
-    standings, meta = run_season_forecast(year=year, force_actuals=force)
+    standings, meta = run_season_forecast(year=year, force_actuals=force,
+                                          injuries=injuries)
 
     if standings.empty:
         print(f"[forecast] No forecast generated: {meta.get('error', 'unknown error')}")
