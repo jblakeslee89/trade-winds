@@ -28,9 +28,31 @@ from dashboard.theme import (
     FONT_HEADER, FONT_SUBHEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
 )
 from dashboard.widgets.autocomplete import AutocompleteEntry
+from dashboard.widgets.explainers import Legend, InfoButton
 
 # Path to move_evaluator package (set by app.py on startup, but we guard here too)
 _MOVE_EVAL_DIR = Path(__file__).parent.parent.parent / "move_evaluator"
+
+# Plain-English key for every model number this tab shows.
+# Thresholds quoted from move_evaluator source (evaluator.py, pa_confidence.py,
+# injury_model.py, faab_forecast.py, bid_model.py); update both together.
+_MOVES_EXPLAINER = """\
+• SGP (standings gain points): how much a player moves you across the 10 roto categories. About 1.0 SGP is roughly one expected standings point gained.
+
+• Unit value: the player's worth on the league auction-dollar scale. Computed from SGP above replacement level, with the league's dollar pool split proportionally; replacement-level players sit near 1. Closers carry a labeled role premium or discount (for example: 1st in line +2.0, top-5 Closer Monkey rank +2.0, committee -1.5).
+
+• EV of a move: unit value of the player added, minus unit value of the player dropped, minus your bid. Verdict thresholds: above +3 units is Positive EV, below -3 is Negative EV, in between is Fair value. Trade verdicts use net SGP instead: Win above +1.5, Loss below -1.5, Fair between. Chained-move (trade plus drops/adds) verdicts use +/-0.5 net SGP.
+
+• Market bid forecast: the projected winning FAAB bid, with a low-high range. Uses NFBC market data when available (High confidence); otherwise a demand model plus comparable past AYRL bids (Moderate or Low confidence). Ranges are wide for hyped adds on purpose: comparable past players drew bids anywhere from 1 to 56 units.
+
+• Likely competing bidders: per-team bids predicted by a model trained on 2025 AYRL transactions. A team is listed when its predicted bid is at least 3 units and it has at least 5 units of budget left. When the model lacks data it falls back to a simple heuristic (about 40% of the player's unit value).
+
+• Injury risk: 0-10 score driven by IL history (stints and days), age, position, and workload. Labels: Low under 2.5, Moderate 2.5-4.4, Elevated 4.5-6.4, High 6.5-8.9, Severe 9.0 and up.
+
+• PT confidence (playing time): 0-100 score from projected PA/IP volume, lineup slot, Depth Charts agreement, role, and injury risk. Tiers: High 72+, Moderate 52+, Low 35+, Speculative below 35. In ROS mode the volume thresholds scale down by the fraction of season remaining, so a July call-up is judged on remaining pace, not a full year.
+
+• Colors: green = positive / win, gold = fair, red = negative / loss. In the roster popup, a red row means the player is on the IL.
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -74,9 +96,9 @@ def _player_phase2_line(p) -> str:
     if p.injury_risk_score is not None:
         lbl    = f" [{p.injury_risk_label}]" if p.injury_risk_label else ""
         stints = f" ({p.il_stints}IL)" if p.il_stints else ""
-        parts.append(f"Risk: {p.injury_risk_score:.1f}{lbl}{stints}")
+        parts.append(f"Risk: {p.injury_risk_score:.1f}/10{lbl}{stints}")
     if p.pt_confidence_tier:
-        parts.append(f"PT: {p.pt_confidence_tier} ({p.pt_confidence:.0f})")
+        parts.append(f"PT: {p.pt_confidence_tier} ({p.pt_confidence:.0f}/100)")
     return "    " + "  |  ".join(parts) if parts else ""
 
 
@@ -294,6 +316,10 @@ class MovesTab(ctk.CTkFrame):
             font=FONT_HEADER, text_color=GOLD,
         ).pack(side="left")
 
+        InfoButton(
+            hdr, title="Move Evaluator", body=_MOVES_EXPLAINER,
+        ).pack(side="left", padx=(10, 0))
+
         # ROS mode toggle (right side of header)
         ctk.CTkLabel(
             hdr, text="Projection mode:",
@@ -315,7 +341,14 @@ class MovesTab(ctk.CTkFrame):
             text="AYRL 5x5 Roto decision support: SGP delta, unit value, injury risk, opponent impact.",
             font=FONT_SMALL,
             text_color=FG_DIM,
-        ).pack(anchor="w", padx=30, pady=(4, 14))
+        ).pack(anchor="w", padx=30, pady=(4, 4))
+
+        # Verdict banner color key (applies to both sub-tabs)
+        Legend(self, [
+            (POSITIVE, "Positive / Win"),
+            (GOLD, "Fair value"),
+            (RED, "Negative / Loss"),
+        ]).pack(anchor="w", padx=30, pady=(0, 12))
 
         # ── Inner CTkTabview (Pickup / Drop | Trade) ──────────────────
         self._tabview = ctk.CTkTabview(
@@ -879,7 +912,7 @@ class MovesTab(ctk.CTkFrame):
         tree.heading("name", text="Player", anchor="w")
         tree.heading("pos",  text="Pos",    anchor="center")
         tree.heading("il",   text="IL",     anchor="center")
-        tree.heading("val",  text="$Val",   anchor="center")
+        tree.heading("val",  text="Val (u)", anchor="center")
         tree.heading("sgp",  text="SGP",    anchor="center")
         tree.column("name", width=200, anchor="w", stretch=True)
         tree.column("pos",  width=50,  anchor="center", stretch=False)
@@ -897,8 +930,15 @@ class MovesTab(ctk.CTkFrame):
             tag = ("il_row",) if on_il else ()
             tree.insert("", "end", values=(
                 name, pos, "IL" if on_il else "",
-                f"${unit_val}", f"{total_sgp:.1f}",
+                f"{unit_val}u", f"{total_sgp:.1f}",
             ), tags=tag)
+
+        # Color key + column units (packed side=bottom before the tree so it
+        # takes the full-width strip directly under the table)
+        Legend(popup, [
+            (RED, "On IL"),
+            (None, "Val = unit value, SGP = standings gain pts"),
+        ]).pack(side="bottom", fill="x", padx=12, pady=(0, 6))
 
         sb = ttk.Scrollbar(popup, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)

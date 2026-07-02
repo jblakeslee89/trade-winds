@@ -29,6 +29,7 @@ from dashboard.theme import (
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
+from dashboard.widgets.explainers import Legend, InfoButton
 
 _ROOT   = Path(__file__).parent.parent.parent
 _ME_DIR = _ROOT / "move_evaluator"
@@ -47,6 +48,25 @@ _KLASS_COLOR = {
     "PUNT":     NEGATIVE,
     "HOLD":     FG_DIM,
 }
+
+_STRATEGY_EXPLAINER = """\
+• Each row scores this team's projected season total in one category against the other 11 teams: best value gets 12 roto points, worst gets 1.
+
+• +1 needs (gap up): the raw production needed to catch the team one spot ahead of you in that category. Blank when you are already first.
+
+• Cushion: how much of that stat you could shed before the team one spot behind passes you. Blank when you are already last.
+
+• Classes compare those gaps to the league spread (best minus worst) in the category:
+    GAINABLE (green): the gap up is 12% of the spread or less, a point is cheap to grab.
+    MAXED (gold): already at 12 points, first in the category, nothing left to gain.
+    STRONG (blue): 9 to 11 points, top third; hold rather than chase.
+    PUNT (red): 3 points or fewer with a gap up of 30%+ of the spread, too far back to climb cheaply.
+    HOLD (gray): everything else, mid-pack with no cheap move in either direction.
+
+• ⚠ marks an at-risk category: the cushion is 5% of the spread or less (and you are not maxed), so the team behind is within striking distance; defend it.
+
+• Pickups: each free agent is added to this team's roster pool, the best active lineup is rebuilt by SGP, and roto points are re-scored with the other teams held fixed. Δ pts is the marginal gain; category gains show where the points come from.
+"""
 
 
 def _style_trees(style: ttk.Style):
@@ -82,6 +102,10 @@ class StrategyTab(ctk.CTkFrame):
         hdr = ctk.CTkFrame(self, fg_color="transparent")
         hdr.pack(fill="x", padx=30, pady=(22, 0))
         ctk.CTkLabel(hdr, text="Strategy", font=FONT_HEADER, text_color=GOLD).pack(side="left")
+
+        InfoButton(
+            hdr, title="Strategy", body=_STRATEGY_EXPLAINER,
+        ).pack(side="left", padx=(10, 0))
 
         ctrl = ctk.CTkFrame(hdr, fg_color="transparent")
         ctrl.pack(side="right")
@@ -137,6 +161,15 @@ class StrategyTab(ctk.CTkFrame):
         self._lev.pack(fill="both", expand=True)
         for klass, color in _KLASS_COLOR.items():
             self._lev.tag_configure(klass, foreground=color)
+
+        Legend(left, [
+            (POSITIVE, "GAINABLE: point in reach"),
+            (BLUE,     "STRONG: top third, hold"),
+            (GOLD,     "MAXED: already 12 pts"),
+            (NEGATIVE, "PUNT: too far back"),
+            (FG_DIM,   "HOLD: mid-pack"),
+            (None,     "⚠ thin cushion, defend"),
+        ]).pack(anchor="w", pady=(4, 0))
 
         # Pickups table (right)
         right = ctk.CTkFrame(body, fg_color="transparent")

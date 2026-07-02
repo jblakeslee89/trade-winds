@@ -27,6 +27,7 @@ from dashboard.theme import (
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_SUBHEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
 )
+from dashboard.widgets.explainers import InfoButton
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
@@ -34,6 +35,26 @@ _ROOT     = Path(__file__).parent.parent.parent
 _ME_DIR   = _ROOT / "move_evaluator"
 _AYRL_DIR = _ROOT / "ayrl_tool"
 _CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
+
+# ── Explainer copy ────────────────────────────────────────────────────────────
+
+_DATA_INFO = """\
+What each data source feeds, and how fresh it needs to be:
+
+• Full-season projections (Step 1): ATC, Steamer, ZiPS, and Fangraphs Depth Charts (8 CSV files). They drive the player rankings, the 45/35/20 projection blend, and draft values. Refresh occasionally; weekly is plenty.
+
+• Rest-of-season projections (Advanced: Import ROS Projections): Steamer ROS, ZiPS DC ROS, and Depth Charts ROS (6 files). These feed the rest-of-season half of the season forecast. Stale ROS files (older than about 48 hours) distort the forecast, usually inflating it. If the forecast looks off, suspect these first.
+
+• Season actuals (fetched automatically): year-to-date batting and pitching lines from Fangraphs. They feed the banked half of the forecast and re-download on their own whenever the cache is older than 18 hours; a failed fetch leaves the forecast leaning on old numbers.
+
+• CBS rosters and transactions (Step 2): feed everything team-related (team profiles, opponent impact, the Cut Advisor, and the bid model, which retrains after each fetch). Refresh after any league moves.
+
+• Stats caches (Advanced: Refresh Stats Data): Statcast, batting order history, IL history, NFBC ADP, and FAAB market data. The summary also flags any missing projection files.
+
+• FAAB market (Advanced): NFBC AWB clearing prices from Fangraphs; updates weekly.
+
+• Publish (Step 3): commits and pushes data files only (never code) so both owners see the same numbers.
+"""
 
 
 def _ensure_me_path():
@@ -104,10 +125,13 @@ class DataTab(ctk.CTkFrame):
 
     def _build(self):
         # ── Header ────────────────────────────────────────────────────
+        hdr = ctk.CTkFrame(self, fg_color="transparent")
+        hdr.pack(fill="x", padx=30, pady=(22, 2))
         ctk.CTkLabel(
-            self, text="Data Refresh",
+            hdr, text="Data Refresh",
             font=FONT_HEADER, text_color=GOLD,
-        ).pack(anchor="w", padx=30, pady=(22, 2))
+        ).pack(side="left")
+        InfoButton(hdr, "Data Refresh", _DATA_INFO).pack(side="left", padx=(12, 0))
 
         ctk.CTkLabel(
             self, text="Keep projections and rosters up to date in three steps.",

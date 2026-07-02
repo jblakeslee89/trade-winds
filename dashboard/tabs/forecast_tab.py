@@ -32,6 +32,7 @@ from dashboard.theme import (
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
+from dashboard.widgets.explainers import Legend, InfoButton
 
 # ── Project paths ─────────────────────────────────────────────────────────────
 
@@ -43,6 +44,30 @@ def _ensure_me_path():
     p = str(_ME_DIR)
     if p not in sys.path:
         sys.path.insert(0, p)
+
+
+# Freshness thresholds (hours). Stale inputs silently inflate the forecast, so
+# the age line turns GOLD past the threshold and RED past double the threshold.
+_ACTUALS_STALE_H   = 18
+_STANDINGS_STALE_H = 48
+
+_FORECAST_EXPLAINER = """\
+• Player projections are a blend of three systems: ATC (45%), Steamer (35%), ZiPS (20%).
+
+• In-season mode ("banked totals + rest-of-season"): each team's final line = its actual category totals banked so far (from the live CBS standings scrape) plus the rest-of-season projections of its active roster.
+
+• Preseason fallback ("full-season blend"): if no category actuals exist yet, each team's full-season projected player lines are summed over its current roster instead.
+
+• Rate stats (AVG, ERA, WHIP) are recombined from components (hits over at-bats, earned runs over innings), never averaged directly.
+
+• Roto scoring: in each of the 10 categories the best of the 12 teams gets 12 points, the worst gets 1. Ties split the points (two teams tied for a slot each get the average).
+
+• Pts = total roto points across all 10 categories. Proj = each team's rank by that total (1 = projected champion). The per-category columns show the team's projected points in that category. SGP is a secondary value score from AYRL standings-gain denominators.
+
+• AYRL minimums (900 IP for ERA/WHIP, 4200 AB for AVG) exist in the league rules but are NOT checked by this forecast; every team is scored as if it qualifies.
+
+• The freshness line below the header is the main sanity check: stale actuals or a stale standings scrape quietly inflate the forecast. Ages turn gold past 18h (actuals) or 48h (standings), red past double that.
+"""
 
 
 # ── Treeview style ────────────────────────────────────────────────────────────
@@ -94,6 +119,10 @@ class ForecastTab(ctk.CTkFrame):
             hdr, text="Season Standings Forecast",
             font=FONT_HEADER, text_color=GOLD,
         ).pack(side="left")
+
+        InfoButton(
+            hdr, title="Season Forecast", body=_FORECAST_EXPLAINER,
+        ).pack(side="left", padx=(10, 0))
 
         ctrl = ctk.CTkFrame(hdr, fg_color="transparent")
         ctrl.pack(side="right")
@@ -153,6 +182,14 @@ class ForecastTab(ctk.CTkFrame):
             self, textvariable=self._status_var,
             font=FONT_SMALL, text_color=FG_DIM, anchor="w",
         ).pack(anchor="w", padx=30, pady=(4, 2))
+
+        # Mode + data-freshness line (filled in after each forecast run)
+        self._fresh_var = ctk.StringVar(value="")
+        self._fresh_lbl = ctk.CTkLabel(
+            self, textvariable=self._fresh_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w",
+        )
+        self._fresh_lbl.pack(anchor="w", padx=30, pady=(0, 2))
 
         ctk.CTkLabel(
             self,
@@ -214,6 +251,13 @@ class ForecastTab(ctk.CTkFrame):
         self._tree.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         self._tree.pack(fill="both", expand=True, padx=4, pady=4)
+
+        Legend(self, [
+            (GOLD,       "Trade Winds (you)"),
+            (POSITIVE,   "Projected top 3"),
+            (NEGATIVE,   "Projected bottom 3"),
+            (FG_PRIMARY, "Middle of the pack"),
+        ]).pack(anchor="w", padx=30, pady=(0, 6))
 
         # ── Stat totals panel ─────────────────────────────────────────
         stat_lbl = ctk.CTkFrame(self, fg_color=BG_PANEL, corner_radius=10)
@@ -513,6 +557,7 @@ class ForecastTab(ctk.CTkFrame):
         self._last_standings = standings
         self._last_metadata  = meta
         self._populate_trees(standings)
+        self._update_freshness(meta)
 
         gen = meta.get("generated_at", "?")
         src = meta.get("batting_source", "?")
@@ -521,6 +566,40 @@ class ForecastTab(ctk.CTkFrame):
             f"|  {meta.get('batting_players',0)} batters, "
             f"{meta.get('pitching_players',0)} pitchers loaded"
         )
+
+    def _update_freshness(self, meta: dict):
+        """One-line mode + input-age readout; GOLD when stale, RED when very stale."""
+        mode = meta.get("mode", "?")
+        mode_txt = {
+            "ytd+ros":           "banked totals + rest-of-season",
+            "full_season_blend": "full-season blend (preseason fallback)",
+        }.get(mode, mode)
+        head = f"Mode: {mode_txt}"
+        frac = meta.get("season_elapsed_fraction")
+        if frac is not None:
+            head += f" ({frac:.0%} of season played)"
+
+        def _age_txt(hours):
+            return "missing" if hours is None else f"{hours:.0f}h old"
+
+        st_age = meta.get("standings_file_age_hours")
+        act_ages = [a for a in (meta.get("actuals_batting_age_hours"),
+                                meta.get("actuals_pitching_age_hours"))
+                    if a is not None]
+        act_age = max(act_ages) if act_ages else None
+
+        self._fresh_var.set(
+            f"{head}  ·  standings {_age_txt(st_age)}  ·  actuals {_age_txt(act_age)}"
+        )
+
+        color = FG_DIM
+        if ((act_age is not None and act_age > _ACTUALS_STALE_H)
+                or (st_age is not None and st_age > _STANDINGS_STALE_H)):
+            color = GOLD
+        if ((act_age is not None and act_age > 2 * _ACTUALS_STALE_H)
+                or (st_age is not None and st_age > 2 * _STANDINGS_STALE_H)):
+            color = RED
+        self._fresh_lbl.configure(text_color=color)
 
     def _populate_trees(self, standings):
         # Clear both trees

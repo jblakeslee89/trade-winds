@@ -28,6 +28,7 @@ from dashboard.theme import (
     FONT_HEADER, FONT_SUBHEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
     NAVY,
 )
+from dashboard.widgets.explainers import InfoButton
 
 _AYRL_DIR = Path(__file__).parent.parent.parent / "ayrl_tool"
 
@@ -38,6 +39,32 @@ KNOWN_TEAMS = [
 ]
 
 CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
+
+# ── Explainer copy ──────────────────────────────────────────────────────────
+
+_AYRL_INFO = """\
+What the generated sheet shows, and the fee rules behind it:
+
+• One row per move per team: player added, player dropped or IR'd, units bid, fee, and running balances. Deposit payments show as +$ rows.
+
+• Units: each team's 100-unit season FAAB budget. Winning bids spend units, never dollars.
+
+• Deposit: the escrow balance that all fees come out of (season default $175 per team).
+
+• Drop: $25 before September 1, $10 from September 1 on.
+
+• IL move (current player to IR, replacement acquired): $5.
+
+• ILPU (player signed straight into an IR slot): $25 the first time each season, $5 after that.
+
+• That one-time $25 IL-slot fee counts as paid once a team has made a $25 Drop or a first ILPU; the tool tracks it per team for the whole season.
+
+• Trade: $5 per player, and both sides of the trade pay.
+
+• Every move carries a fee (a standalone add counts as ILPU). Elective activations are free and left off the report.
+
+• Team Balances holds each team's units and deposit at the start of the week; generating a report updates them automatically for next week.
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +157,8 @@ class AyrlTab(ctk.CTkFrame):
             hdr, text="Moves & Money",
             font=FONT_HEADER, text_color=GOLD,
         ).pack(side="left")
+
+        InfoButton(hdr, "Moves & Money", _AYRL_INFO).pack(side="left", padx=(12, 0))
 
         self._conn_label = ctk.CTkLabel(
             hdr, text="● Not connected",

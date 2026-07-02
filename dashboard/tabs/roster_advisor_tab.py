@@ -29,6 +29,29 @@ from dashboard.theme import (
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
+from dashboard.widgets.explainers import Legend, InfoButton
+
+# ── Explainer copy ──────────────────────────────────────────────────────────
+
+_INFO_BODY = """\
+What this tab does
+• When you must shed players, it ranks your least valuable active players (cheapest first) and tags each one DROP or SHOP.
+• Set Drop P / Drop H to how many you must cut. Leave both at 0 for survey mode: the 4 weakest active players per side, no cut forced.
+• IL players are excluded; they don't occupy an active slot, so you never burn a cut on them.
+
+Columns
+• Units: projected AYRL auction value, rest of season. The league's 1,200-unit budget (12 teams x 100) is split across all roster-worthy players in proportion to projected value above replacement. 0 means replacement level, no market value.
+• SGP (standings gain points): projected roto standings points the player adds across the 10 categories, rest of season, calibrated to AYRL history. Roughly, 1.0 SGP moves you up one point in one category.
+• Gives: the categories the player most helps (his top 3 positive-SGP categories).
+• Shop to: the teams projected to finish with 4 or fewer roto points (bottom third) in a category he provides, neediest team first. Those managers have a reason to pay.
+
+Action tags
+• SHOP (green): worth 2.0 units or more. He has real trade value, so try to sell him before you drop him.
+• DROP (dim): under 2.0 units, replacement level. Safe to cut for nothing; the wire can replace him.
+
+Reading the summary
+• "Your weakest categories" lists where YOUR team projects at 4 points or fewer: ask for help in those categories in any return.
+"""
 
 _ROOT   = Path(__file__).parent.parent.parent
 _ME_DIR = _ROOT / "move_evaluator"
@@ -108,6 +131,10 @@ class RosterAdvisorTab(ctk.CTkFrame):
         )
         self._run_btn.pack(side="left")
 
+        InfoButton(
+            ctrl, title="Cut Advisor", body=_INFO_BODY,
+        ).pack(side="left", padx=(8, 0))
+
         ctk.CTkLabel(
             self,
             text="Forced to cut? DROP = replacement-level, sheddable for nothing. "
@@ -144,6 +171,12 @@ class RosterAdvisorTab(ctk.CTkFrame):
         self._tree.pack(fill="both", expand=True)
         self._tree.tag_configure("SHOP", foreground=POSITIVE)
         self._tree.tag_configure("DROP", foreground=FG_DIM)
+
+        # Color key for the action tags
+        Legend(body, [
+            (POSITIVE, "SHOP: has trade value (2.0+ units), sell first"),
+            (FG_DIM, "DROP: replacement level, cut for nothing"),
+        ]).pack(anchor="w", pady=(6, 0))
 
         self._status = ctk.StringVar(value="Pick a team, set how many you must cut, and Advise.")
         ctk.CTkLabel(self, textvariable=self._status, font=FONT_SMALL,
@@ -238,6 +271,5 @@ class RosterAdvisorTab(ctk.CTkFrame):
         self._status.set(
             f"{rep['team']}: active {rep['active_counts']['batting']}H/"
             f"{rep['active_counts']['pitching']}P "
-            f"(surplus H{sur['batting']:+d} / P{sur['pitching']:+d}).  "
-            f"Green = SHOP, dim = DROP."
+            f"(surplus H{sur['batting']:+d} / P{sur['pitching']:+d})."
         )

@@ -31,6 +31,7 @@ from dashboard.theme import (
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
+from dashboard.widgets.explainers import Legend, InfoButton
 
 # ── Project paths ─────────────────────────────────────────────────────────────
 
@@ -57,6 +58,35 @@ UNITS_PER_TEAM = 100
 
 _POS_FILTERS = ["ALL", "C", "1B", "2B", "3B", "SS", "OF", "SP", "RP"]
 _PIT_POSITIONS = {"SP", "RP", "P"}
+
+# ── Explainer copy ────────────────────────────────────────────────────────────
+
+_DRAFT_INFO = """\
+UV (Unit Value)
+
+• The model's auction price for a player, in draft units. Each team has a 100-unit budget in this tracker, so the 12-team league has 1,200 units to spend.
+• Built from SGP (standings gain points): projected stats are converted into expected roto standings points using category spreads calibrated to AYRL history, then priced against replacement level. Any rosterable player is floored at 1 unit.
+• Projections are a blend of ATC (45%), Steamer (35%), and ZiPS (20%).
+
+Mkt and vs Mkt
+
+• Mkt: the same projections priced with generic 12-team market category spreads instead of AYRL's own.
+• vs Mkt: UV minus Mkt. Positive means the player is worth more in AYRL than in a standard league (a target); negative means the open market likely pays more than his AYRL value.
+
+Row colors (rankings table)
+
+• Gold: UV of 20 or more (top values).
+• Light blue: pitchers.  White: batters.
+
+Budget tracker
+
+• Spent and Left track each team against the 100-unit budget. Trade Winds (your team) is gold.
+
+Drafted panel
+
+• +/- is bid minus UV. Red: paid more than 3 units over the model price. Green: more than 3 units under (a bargain). Gray: within 3 units of the model price.
+• Each pick's UV and SGP are saved in the draft log and included in the CSV export.
+"""
 
 # ── Treeview style ────────────────────────────────────────────────────────────
 
@@ -152,6 +182,8 @@ class DraftTab(ctk.CTkFrame):
             hdr, text="Draft Tool",
             font=FONT_HEADER, text_color=GOLD,
         ).pack(side="left")
+
+        InfoButton(hdr, "Draft Tool", _DRAFT_INFO).pack(side="left", padx=(12, 0))
 
         ctrl = ctk.CTkFrame(hdr, fg_color="transparent")
         ctrl.pack(side="right")
@@ -275,6 +307,11 @@ class DraftTab(ctk.CTkFrame):
         vsb = ttk.Scrollbar(tv_frame, orient="vertical", command=self._main_tree.yview)
         self._main_tree.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
+        Legend(tv_frame, [
+            (GOLD, "UV 20+ (top value)"),
+            ("#A8C4FF", "Pitcher"),
+            (None, "White: batter"),
+        ]).pack(side="bottom", anchor="w", padx=8, pady=(0, 6))
         self._main_tree.pack(fill="both", expand=True, padx=4, pady=4)
         self._main_tree.bind("<<TreeviewSelect>>", self._on_player_select)
 
@@ -365,7 +402,10 @@ class DraftTab(ctk.CTkFrame):
         self._budget_tree.column("left",      width=55,  anchor="center", stretch=False)
         self._budget_tree.column("picks",     width=48,  anchor="center", stretch=False)
         self._budget_tree.tag_configure("mytm", foreground=GOLD)
-        self._budget_tree.pack(fill="both", expand=True, padx=8, pady=(0, 10))
+        Legend(card, [
+            (GOLD, "Trade Winds (my team)"),
+        ]).pack(side="bottom", anchor="w", padx=12, pady=(0, 8))
+        self._budget_tree.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         self._refresh_budget_tree()
 
     def _build_drafted_panel(self):
@@ -414,7 +454,12 @@ class DraftTab(ctk.CTkFrame):
         self._drafted_tree.tag_configure("over",  foreground=NEGATIVE)
         self._drafted_tree.tag_configure("under", foreground=POSITIVE)
         self._drafted_tree.tag_configure("fair",  foreground=FG_DIM)
-        self._drafted_tree.pack(fill="x", padx=8, pady=(0, 8))
+        self._drafted_tree.pack(fill="x", padx=8, pady=(0, 4))
+        Legend(dp, [
+            (NEGATIVE, "Bid >3 over UV"),
+            (POSITIVE, "Bid >3 under UV"),
+            (None, "Gray: within 3 of UV"),
+        ]).pack(anchor="w", padx=12, pady=(0, 8))
 
     # ── Load rankings ─────────────────────────────────────────────────────────
 

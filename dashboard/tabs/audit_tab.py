@@ -24,6 +24,32 @@ from dashboard.theme import (
     POSITIVE, NEGATIVE,
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
+from dashboard.widgets.explainers import Legend, InfoButton
+
+# ── Explainer copy ──────────────────────────────────────────────────────────
+
+_INFO_BODY = """\
+What this tab does
+• Compares your roster (left) with the best available CBS free agents (right), using blended full-season projections.
+
+Columns
+• Units: projected AYRL auction value. The league's 1,200-unit budget (12 teams x 100) is split across all roster-worthy players in proportion to projected value above replacement. 0 means below replacement level, no bid value.
+• SGP (standings gain points): projected roto standings points added across the 10 categories, calibrated to AYRL history. Roughly, 1.0 SGP moves you up one point in one category.
+
+Row colors
+• Red: player is on the IL.
+• Gold: active player valued below replacement. The best free agent at his position carries a higher unit value, so an upgrade is sitting on waivers.
+• IL players are never flagged below replacement (you stash them, you don't burn the slot comparison on them).
+
+Best Available (right)
+• CBS free agents not on any roster, sorted by Units, filterable by position. Red means on IL.
+
+Category bar (bottom)
+• Your current league rank in each roto category.
+• Green: strong (top quarter of the league).
+• Red: weak (bottom third of the league).
+• White: middle of the pack.
+"""
 
 # ── path helper ─────────────────────────────────────────────────────────────
 
@@ -136,6 +162,10 @@ class AuditTab(ctk.CTkFrame):
         )
         self._refresh_btn.pack(side="left")
 
+        InfoButton(
+            ctrl, title="Roster Audit", body=_INFO_BODY,
+        ).pack(side="left", padx=(8, 0))
+
         # Status
         self._status_var = ctk.StringVar(
             value="Click 'Load' to display roster data."
@@ -199,7 +229,7 @@ class AuditTab(ctk.CTkFrame):
             self._bat_tree.heading(c, text=h, anchor="w" if c == "name" else "center")
             self._bat_tree.column(c, width=w, anchor=anc, stretch=(c == "name"))
         self._bat_tree.tag_configure("il", foreground=RED)
-        self._bat_tree.tag_configure("below_repl", foreground=NEGATIVE)
+        self._bat_tree.tag_configure("below_repl", foreground=GOLD)
         self._bat_tree.tag_configure("il_below", foreground=RED)
         self._bat_tree.grid(row=0, column=0, sticky="nsew")
 
@@ -239,13 +269,19 @@ class AuditTab(ctk.CTkFrame):
             self._pit_tree.heading(c, text=h, anchor="w" if c == "name" else "center")
             self._pit_tree.column(c, width=w, anchor=anc, stretch=(c == "name"))
         self._pit_tree.tag_configure("il", foreground=RED)
-        self._pit_tree.tag_configure("below_repl", foreground=NEGATIVE)
+        self._pit_tree.tag_configure("below_repl", foreground=GOLD)
         self._pit_tree.tag_configure("il_below", foreground=RED)
         self._pit_tree.grid(row=0, column=0, sticky="nsew")
 
         pit_sb = ttk.Scrollbar(pit_wrap, orient="vertical", command=self._pit_tree.yview)
         self._pit_tree.configure(yscrollcommand=pit_sb.set)
         pit_sb.grid(row=0, column=1, sticky="ns")
+
+        # Color key for both roster tables
+        Legend(left, [
+            (RED, "On IL"),
+            (GOLD, "Below replacement (a free agent projects better)"),
+        ]).grid(row=5, column=0, sticky="w", padx=10, pady=(0, 8))
 
         # ── Right panel: BEST AVAILABLE ─────────────────────────────────
         right = ctk.CTkFrame(body, fg_color=BG_PANEL, corner_radius=10)
@@ -306,6 +342,12 @@ class AuditTab(ctk.CTkFrame):
         self._fa_tree.configure(yscrollcommand=fa_sb.set)
         fa_sb.grid(row=0, column=1, sticky="ns")
 
+        # Color key for the FA table
+        Legend(right, [
+            (RED, "On IL"),
+            (None, "Sorted by Units (AYRL auction value)"),
+        ]).grid(row=2, column=0, sticky="w", padx=10, pady=(0, 8))
+
         # ── Category standings bar ──────────────────────────────────────
         self._cat_bar = ctk.CTkFrame(self, fg_color=BG_PANEL, corner_radius=8, height=44)
         self._cat_bar.pack(fill="x", padx=24, pady=(2, 4))
@@ -325,6 +367,13 @@ class AuditTab(ctk.CTkFrame):
             )
             badge.pack(side="left", padx=3, pady=8)
             self._cat_badges[cat_label] = badge
+
+        # Color key for the category badges
+        Legend(self, [
+            (None, "Your rank per category:"),
+            (POSITIVE, "Strong (top quarter)"),
+            (NEGATIVE, "Weak (bottom third)"),
+        ]).pack(anchor="w", padx=24, pady=(0, 4))
 
         # ── Log strip ───────────────────────────────────────────────────
         self._output = ctk.CTkTextbox(
