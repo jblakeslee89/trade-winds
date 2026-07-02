@@ -1,0 +1,36 @@
+{
+  "trained_at": "2026-07-02T05:03:41+00:00",
+  "n_rows": 1214,
+  "sklearn_version": "1.6.1",
+  "features": [
+    "week",
+    "adp_score",
+    "pos_SP",
+    "pos_RP",
+    "is_closer",
+    "is_recent"
+  ],
+  "quantiles": {
+    "p25": 0.25,
+    "p50": 0.5,
+    "p90": 0.9
+  },
+  "cv": {
+    "p25": {
+      "pinball": 1.203,
+      "coverage": 0.314,
+      "target": 0.25
+    },
+    "p50": {
+      "pinball": 2.081,
+      "coverage": 0.516,
+      "target": 0.5
+    },
+    "p90": {
+      "pinball": 2.063,
+      "coverage": 0.884,
+      "target": 0.9
+    },
+    "cv": "GroupKFold(5) by season"
+  }
+}

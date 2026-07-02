@@ -43,30 +43,18 @@ _ME_DIR = Path(__file__).resolve().parent
 if str(_ME_DIR) not in sys.path:
     sys.path.insert(0, str(_ME_DIR))
 
-HIT_CATS = ["hr", "rbi", "r", "sb", "avg"]
-PIT_CATS = ["w", "k", "sv", "era", "whip"]
-ALL_CATS = HIT_CATS + PIT_CATS
-INVERSE_CATS = {"era", "whip"}
-RATE_CATS = {"avg", "era", "whip"}
-N_TEAMS_POINTS = 12  # best category = 12 points
-
-DEFAULT_TEAM = "Trade Winds"
-
-
-# ── Roto points helper ──────────────────────────────────────────────────────
-
-def _points(value: float, others: list[float], cat: str) -> int:
-    """
-    Standings points for `value` in `cat` against the other teams' values.
-    Best = 12, worst = 1. Ties resolve in the holder's favour (min-rank), which
-    matches season_forecast's scoring for the continuous projected totals used
-    here (exact ties are effectively never produced by float projections).
-    """
-    if cat in INVERSE_CATS:
-        better = sum(1 for o in others if o < value)   # lower ERA/WHIP is better
-    else:
-        better = sum(1 for o in others if o > value)
-    return (len(others) + 1) - better
+# The scoring core (roto points, category totals, active-lineup selection)
+# lives in standings_points.py so evaluator.py can share it. The names below
+# keep this module's original API and behaviour: _points is the min-rank
+# (holder-favour) variant strategy.py has always used.
+from standings_points import (               # noqa: E402
+    HIT_CATS, PIT_CATS, ALL_CATS, INVERSE_CATS, RATE_CATS, N_TEAMS_POINTS,
+    DEFAULT_TEAM,
+    points_min_rank as _points,
+    cat_totals as _cat_totals,
+    active_lineup as _active_lineup,
+    rostered_names as _rostered_names,
+)
 
 
 def _fmt(value: Optional[float], cat: str) -> str:
@@ -86,53 +74,7 @@ def _load_forecast(year: int, standings: Optional[pd.DataFrame]):
     return standings, meta
 
 
-def _active_lineup(year: int, team: str):
-    """Return (hitter_lines, pitcher_lines) for the team's best active lineup,
-    plus the full candidate pools, all carrying an `_sgp` score."""
-    from season_forecast import load_fantasy_rosters, _match_player, _player_line
-    from projections import get_season_blended_batting, get_season_blended_pitching
-    from sgp_engine import load_or_compute_denominators, compute_player_sgp
-    from league_config import get_league_config
-
-    cfg = get_league_config()
-    bat = get_season_blended_batting(year)
-    pit = get_season_blended_pitching(year)
-    den = load_or_compute_denominators()
-    rosters = load_fantasy_rosters(year)
-
-    hitters, pitchers = [], []
-    for nm in rosters.get(team, []):
-        row, side = _match_player(nm, bat, pit)
-        if row is None:
-            continue
-        line = _player_line(row, side)
-        try:
-            line["_sgp"] = compute_player_sgp(line, den, side=side).get("total_sgp", 0.0)
-        except Exception:
-            line["_sgp"] = line.get("pa", 0.0) if side == "batting" else line.get("ip", 0.0)
-        line["_name"] = nm
-        (hitters if side == "batting" else pitchers).append(line)
-
-    hitters.sort(key=lambda d: d["_sgp"], reverse=True)
-    pitchers.sort(key=lambda d: d["_sgp"], reverse=True)
-    return {
-        "hitters": hitters, "pitchers": pitchers,
-        "bat_n": cfg.bat_roster_spots, "pit_n": cfg.pit_roster_spots,
-        "bat_df": bat, "pit_df": pit, "den": den,
-    }
-
-
-def _cat_totals(active_hit: list[dict], active_pit: list[dict]) -> dict:
-    b = {k: sum(p.get(k, 0.0) for p in active_hit) for k in ("hr", "rbi", "r", "sb", "h", "ab")}
-    pt = {k: sum(p.get(k, 0.0) for p in active_pit) for k in ("w", "k", "sv", "ip", "er")}
-    wip = sum(p.get("whip", 0.0) * p.get("ip", 0.0) for p in active_pit)
-    return {
-        "hr": b["hr"], "rbi": b["rbi"], "r": b["r"], "sb": b["sb"],
-        "avg": b["h"] / b["ab"] if b["ab"] else 0.0,
-        "w": pt["w"], "k": pt["k"], "sv": pt["sv"],
-        "era": pt["er"] / pt["ip"] * 9 if pt["ip"] else 9.99,
-        "whip": wip / pt["ip"] if pt["ip"] else 2.0,
-    }
+# _active_lineup and _cat_totals are imported from standings_points (see top).
 
 
 # ── 1. Category leverage ────────────────────────────────────────────────────
@@ -262,24 +204,7 @@ def scan_free_agents(year: int = 2026, team: str = DEFAULT_TEAM, top_n: int = 20
     return results[:top_n]
 
 
-def _rostered_names(year: int) -> set:
-    """Cleaned names of every currently-rostered player (live scrape)."""
-    import json, unicodedata
-    def _clean(s):
-        return "".join(ch for ch in unicodedata.normalize("NFKD", str(s))
-                       if not unicodedata.combining(ch)).lower().strip()
-    out = set()
-    p = _ME_DIR / "data" / "rosters" / f"rosters_{year}.json"
-    if p.exists():
-        try:
-            for plist in json.loads(p.read_text()).values():
-                for pl in plist:
-                    nm = pl.get("player_name") if isinstance(pl, dict) else pl
-                    if nm:
-                        out.add(_clean(nm))
-        except Exception:
-            pass
-    return out
+# _rostered_names is imported from standings_points (see top).
 
 
 # ── 3. Combined report + narrative ──────────────────────────────────────────

@@ -6,6 +6,7 @@ fantasy team finishes at season end. Powered by season_forecast.py.
 
 Features:
   - Per-team projected rank (1-12) and per-category standings rank
+  - Monte Carlo uncertainty columns: P(1st), P(Top3), and a p10-p90 points band
   - Category stat totals (HR, RBI, R, SB, AVG, ERA, WHIP, W, K, SV)
   - Trade Winds row highlighted in gold
   - Fetch YTD Stats button — pulls real-world stats from Fangraphs via pybaseball
@@ -65,6 +66,12 @@ _FORECAST_EXPLAINER = """\
 • Pts = total roto points across all 10 categories. Proj = each team's rank by that total (1 = projected champion). The per-category columns show the team's projected points in that category. SGP is a secondary value score from AYRL standings-gain denominators.
 
 • AYRL qualifying minimums are modeled per the bylaws: ERA and WHIP points require the league to collectively reach 900 IP (the Midgets' Rule), and AVG requires 4,200 AB across all teams (the REHAB Rule). If the league's projected total falls short, that category's points are voided for every team. The thresholds are league-wide; an individual team below them is never penalized. A "Threshold watch" note appears on the status line when a projected total is below a minimum or within 5% above it.
+
+• Uncertainty columns come from a Monte Carlo simulation: the forecast is re-run 1,000 times, perturbing each team's projected stats by how much the projection systems disagree on its players (a calibrated floor is used where disagreement data is missing). The qualifying minimums are re-checked in every simulated season.
+
+• P(1st) and P(Top3) are the share of simulated seasons in which the team finishes first or in the top three. Pts band is the 10th to 90th percentile of the team's simulated total points.
+
+• In season mode only the rest-of-season share of each stat is perturbed; banked totals are never perturbed, so the bands tighten as the season progresses.
 
 • The freshness line below the header is the main sanity check: stale actuals or a stale standings scrape quietly inflate the forecast. Ages turn gold past 18h (actuals) or 48h (standings), red past double that.
 """
@@ -214,7 +221,7 @@ class ForecastTab(ctk.CTkFrame):
         tv_frame.pack(fill="both", expand=True, padx=30, pady=(0, 8))
 
         cols = (
-            "rank", "team", "pts", "sgp",
+            "rank", "team", "pts", "band", "p1", "ptop3", "sgp",
             "hr_r", "rbi_r", "r_r", "sb_r", "avg_r",
             "era_r", "whip_r", "w_r", "k_r", "sv_r",
         )
@@ -226,6 +233,9 @@ class ForecastTab(ctk.CTkFrame):
             ("rank",  "Proj",   38, "center"),
             ("team",  "Team",  175, "w"),
             ("pts",   "Pts",    48, "center"),
+            ("band",  "Pts band", 68, "center"),
+            ("p1",    "P(1st)",   50, "center"),
+            ("ptop3", "P(Top3)",  56, "center"),
             ("sgp",   "SGP",    56, "center"),
             ("hr_r",  "HR",     36, "center"),
             ("rbi_r", "RBI",    40, "center"),
@@ -556,7 +566,7 @@ class ForecastTab(ctk.CTkFrame):
 
         self._last_standings = standings
         self._last_metadata  = meta
-        self._populate_trees(standings)
+        self._populate_trees(standings, meta)
         self._update_freshness(meta)
 
         gen = meta.get("generated_at", "?")
@@ -614,12 +624,19 @@ class ForecastTab(ctk.CTkFrame):
             color = RED
         self._fresh_lbl.configure(text_color=color)
 
-    def _populate_trees(self, standings):
+    def _populate_trees(self, standings, meta: Optional[dict] = None):
         # Clear both trees
         for row in self._tree.get_children():
             self._tree.delete(row)
         for row in self._stat_tree.get_children():
             self._stat_tree.delete(row)
+
+        # Monte Carlo summary (season_forecast attaches it to the metadata)
+        sim_by_team = {}
+        sim_table = ((meta or {}).get("simulation") or {}).get("table")
+        if sim_table is not None and hasattr(sim_table, "iterrows"):
+            for _, s in sim_table.iterrows():
+                sim_by_team[str(s.get("team", "")).strip()] = s
 
         def _fmt(v, fmt="{:.0f}"):
             if v is None:
@@ -649,6 +666,14 @@ class ForecastTab(ctk.CTkFrame):
             k_r   = _fmt(row.get("k_rank"))
             sv_r  = _fmt(row.get("sv_rank"))
 
+            sim = sim_by_team.get(team.strip())
+            if sim is not None:
+                band  = f"{sim['p10_pts']:.0f}-{sim['p90_pts']:.0f}"
+                p1    = f"{sim['p_first'] * 100:.0f}%"
+                ptop3 = f"{sim['p_top3'] * 100:.0f}%"
+            else:
+                band = p1 = ptop3 = "-"
+
             is_tw = team.lower().strip() == "trade winds"
             if is_tw:
                 tag = "tw"
@@ -660,7 +685,7 @@ class ForecastTab(ctk.CTkFrame):
                 tag = "mid"
 
             self._tree.insert("", "end", values=(
-                rank, team, pts, sgp,
+                rank, team, pts, band, p1, ptop3, sgp,
                 hr_r, rbi_r, r_r, sb_r, avg_r,
                 era_r, whip_r, w_r, k_r, sv_r,
             ), tags=(tag,))

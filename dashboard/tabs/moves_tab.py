@@ -41,17 +41,21 @@ _MOVES_EXPLAINER = """\
 
 • Unit value: the player's worth on the league auction-dollar scale. Computed from SGP above replacement level, with the league's dollar pool split proportionally; replacement-level players sit near 1. Closers carry a labeled role premium or discount (for example: 1st in line +2.0, top-5 Closer Monkey rank +2.0, committee -1.5).
 
-• EV of a move: unit value of the player added, minus unit value of the player dropped, minus your bid. Verdict thresholds: above +3 units is Positive EV, below -3 is Negative EV, in between is Fair value. Trade verdicts use net SGP instead: Win above +1.5, Loss below -1.5, Fair between. Chained-move (trade plus drops/adds) verdicts use +/-0.5 net SGP.
+• Verdict (standings impact): the headline verdict is the projected change in YOUR final roto standings points if the move goes through, scored against the season forecast with the other 11 teams held fixed (ties split per CBS rules). Bands: under 0.5 points either way reads Negligible; +0.5 or more is Positive; +2 or more is a Strong gain; the negative side mirrors. A category where your rank is locked contributes zero points, however much raw SGP the player carries. Trades score both sides the same way, and a 2-for-1 refills the opened roster slot with the best available free agent before scoring.
 
-• Market bid forecast: the projected winning FAAB bid, with a low-high range. Uses NFBC market data when available (High confidence); otherwise a demand model plus comparable past AYRL bids (Moderate or Low confidence). Ranges are wide for hyped adds on purpose: comparable past players drew bids anywhere from 1 to 56 units.
+• Best alternative: the top free agent at the same lineup slot type, with the standings points a straight add of him would produce. When he approaches your target's impact for free, rethink the bid.
 
-• Likely competing bidders: per-team bids predicted by a model trained on 2025 AYRL transactions. A team is listed when its predicted bid is at least 3 units and it has at least 5 units of budget left. When the model lacks data it falls back to a simple heuristic (about 40% of the player's unit value).
+• EV of a move (the price dimension): unit value of the player added, minus unit value of the player dropped, minus your bid. Above +3 units is Positive EV, below -3 is Negative EV, in between is Fair value. A standings-positive move at worse than -3 EV carries a price warning in the verdict. Chained-move (trade plus follow-on drops/adds) combined verdicts still use +/-0.5 net SGP.
+
+• Market bid forecast: the projected winning FAAB bid, with a low-high range. The headline is the p50 (median) of a clearing-price model trained on past AYRL winning bids; the range brackets it with the p25 and p90, and the "Bid to win" line quotes the p90, a bid that would have beaten roughly 90% of past markets. NFBC market data blends in when available (High confidence); comparable past AYRL bids are shown for context only. Ranges are wide for hyped adds on purpose: comparable past players drew bids anywhere from 1 to 56 units.
+
+• Likely competing bidders: per-team bids predicted by a model trained on 2025 AYRL transactions, rescaled so the top bid matches the market clearing p50. A team is listed when its predicted bid clears the market p25 (3 units when the clearing model is unavailable), it has at least 5 units of budget left, and its budget covers the market median. When the model lacks data it falls back to a simple heuristic (about 40% of the player's unit value).
 
 • Injury risk: 0-10 score driven by IL history (stints and days), age, position, and workload. Labels: Low under 2.5, Moderate 2.5-4.4, Elevated 4.5-6.4, High 6.5-8.9, Severe 9.0 and up.
 
 • PT confidence (playing time): 0-100 score from projected PA/IP volume, lineup slot, Depth Charts agreement, role, and injury risk. Tiers: High 72+, Moderate 52+, Low 35+, Speculative below 35. In ROS mode the volume thresholds scale down by the fraction of season remaining, so a July call-up is judged on remaining pace, not a full year.
 
-• Colors: green = positive / win, gold = fair, red = negative / loss. In the roster popup, a red row means the player is on the IL.
+• Colors: green = positive / win, gold = fair or negligible, red = negative / loss. Per-category deltas are tinted by leverage: green means GAINABLE (a standings point is cheap in that category), gray means MAXED or PUNT (extra production there buys nothing). In the roster popup, a red row means the player is on the IL.
 """
 
 
@@ -60,19 +64,76 @@ _MOVES_EXPLAINER = """\
 # ---------------------------------------------------------------------------
 
 def _color_ev(verdict: str) -> str:
-    """Map an EV verdict string to a theme color."""
-    if "Positive" in verdict or "Win" in verdict:
+    """Map a verdict string (standings or EV based) to a theme color."""
+    v = verdict.lower()
+    if "gain" in v or "positive" in v or "win" in v:
         return POSITIVE
-    if "Negative" in verdict or "Loss" in verdict:
+    if "loss" in v or "negative" in v:
         return RED
-    if "Fair" in verdict:
+    if "fair" in v or "negligible" in v or "neutral" in v:
         return GOLD
     return FG_DIM
+
+
+# Leverage coloring for per-category deltas: green where a point is cheap,
+# gray where extra production buys nothing.
+_LEV_GREEN = {"GAINABLE"}
+_LEV_GRAY  = {"MAXED", "PUNT"}
+
+
+def _leverage_spans(text: str, cat_leverage: dict) -> list[tuple[int, int, int, str]]:
+    """
+    Locate category tokens in rendered output text that should be tinted by
+    leverage class. Returns (line_number, start_col, end_col, tag) tuples,
+    1-based line numbers as tkinter expects. Matches the three places the tab
+    renders per-category numbers: "HR: +0.25" (SGP line), "HR +1.0"
+    (point-swing line), and "HR GAINABLE" (leverage line).
+    """
+    import re
+    spans: list[tuple[int, int, int, str]] = []
+    if not cat_leverage:
+        return spans
+    lines = text.split("\n")
+    for cat, info in cat_leverage.items():
+        klass = str(info.get("leverage_class", "")).upper()
+        if klass in _LEV_GREEN:
+            tag = "lev_gain"
+        elif klass in _LEV_GRAY:
+            tag = "lev_dead"
+        else:
+            continue
+        pat = re.compile(
+            r"\b" + re.escape(cat.upper())
+            + r"(?::\s?|\s)(?:[+-]?\d+(?:\.\d+)?|GAINABLE|MAXED|PUNT|HOLD|STRONG|AT-RISK)"
+        )
+        for i, line in enumerate(lines, start=1):
+            for m in pat.finditer(line):
+                spans.append((i, m.start(), m.end(), tag))
+    return spans
 
 
 def _result_to_text(result) -> str:
     """Format an EvalResult as plain text for the pickup output box."""
     lines = list(result.summary_lines)
+
+    # "Bid to win" guidance from the clearing-price p90: the level that
+    # would have beaten roughly 90% of past markets for players like this.
+    fc = getattr(result, "faab_forecast", None)
+    if fc is not None and getattr(fc, "clearing_p90", 0.0):
+        guidance = f"  Bid to win (~90% of past markets): {fc.clearing_p90:.0f}u"
+        if fc.confidence == "Low":
+            import re
+            m = re.search(
+                r"elite call-up:.*?treat the range as a floor",
+                fc.reasoning or "",
+            )
+            if m:
+                guidance += f"  [{m.group(0)}]"
+        for i, ln in enumerate(lines):
+            if ln.lstrip().startswith("Market bid forecast"):
+                lines.insert(i + 1, guidance)
+                break
+
     if result.warnings:
         lines.append("")
         for w in result.warnings:
@@ -100,6 +161,40 @@ def _player_phase2_line(p) -> str:
     if p.pt_confidence_tier:
         parts.append(f"PT: {p.pt_confidence_tier} ({p.pt_confidence:.0f}/100)")
     return "    " + "  |  ".join(parts) if parts else ""
+
+
+def _marginal_lines(trade: dict) -> list[str]:
+    """Standings-impact block for a trade result dict (both sides)."""
+    lines: list[str] = []
+    mm = trade.get("my_marginal_pts")
+    if mm is None:
+        return lines
+    lines.append(f"Standings impact (you):  {mm:+.1f} projected roto pts")
+    cats = trade.get("my_marginal_cats") or {}
+    if cats:
+        swings = "  ".join(f"{c.upper()} {d:+.1f}"
+                           for c, d in sorted(cats.items(), key=lambda kv: -kv[1]))
+        lines.append(f"  Category point swings: {swings}")
+    fills = trade.get("my_replacement_fills") or []
+    if fills:
+        lines.append(f"  Replacement fill from wire: {', '.join(fills)}")
+    lev = trade.get("cat_leverage") or {}
+    if lev:
+        tags = " | ".join(f"{c.upper()} {lev[c]['leverage_class']}"
+                          for c in ("hr", "rbi", "r", "sb", "avg",
+                                    "w", "k", "sv", "era", "whip") if c in lev)
+        if tags:
+            lines.append(f"  Category leverage: {tags}")
+    pm = trade.get("partner_marginal_pts")
+    other = trade.get("other_team")
+    if pm is not None and other:
+        lines.append(f"Standings impact ({other}):  {pm:+.1f} projected roto pts")
+        pcats = trade.get("partner_marginal_cats") or {}
+        if pcats:
+            swings = "  ".join(f"{c.upper()} {d:+.1f}"
+                               for c, d in sorted(pcats.items(), key=lambda kv: -kv[1]))
+            lines.append(f"  Their category point swings: {swings}")
+    return lines
 
 
 def _trade_result_to_text(
@@ -140,6 +235,7 @@ def _trade_result_to_text(
     lines.append(f"Net SGP delta:   {sign}{trade['sgp_delta']:.2f} pts")
     sign = "+" if trade["unit_value_delta"] >= 0 else ""
     lines.append(f"Net unit delta:  {sign}{trade['unit_value_delta']:.1f} units")
+    lines.extend(_marginal_lines(trade))
     lines.append(f"Verdict:         {trade['verdict']}")
 
     # ── Your standings context ────────────────────────────────────────
@@ -495,18 +591,30 @@ class MovesTab(ctk.CTkFrame):
                     use_ros         = use_ros,
                 )
                 text    = _result_to_text(result)
-                # Build verdict with EV number and SGP delta
+                # Headline verdict reads from marginal standings points;
+                # EV units ride along as the price dimension.
                 ev = result.ev_units
+                mp = getattr(result, "marginal_pts", None)
+                sv = getattr(result, "standings_verdict", "N/A")
+                leverage = getattr(result, "cat_leverage", None)
                 sgp_total = result.sgp_delta.get("total_sgp_delta", 0.0)
-                if ev is not None:
+                if mp is not None:
+                    ev_part = ""
+                    if ev is not None:
+                        ev_sign = "+" if ev >= 0 else ""
+                        ev_part = f" / EV {ev_sign}{ev:.0f}u"
+                    verdict = f"{sv}  ({mp:+.1f} pts{ev_part})"
+                    color   = _color_ev(sv)
+                elif ev is not None:
                     ev_sign = "+" if ev >= 0 else ""
                     sgp_sign = "+" if sgp_total >= 0 else ""
                     verdict = f"{result.ev_verdict}  ({ev_sign}{ev:.0f} units / {sgp_sign}{sgp_total:.1f} SGP)"
+                    color   = _color_ev(result.ev_verdict)
                 else:
                     sgp_sign = "+" if sgp_total >= 0 else ""
                     verdict = f"{sgp_sign}{sgp_total:.1f} SGP"
-                color   = _color_ev(result.ev_verdict)
-                self.after(0, lambda: self._on_pickup_done(text, verdict, color))
+                    color   = _color_ev(result.ev_verdict)
+                self.after(0, lambda: self._on_pickup_done(text, verdict, color, leverage))
             except Exception as exc:
                 msg = f"Error: {exc}"
                 self.after(0, lambda: self._on_pickup_done(msg, "Error", RED))
@@ -515,9 +623,10 @@ class MovesTab(ctk.CTkFrame):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_pickup_done(self, text: str, verdict: str, color: str):
+    def _on_pickup_done(self, text: str, verdict: str, color: str,
+                        cat_leverage: dict | None = None):
         self._verdict_label.configure(text=verdict, text_color=color)
-        self._set_output(self._output_pickup, text)
+        self._set_output(self._output_pickup, text, cat_leverage)
 
     # ------------------------------------------------------------------
     # Trade pane
@@ -1096,17 +1205,25 @@ class MovesTab(ctk.CTkFrame):
                         else:
                             verdict = f"Fair (chain net {sgp_sign}{combined:.1f} SGP)"
                         color = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
-                        self.after(0, lambda: self._on_trade_done(text, verdict, color))
+                        self.after(0, lambda: self._on_trade_done(
+                            text, verdict, color, result.get("cat_leverage")))
                         return
 
-                sgp = result["sgp_delta"]
-                uv = result["unit_value_delta"]
-                sgp_sign = "+" if sgp >= 0 else ""
-                uv_sign = "+" if uv >= 0 else ""
+                mm = result.get("my_marginal_pts")
                 base = result["verdict"].split("(")[0].strip()
-                verdict = f"{base}  ({sgp_sign}{sgp:.1f} SGP / {uv_sign}{uv:.0f} units)"
-                color = POSITIVE if "Win" in verdict else (RED if "Loss" in verdict else GOLD)
-                self.after(0, lambda: self._on_trade_done(text, verdict, color))
+                if mm is not None:
+                    pm = result.get("partner_marginal_pts")
+                    partner_part = f" / partner {pm:+.1f}" if pm is not None else ""
+                    verdict = f"{base}  ({mm:+.1f} standings pts{partner_part})"
+                else:
+                    sgp = result["sgp_delta"]
+                    uv = result["unit_value_delta"]
+                    sgp_sign = "+" if sgp >= 0 else ""
+                    uv_sign = "+" if uv >= 0 else ""
+                    verdict = f"{base}  ({sgp_sign}{sgp:.1f} SGP / {uv_sign}{uv:.0f} units)"
+                color = _color_ev(result["verdict"])
+                leverage = result.get("cat_leverage")
+                self.after(0, lambda: self._on_trade_done(text, verdict, color, leverage))
             except Exception as exc:
                 msg = f"Error: {exc}"
                 self.after(0, lambda: self._on_trade_done(msg, "Error", RED))
@@ -1115,18 +1232,27 @@ class MovesTab(ctk.CTkFrame):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_trade_done(self, text: str, verdict: str, color: str):
+    def _on_trade_done(self, text: str, verdict: str, color: str,
+                       cat_leverage: dict | None = None):
         self._trade_verdict_label.configure(text=verdict, text_color=color)
-        self._set_output(self._output_trade, text)
+        self._set_output(self._output_trade, text, cat_leverage)
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
 
-    def _set_output(self, widget: ctk.CTkTextbox, text: str):
+    def _set_output(self, widget: ctk.CTkTextbox, text: str, cat_leverage: dict | None = None):
         widget.configure(state="normal")
         widget.delete("1.0", "end")
         widget.insert("end", text)
+        if cat_leverage:
+            try:
+                widget.tag_config("lev_gain", foreground=POSITIVE)
+                widget.tag_config("lev_dead", foreground=FG_DIM)
+                for ln, s, e, tag in _leverage_spans(text, cat_leverage):
+                    widget.tag_add(tag, f"{ln}.{s}", f"{ln}.{e}")
+            except Exception:
+                pass  # tag support missing: plain text is still correct
         widget.configure(state="disabled")
 
 
@@ -1195,6 +1321,7 @@ def _three_team_trade_to_text(
     lines.append(f"Net SGP delta:   {sign}{result['sgp_delta']:.2f} pts")
     sign = "+" if result["unit_value_delta"] >= 0 else ""
     lines.append(f"Net unit delta:  {sign}{result['unit_value_delta']:.1f} units")
+    lines.extend(_marginal_lines(result))
     lines.append(f"Verdict:         {result['verdict']}")
 
     # Standings context

@@ -72,6 +72,41 @@ IP_MINIMUM = 900.0     # Midgets' Rule (ERA, WHIP)
 AB_MINIMUM = 4200.0    # REHAB Rule (AVG)
 MINIMUM_AT_RISK_MARGIN = 0.05   # "threshold watch" band: within 5% above
 
+# ── Monte Carlo noise model (simulate_forecast_standings) ────────────────────
+# Per-player dispersion comes from the cross-system SD columns the projection
+# blend writes (_xsys_sd_{cat}, projections.py ~336-378). Two caveats drive
+# the constants below:
+#   1. The ROS feed used in ytd+ros mode is Steamer-only and carries NO
+#      _xsys_sd_* columns, so a CV-floor fallback is needed. The fallback CVs
+#      are tuned to the register of the observed cross-system disagreement for
+#      full-time players (roughly 4-8% on counting stats, ~0.003 on AVG,
+#      ~0.10 on ERA, ~0.02 on WHIP).
+#   2. _xsys_sd_* is computed with fillna(0), so a player missing from one
+#      system shows a huge fake SD (a zero mixed into the stack gives
+#      SD ~ 0.47x the stat). SDs above the caps below are treated as coverage
+#      contamination, not genuine disagreement, and fall back to the CV floor.
+# Team-level variance = sum of per-player variances (players are treated as
+# independent; this understates correlated shocks like park/team effects but
+# is the right first-order model for cross-system disagreement noise).
+_SIM_CV_FLOOR      = 0.08    # fallback CV per player, counting stats
+_SIM_SD_MIN_COUNT  = 0.25    # absolute per-player SD floor when the stat > 0
+_SIM_XSYS_CAP_CV   = 0.40    # xsys SD above 40% of the stat = contamination
+_SIM_AVG_SD_FLOOR  = 0.004   # fallback per-player SD of AVG
+_SIM_AVG_SD_CAP    = 0.030
+_SIM_ERA_SD_FLOOR  = 0.12    # fallback per-player SD of ERA
+_SIM_ERA_SD_CAP    = 0.80
+_SIM_WHIP_SD_FLOOR = 0.025   # fallback per-player SD of WHIP
+_SIM_WHIP_SD_CAP   = 0.15
+_SIM_IP_CV         = 0.06    # playing-time noise on IP (no xsys signal exists)
+# Team-level fallbacks, used only when a stat line carries no _var_*
+# diagnostics at all (hand-built team dicts). Set near player-CV / sqrt(n)
+# for a typical active lineup.
+_SIM_TEAM_CV_COUNT = 0.03
+_SIM_TEAM_AVG_SD   = 0.0015
+_SIM_TEAM_ERA_SD   = 0.05
+_SIM_TEAM_WHIP_SD  = 0.010
+_SIM_TEAM_IP_CV    = 0.02
+
 
 def check_qualifying_minimums(team_stats: dict[str, dict]) -> dict:
     """
@@ -354,6 +389,72 @@ def _player_line(row, side: str) -> dict:
             "er": _v("er"), "whip": _v("whip"), "era": _v("era")}
 
 
+def _xsys_sd(row, cat: str) -> float:
+    """Cross-system SD for a category from the blended projection row (NaN if absent)."""
+    v = row.get(f"_xsys_sd_{cat}")
+    try:
+        f = float(v)
+        return f if np.isfinite(f) else np.nan
+    except (TypeError, ValueError):
+        return np.nan
+
+
+def _player_dispersion(row: dict, line: dict, side: str) -> dict:
+    """
+    Per-player projection-noise variances for the Monte Carlo simulation.
+
+    Counting stats get a variance directly. Rate stats are perturbed through
+    their COMPONENT NUMERATORS so team AVG/ERA/WHIP stay internally
+    consistent, so the rate SDs are converted to numerator SDs here:
+        SD(H)        = SD(AVG)  * AB
+        SD(ER)       = SD(ERA)  * IP / 9
+        SD(WHIP*IP)  = SD(WHIP) * IP
+    IP itself gets playing-time noise (there is no cross-system SD for IP).
+
+    Source per category: the blend's cross-system SD (_xsys_sd_{cat}) when it
+    is present and passes the contamination cap; otherwise the CV floor.
+    Returns {"var": {stat: variance}, "used_xsys": bool}.
+    """
+    var: dict[str, float] = {}
+    used_xsys = False
+
+    def _sd_count(cat: str, val: float) -> float:
+        nonlocal used_xsys
+        xs = _xsys_sd(row, cat)
+        if val > 0 and 0.0 < xs <= _SIM_XSYS_CAP_CV * val:
+            used_xsys = True
+            return max(xs, _SIM_SD_MIN_COUNT)
+        if val > 0:
+            return max(_SIM_CV_FLOOR * val, _SIM_SD_MIN_COUNT)
+        return 0.0
+
+    def _sd_rate(cat: str, cap: float, floor: float) -> float:
+        nonlocal used_xsys
+        xs = _xsys_sd(row, cat)
+        if 0.0 < xs <= cap:
+            used_xsys = True
+            return xs
+        return floor
+
+    if side == "batting":
+        for cat in ("hr", "rbi", "r", "sb"):
+            var[cat] = _sd_count(cat, line.get(cat, 0.0)) ** 2
+        ab = line.get("ab", 0.0)
+        sd_avg = _sd_rate("avg", _SIM_AVG_SD_CAP, _SIM_AVG_SD_FLOOR) if ab > 0 else 0.0
+        var["h"] = (sd_avg * ab) ** 2
+    else:
+        for cat in ("w", "k", "sv"):
+            var[cat] = _sd_count(cat, line.get(cat, 0.0)) ** 2
+        ip = line.get("ip", 0.0)
+        sd_era  = _sd_rate("era",  _SIM_ERA_SD_CAP,  _SIM_ERA_SD_FLOOR)  if ip > 0 else 0.0
+        sd_whip = _sd_rate("whip", _SIM_WHIP_SD_CAP, _SIM_WHIP_SD_FLOOR) if ip > 0 else 0.0
+        var["er"]      = (sd_era * ip / 9.0) ** 2
+        var["whipnum"] = (sd_whip * ip) ** 2
+        var["ip"]      = (_SIM_IP_CV * ip) ** 2
+
+    return {"var": var, "used_xsys": used_xsys}
+
+
 def build_team_stat_lines(
     rosters:        dict[str, list[str]],
     batting_df:     pd.DataFrame,
@@ -414,6 +515,7 @@ def build_team_stat_lines(
                 unmatched.append(f"{player_name} ({team})")
                 continue
             line = _player_line(row, side)
+            line["_disp"] = _player_dispersion(row, line, side)
             try:
                 line["_sgp"] = compute_player_sgp(line, denominators, side=side).get("total_sgp", 0.0)
             except Exception:
@@ -437,6 +539,19 @@ def build_team_stat_lines(
         era  = pit["er"] / pit["ip"] * 9 if pit["ip"] > 0 else 9.99
         whip = whip_ip_sum / pit["ip"] if pit["ip"] > 0 else 2.0
 
+        # Aggregate per-player projection-noise variances (independence
+        # assumption: team variance = sum of player variances).
+        var_keys = ("hr", "rbi", "r", "sb", "h", "w", "k", "sv",
+                    "er", "whipnum", "ip")
+        tvar = {k: 0.0 for k in var_keys}
+        n_xsys = 0
+        for p in active_bat + active_pit:
+            disp = p.get("_disp") or {}
+            for k, v in (disp.get("var") or {}).items():
+                tvar[k] += float(v)
+            if disp.get("used_xsys"):
+                n_xsys += 1
+
         team_stats[team] = {
             "hr":  round(bat["hr"],  1),
             "rbi": round(bat["rbi"], 1),
@@ -455,6 +570,12 @@ def build_team_stat_lines(
             "_whip_ip": round(whip_ip_sum, 1),
             "_n_hit": len(active_bat), "_n_pit": len(active_pit),
         }
+        # Simulation dispersion diagnostics (see simulate_forecast_standings)
+        team_stats[team].update(
+            {f"_var_{k}": round(v, 4) for k, v in tvar.items()}
+        )
+        team_stats[team]["_disp_n_xsys"]    = n_xsys
+        team_stats[team]["_disp_n_players"] = len(active_bat) + len(active_pit)
 
     if unmatched:
         warnings.warn(
@@ -611,11 +732,21 @@ def combine_actual_and_ros(
             "sv":  round(act["sv"]  + ros.get("sv",  0.0), 1),
             "era": round(era, 3),
             "whip": round(whip, 3),
-            # Diagnostics
+            # Diagnostics / rate-stat components (act + ros totals)
             "_ip": round(tot_ip, 1), "_ab": round(tot_ab, 1),
+            "_h": round(act_h + ros_h, 1),
+            "_er": round(act_er + ros_er, 1),
+            "_whip_ip": round(act_whip_ip + ros_whip_ip, 1),
             "_act_ab_est": round(act_ab, 1), "_act_ip_est": round(act_ip, 1),
             "_n_hit": ros.get("_n_hit"), "_n_pit": ros.get("_n_pit"),
         }
+        # Simulation dispersion: only the ROS share of the season is
+        # uncertain, so the ROS-line variances pass through unchanged and the
+        # banked actual portion contributes zero variance. This is what makes
+        # late-season forecasts visibly tighter than April ones.
+        for k, v in ros.items():
+            if k.startswith("_var_") or k.startswith("_disp_"):
+                combined[team][k] = v
 
     return combined
 
@@ -736,6 +867,258 @@ def compute_forecast_standings(
 
 
 # ---------------------------------------------------------------------------
+# Monte Carlo standings simulation
+# ---------------------------------------------------------------------------
+
+_SIM_COUNT_CATS = ["hr", "rbi", "r", "sb", "w", "k", "sv"]
+
+
+def simulate_forecast_standings(
+    team_stats: dict[str, dict],
+    n_draws: int = 1000,
+    seed: int = 42,
+    return_draws: bool = False,
+    deterministic: Optional[pd.DataFrame] = None,
+) -> tuple[pd.DataFrame, dict]:
+    """
+    Monte Carlo uncertainty on the deterministic forecast: re-run the roto
+    standings `n_draws` times, perturbing each team's category totals by the
+    aggregated projection noise, and report finish-probability summaries.
+
+    Noise model (see the _SIM_* constants for sources and calibration):
+      - Counting stats: team total ~ Normal(mean, sqrt(_var_{cat})), variance
+        summed over active-roster players (independence assumption).
+      - Rate stats stay internally consistent by perturbing components:
+        AVG = H'/AB (AB fixed), ERA = 9*ER'/IP', WHIP = (WHIP*IP)'/IP'.
+        IP carries playing-time noise, which also lets the league-wide
+        qualifying minimums (Midgets' Rule) flip per draw.
+      - In ytd+ros mode the _var_* diagnostics cover only the ROS share, so
+        the banked portion of the season is never perturbed.
+      - Teams with no _var_* diagnostics at all fall back to team-level CV
+        floors (_SIM_TEAM_*), so hand-built stat lines still simulate.
+
+    The AYRL qualifying minimums are applied PER DRAW on that draw's league
+    totals: ERA/WHIP points void in draws where simulated league IP < 900
+    (AB is not perturbed, so the REHAB Rule is constant across draws).
+    Ranking uses the same tie-splitting as the deterministic path (average
+    rank per category); final-standings ties split by stat-line order.
+
+    Args:
+      deterministic: optional compute_forecast_standings DataFrame; when
+                     given, det_rank is taken from its proj_rank column for
+                     exact continuity. Otherwise det_rank is recomputed from
+                     the (rounded) category means, which matches the
+                     deterministic table except on exact total-point ties.
+
+    Returns (summary_df, metadata):
+      summary_df: team, det_rank, exp_pts, p10_pts, p90_pts,
+                  p_first, p_top3, p_bottom3, mean_rank
+      metadata:   n_draws, seed, noise_source ("xsys_sd" when any player
+                  dispersion came from the cross-system SDs, otherwise
+                  "cv_floor_fallback"), void probabilities, timing.
+    """
+    import time as _time
+    t0 = _time.perf_counter()
+
+    teams = list(team_stats.keys())
+    n = len(teams)
+    if n == 0:
+        return pd.DataFrame(), {"n_draws": n_draws, "seed": seed,
+                                "noise_source": "cv_floor_fallback",
+                                "error": "no teams"}
+
+    def _get(t: str, key: str, default: float = np.nan) -> float:
+        v = team_stats[t].get(key)
+        try:
+            f = float(v)
+            return f if np.isfinite(f) else default
+        except (TypeError, ValueError):
+            return default
+
+    def _vec(key: str, default: float = np.nan) -> np.ndarray:
+        return np.array([_get(t, key, default) for t in teams], dtype=float)
+
+    has_any_var = any(
+        any(k.startswith("_var_") for k in s) for s in team_stats.values()
+    )
+    n_xsys_players  = int(sum(_get(t, "_disp_n_xsys", 0.0) or 0.0 for t in teams))
+    n_disp_players  = int(sum(_get(t, "_disp_n_players", 0.0) or 0.0 for t in teams))
+    noise_source = "xsys_sd" if (has_any_var and n_xsys_players > 0) else "cv_floor_fallback"
+
+    def _sd(var_key: str, fallback: np.ndarray) -> np.ndarray:
+        """Team SD per category: sqrt(_var_*) when present, else the fallback."""
+        out = np.empty(n)
+        for i, t in enumerate(teams):
+            v = team_stats[t].get(var_key)
+            if v is not None and np.isfinite(_get(t, var_key)):
+                out[i] = np.sqrt(max(_get(t, var_key), 0.0))
+            else:
+                out[i] = fallback[i]
+        return out
+
+    # ── Means, components, and SDs ────────────────────────────────────────
+    means = {c: _vec(c) for c in _SIM_COUNT_CATS + ["avg", "era", "whip"]}
+    ab = _vec("_ab")
+    ip = _vec("_ip")
+    # Rate-stat component numerators; reconstructed from the rates when the
+    # stat line does not carry them explicitly.
+    h       = _vec("_h")
+    er      = _vec("_er")
+    whipnum = _vec("_whip_ip")
+    h       = np.where(np.isfinite(h),       h,       means["avg"]  * ab)
+    er      = np.where(np.isfinite(er),      er,      means["era"]  * ip / 9.0)
+    whipnum = np.where(np.isfinite(whipnum), whipnum, means["whip"] * ip)
+
+    sd_cnt  = {c: _sd(f"_var_{c}", _SIM_TEAM_CV_COUNT * np.abs(np.nan_to_num(means[c])))
+               for c in _SIM_COUNT_CATS}
+    ab_safe = np.nan_to_num(ab)
+    ip_safe = np.nan_to_num(ip)
+    sd_h    = _sd("_var_h",       _SIM_TEAM_AVG_SD * ab_safe)
+    sd_er   = _sd("_var_er",      _SIM_TEAM_ERA_SD * ip_safe / 9.0)
+    sd_wnum = _sd("_var_whipnum", _SIM_TEAM_WHIP_SD * ip_safe)
+    sd_ip   = _sd("_var_ip",      _SIM_TEAM_IP_CV * ip_safe)
+
+    # ── Vectorized draws: (n_draws, n_teams) per quantity ────────────────
+    rng = np.random.default_rng(seed)
+
+    def _draw(mean: np.ndarray, sd: np.ndarray) -> np.ndarray:
+        z = rng.standard_normal((n_draws, n))
+        return np.maximum(mean[None, :] + sd[None, :] * z, 0.0)
+
+    vals: dict[str, np.ndarray] = {}
+    for c in _SIM_COUNT_CATS:
+        vals[c] = _draw(np.nan_to_num(means[c]), sd_cnt[c])
+        vals[c] = np.where(np.isfinite(means[c])[None, :], vals[c], np.nan)
+
+    # AVG: perturb H, AB fixed.
+    h_ok = np.isfinite(h) & np.isfinite(ab) & (ab > 0)
+    h_draws = _draw(np.where(h_ok, h, 0.0), np.where(h_ok, sd_h, 0.0))
+    vals["avg"] = np.where(
+        h_ok[None, :], h_draws / np.where(h_ok, ab, 1.0)[None, :],
+        np.tile(means["avg"], (n_draws, 1)),
+    )
+
+    # IP: playing-time noise, shared by ERA and WHIP denominators and by the
+    # per-draw Midgets' Rule check.
+    ip_ok = np.isfinite(ip) & (ip > 0)
+    ip_draws = _draw(np.where(ip_ok, ip, 0.0), np.where(ip_ok, sd_ip, 0.0))
+    ip_denom = np.maximum(ip_draws, 1e-9)
+
+    er_ok = np.isfinite(er) & ip_ok
+    er_draws = _draw(np.where(er_ok, er, 0.0), np.where(er_ok, sd_er, 0.0))
+    vals["era"] = np.where(
+        er_ok[None, :], 9.0 * er_draws / ip_denom,
+        np.tile(means["era"], (n_draws, 1)),
+    )
+
+    wn_ok = np.isfinite(whipnum) & ip_ok
+    wn_draws = _draw(np.where(wn_ok, whipnum, 0.0), np.where(wn_ok, sd_wnum, 0.0))
+    vals["whip"] = np.where(
+        wn_ok[None, :], wn_draws / ip_denom,
+        np.tile(means["whip"], (n_draws, 1)),
+    )
+
+    # ── Scoring (same rules as compute_forecast_standings) ───────────────
+    from scipy.stats import rankdata
+
+    all_cats = BATTING_CATS + PITCHING_CATS
+
+    # Per-draw qualifying minimums, league-wide (mirrors
+    # check_qualifying_minimums: missing volume is unknown, never zero).
+    has_ab = any("_ab" in s for s in team_stats.values())
+    has_ip = any("_ip" in s for s in team_stats.values())
+    league_ab = float(np.nansum(np.where(np.isfinite(ab), ab, 0.0)))
+    void_avg = bool(has_ab and league_ab < AB_MINIMUM)
+    league_ip_draws = np.where(ip_ok[None, :], ip_draws, 0.0).sum(axis=1)
+    void_ip_mask = (league_ip_draws < IP_MINIMUM) if has_ip else np.zeros(n_draws, bool)
+
+    def _points(mat: np.ndarray, cat: str, void_mask=None, voided=False) -> np.ndarray:
+        """Roto points per draw: rank 1..n_valid, ties averaged (CBS rule)."""
+        pts = np.zeros_like(mat)
+        valid = np.isfinite(mat).all(axis=0)
+        if valid.any() and not voided:
+            sub = mat[:, valid]
+            sub = -sub if cat in INVERSE_CATS else sub
+            pts[:, valid] = rankdata(sub, method="average", axis=1)
+        if void_mask is not None:
+            pts[void_mask, :] = 0.0
+        return pts
+
+    total = np.zeros((n_draws, n))
+    for cat in all_cats:
+        if cat in ("era", "whip"):
+            total += _points(vals[cat], cat, void_mask=void_ip_mask)
+        elif cat == "avg":
+            total += _points(vals[cat], cat, voided=void_avg)
+        else:
+            total += _points(vals[cat], cat)
+
+    # Final standings per draw: rank 1 = most points. Stable argsort splits
+    # exact total-point ties by stat-line order (matches the deterministic
+    # table's stable ordering).
+    order = np.argsort(-total, axis=1, kind="stable")
+    ranks = np.empty_like(order)
+    np.put_along_axis(ranks, order, np.arange(1, n + 1)[None, :].repeat(n_draws, 0), axis=1)
+
+    # ── Deterministic reference rank ──────────────────────────────────────
+    # Prefer the caller's compute_forecast_standings table for exact
+    # continuity; otherwise recompute a zero-noise pass over the same
+    # (rounded) category means the deterministic path ranks.
+    det_rank = None
+    if deterministic is not None and not deterministic.empty \
+            and {"team", "proj_rank"} <= set(deterministic.columns):
+        by_team = dict(zip(deterministic["team"], deterministic["proj_rank"]))
+        if all(t in by_team for t in teams):
+            det_rank = np.array([int(by_team[t]) for t in teams])
+    if det_rank is None:
+        det_vals = {cat: means[cat][None, :] for cat in all_cats}
+        det_void_ip = np.array(
+            [has_ip and float(np.where(ip_ok, ip, 0.0).sum()) < IP_MINIMUM]
+        )
+        det_total = np.zeros((1, n))
+        for cat in all_cats:
+            if cat in ("era", "whip"):
+                det_total += _points(det_vals[cat], cat, void_mask=det_void_ip)
+            elif cat == "avg":
+                det_total += _points(det_vals[cat], cat, voided=void_avg)
+            else:
+                det_total += _points(det_vals[cat], cat)
+        det_order = np.argsort(-det_total[0], kind="stable")
+        det_rank = np.empty(n, dtype=int)
+        det_rank[det_order] = np.arange(1, n + 1)
+
+    summary = pd.DataFrame({
+        "team":      teams,
+        "det_rank":  det_rank,
+        "exp_pts":   total.mean(axis=0).round(1),
+        "p10_pts":   np.percentile(total, 10, axis=0).round(1),
+        "p90_pts":   np.percentile(total, 90, axis=0).round(1),
+        "p_first":   (ranks == 1).mean(axis=0).round(4),
+        "p_top3":    (ranks <= 3).mean(axis=0).round(4),
+        "p_bottom3": (ranks >= n - 2).mean(axis=0).round(4),
+        "mean_rank": ranks.mean(axis=0).round(2),
+    }).sort_values("det_rank").reset_index(drop=True)
+
+    metadata = {
+        "n_draws":            n_draws,
+        "seed":               seed,
+        "noise_source":       noise_source,
+        "n_teams":            n,
+        "players_with_xsys":  n_xsys_players,
+        "players_total":      n_disp_players,
+        "p_void_era_whip":    round(float(void_ip_mask.mean()), 4),
+        "p_void_avg":         1.0 if void_avg else 0.0,
+        "elapsed_seconds":    round(_time.perf_counter() - t0, 3),
+    }
+    if return_draws:
+        metadata["category_draws"] = vals
+        metadata["total_points_draws"] = total
+        metadata["rank_draws"] = ranks
+
+    return summary, metadata
+
+
+# ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
 
@@ -838,6 +1221,21 @@ def run_season_forecast(
     # AYRL qualifying minimums (Midgets' Rule / REHAB Rule) status
     metadata["minimums"] = check_qualifying_minimums(team_stats)
 
+    # Monte Carlo uncertainty on the deterministic table. The deterministic
+    # standings above are unchanged; the simulation summary rides along in
+    # metadata["simulation"] (with its own n_draws/seed/noise_source keys).
+    try:
+        sim_table, sim_meta = simulate_forecast_standings(
+            team_stats, n_draws=1000, seed=42, deterministic=standings
+        )
+        sim_meta["table"] = sim_table
+        metadata["simulation"] = sim_meta
+        print(f"[forecast] Simulated {sim_meta['n_draws']} seasons in "
+              f"{sim_meta['elapsed_seconds']}s (noise: {sim_meta['noise_source']})")
+    except Exception as exc:
+        warnings.warn(f"[forecast] Standings simulation failed: {exc}", stacklevel=2)
+        metadata["simulation"] = {"error": str(exc)}
+
     return standings, metadata
 
 
@@ -877,3 +1275,11 @@ if __name__ == "__main__":
     print("Category stats (projected season totals):")
     stat_cols = ["team"] + [c for c in (BATTING_CATS + PITCHING_CATS) if c in standings.columns]
     print(standings[stat_cols].to_string(index=False))
+
+    sim = meta.get("simulation") or {}
+    sim_table = sim.get("table")
+    if sim_table is not None and not sim_table.empty:
+        print()
+        print(f"Simulation ({sim.get('n_draws')} draws, seed {sim.get('seed')}, "
+              f"noise: {sim.get('noise_source')}, {sim.get('elapsed_seconds')}s):")
+        print(sim_table.to_string(index=False))

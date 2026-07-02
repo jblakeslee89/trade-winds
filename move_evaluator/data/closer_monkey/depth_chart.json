@@ -3,15 +3,15 @@
     {
       "team": "BAL",
       "closer": "Ryan Helsley",
-      "first_in_line": "Yennier Cano",
-      "second_in_line": "Andrew Kittredge",
+      "first_in_line": "Andrew Kittredge",
+      "second_in_line": "Tyler Wells",
       "committee": false
     },
     {
       "team": "BOS",
       "closer": "Aroldis Chapman",
       "first_in_line": "Garrett Whitlock",
-      "second_in_line": "Justin Slaten",
+      "second_in_line": "Tyron Guerrero",
       "committee": false
     },
     {
@@ -46,14 +46,14 @@
       "team": "CLE",
       "closer": "Cade Smith",
       "first_in_line": "Hunter Gaddis",
-      "second_in_line": "Tim Herrin",
+      "second_in_line": "Erik Sabrowski",
       "committee": false
     },
     {
       "team": "DET",
       "closer": "Kenley Jansen",
-      "first_in_line": "Will Vest",
-      "second_in_line": "Kyle Finnegan",
+      "first_in_line": "Kyle Finnegan",
+      "second_in_line": "Keider Montero",
       "committee": false
     },
     {
@@ -67,14 +67,14 @@
       "team": "MIN",
       "closer": "Yoendrys G\u00f3mez",
       "first_in_line": "Andrew Morris",
-      "second_in_line": "Anthony Banda",
+      "second_in_line": "Taylor Rogers",
       "committee": false
     },
     {
       "team": "ATH",
       "closer": "Hogan Harris",
       "first_in_line": "Elvis Alvarado",
-      "second_in_line": "Justin Sterner",
+      "second_in_line": "Mason Barnett",
       "committee": true
     },
     {
@@ -86,9 +86,9 @@
     },
     {
       "team": "LAA",
-      "closer": "Sam Bachman",
-      "first_in_line": "Ryan Zeferjahn",
-      "second_in_line": "Chase Silseth",
+      "closer": "Kirby Yates",
+      "first_in_line": "Sam Bachman",
+      "second_in_line": "Ryan Zeferjahn",
       "committee": true
     },
     {
@@ -108,7 +108,7 @@
     {
       "team": "ATL",
       "closer": "Raisel Iglesias",
-      "first_in_line": "Robert Suarez",
+      "first_in_line": "Didier Fuentes",
       "second_in_line": "Dylan Lee",
       "committee": false
     },
@@ -123,7 +123,7 @@
       "team": "NYM",
       "closer": "Devin Williams",
       "first_in_line": "Luke Weaver",
-      "second_in_line": "Brooks Raley",
+      "second_in_line": "A.J. Minter",
       "committee": false
     },
     {
@@ -136,22 +136,22 @@
     {
       "team": "WSN",
       "closer": "Clayton Beeter",
-      "first_in_line": "Gus Varland",
-      "second_in_line": "Brad Lord",
+      "first_in_line": "Justin Lawrence",
+      "second_in_line": "PJ Poulin",
       "committee": true
     },
     {
       "team": "CHC",
       "closer": "Jacob Webb",
       "first_in_line": "Caleb Thielbar",
-      "second_in_line": "Phil Maton",
+      "second_in_line": "Trent Thornton",
       "committee": true
     },
     {
       "team": "CIN",
-      "closer": "Tony Santillan",
-      "first_in_line": "Tejay Antone",
-      "second_in_line": "Chase Petty",
+      "closer": "Emilio Pag\u00e1n",
+      "first_in_line": "Brock Burke",
+      "second_in_line": "Tejay Antone",
       "committee": false
     },
     {
@@ -163,10 +163,10 @@
     },
     {
       "team": "PIT",
-      "closer": "Gregory Soto",
-      "first_in_line": "Mason Montgomery",
-      "second_in_line": "Carmen Mlodzinski",
-      "committee": false
+      "closer": "Mason Montgomery",
+      "first_in_line": "Yohan Ram\u00edrez",
+      "second_in_line": "Gregory Soto",
+      "committee": true
     },
     {
       "team": "STL",
@@ -179,14 +179,14 @@
       "team": "ARI",
       "closer": "Paul Sewald",
       "first_in_line": "Kevin Ginkel",
-      "second_in_line": "Juan Morillo",
+      "second_in_line": "Brandyn Garcia",
       "committee": false
     },
     {
       "team": "COL",
-      "closer": "Jaden Hill",
-      "first_in_line": "Antonio Senzatela",
-      "second_in_line": "Victor Vodnik",
+      "closer": "Jimmy Herget",
+      "first_in_line": "Victor Vodnik",
+      "second_in_line": "Antonio Senzatela",
       "committee": true
     },
     {
@@ -206,15 +206,15 @@
     {
       "team": "SFG",
       "closer": "Caleb Kilian",
-      "first_in_line": "Ryan Walker",
-      "second_in_line": "Sam Hentges",
+      "first_in_line": "Dylan Smith",
+      "second_in_line": "Erik Miller",
       "committee": false
     }
   ],
   "rankings": [],
   "sleepers": [],
   "injury_stashes": [],
-  "fetched_at": "2026-06-23T18:37:04.052434",
+  "fetched_at": "2026-07-01T22:08:55.346671",
   "depth_chart_url": "http://closermonkey.com/2015/05/04/updated-closer-depth-chart/",
   "rankings_url": "https://closermonkey.com/category/rankings/"
 }

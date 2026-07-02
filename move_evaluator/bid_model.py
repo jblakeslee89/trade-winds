@@ -45,6 +45,7 @@ from bid_history import BID_MIN, BID_MAX
 BASE_DIR   = Path(__file__).parent
 MODELS_DIR = BASE_DIR / "models"
 MODEL_PATH = MODELS_DIR / "bid_model.pkl"
+META_PATH  = MODELS_DIR / "bid_model_meta.json"
 
 # Minimum training rows required to trust the model over the heuristic
 MIN_TRAIN_ROWS = 30
@@ -269,6 +270,8 @@ class BidModel:
         # Quick CV score for diagnostics (non-fatal if it fails).
         # Group folds by season so repeated players/teams within a season
         # never straddle train and test (random k-fold leaks and flatters MAE).
+        cv_mae: Optional[float] = None
+        cv_desc = ""
         try:
             groups = (
                 pd.to_numeric(df.get("year", pd.Series(index=df.index)), errors="coerce")
@@ -290,6 +293,7 @@ class BidModel:
                 scores = cross_val_score(model, X_arr, y, cv=n_folds,
                                          scoring="neg_mean_absolute_error")
             mae     = -scores.mean()
+            cv_mae  = round(float(mae), 3)
             median_bid = float(np.median(y))
             rel_err = mae / median_bid * 100 if median_bid > 0 else float("nan")
             print(
@@ -302,6 +306,37 @@ class BidModel:
 
         instance = cls(model=model, teams=teams, n_train=len(df), feature_cols=feature_cols)
         instance.save(path)
+
+        # Version metadata beside the pickle (human-readable provenance)
+        try:
+            import json as _json
+            from datetime import datetime as _dt, timezone as _tz
+            import sklearn as _sk
+            meta = {
+                "trained_at":      _dt.now(_tz.utc).isoformat(timespec="seconds"),
+                "n_rows":          len(df),
+                "sklearn_version": _sk.__version__,
+                "features":        feature_cols,
+                "teams":           teams,
+                "cv":              {"mae": cv_mae, "scheme": cv_desc},
+            }
+            meta_path = META_PATH if path == MODEL_PATH else path.with_suffix(".meta.json")
+            with open(meta_path, "w") as f:
+                _json.dump(meta, f, indent=2)
+        except Exception as e:
+            warnings.warn(f"[bid_model] Could not write metadata: {e}")
+
+        # Keep the market clearing-price model in lockstep: the existing
+        # retrain entrypoints (CLI --retrain, app_eval CBS refresh) all
+        # funnel through here, so retraining the per-team model also
+        # retrains the clearing-price quantile model from the same frame.
+        try:
+            from clearing_price import ClearingPriceModel, invalidate_clearing_price_cache
+            ClearingPriceModel.train_and_save(df)
+            invalidate_clearing_price_cache()
+        except Exception as e:
+            warnings.warn(f"[bid_model] Clearing-price retrain failed (non-fatal): {e}")
+
         return instance
 
     # ------------------------------------------------------------------
@@ -394,6 +429,14 @@ class BidModel:
         """
         Predict bids for multiple teams simultaneously.
 
+        The per-team GBM answers WHO is likely to bid (relative
+        aggressiveness given budgets and tendencies); the market-level
+        clearing-price model (clearing_price.py) answers what the player
+        actually clears at.  To keep the two consistent on screen, the
+        per-team predictions are proportionally rescaled so the maximum
+        across teams equals the clearing-price p50, then re-capped at
+        each team's remaining budget.
+
         Args:
             teams_features: list of dicts, one per team, with keys:
                 team, units_remaining
@@ -404,10 +447,38 @@ class BidModel:
         Returns:
             dict mapping team_name -> predicted_bid (float)
         """
-        results: dict[str, float] = {}
+        detailed = self.predict_all_teams_detailed(teams_features, player_features)
+        return {team: info["predicted_bid"] for team, info in detailed["teams"].items()}
+
+    def predict_all_teams_detailed(
+        self,
+        teams_features: list[dict],
+        player_features: dict,
+    ) -> dict:
+        """
+        Rich variant of predict_all_teams for consumers that want the
+        clearing-price context and affordability flags.
+
+        Returns:
+            {
+              "teams": {
+                team_name: {
+                  "predicted_bid":   float,  # rescaled to clearing p50
+                  "raw_bid":         float,  # per-team GBM output pre-rescale
+                  "units_remaining": Optional[int],
+                  "can_afford_p50":  bool,   # budget covers the market p50
+                },
+                ...
+              },
+              "clearing": Optional[dict],  # predict_clearing_price() output
+            }
+        """
+        raw: dict[str, float] = {}
+        budgets: dict[str, Optional[int]] = {}
         for tf in teams_features:
             team = tf.get("team", "")
-            results[team] = self.predict(
+            budgets[team] = tf.get("units_remaining")
+            raw[team] = self.predict(
                 team             = team,
                 units_remaining  = tf.get("units_remaining"),
                 nfbc_adp         = player_features.get("nfbc_adp"),
@@ -418,7 +489,48 @@ class BidModel:
                 week             = player_features.get("week"),
                 unit_value_estimate = player_features.get("unit_value_estimate"),
             )
-        return results
+
+        # --- Market-consistency rescale ---
+        # Proportional: scale = p50 / max(raw), so the most aggressive
+        # team lands on the market clearing median and relative team
+        # ordering is preserved.  Documented approximation: teams below
+        # the max shrink by the same factor.
+        clearing = None
+        scaled = dict(raw)
+        try:
+            from clearing_price import get_clearing_price_model
+            clearing = get_clearing_price_model().predict(
+                nfbc_adp      = player_features.get("nfbc_adp"),
+                position_tier = player_features.get("position_tier", "UT"),
+                is_closer     = player_features.get("is_closer", 0),
+                week          = player_features.get("week"),
+            )
+            max_raw = max(raw.values()) if raw else 0.0
+            p50 = clearing["p50"]
+            if max_raw > 0 and p50 > 0:
+                scale = p50 / max_raw
+                scaled = {t: v * scale for t, v in raw.items()}
+        except Exception as e:
+            warnings.warn(
+                f"[bid_model] Clearing-price rescale unavailable: {e}. "
+                "Returning unscaled per-team bids."
+            )
+
+        teams_out: dict[str, dict] = {}
+        p50 = clearing["p50"] if clearing else None
+        for team, val in scaled.items():
+            cap = float(budgets[team]) if budgets[team] is not None else BID_MAX
+            bid = float(np.clip(val, BID_MIN, min(cap, BID_MAX)))
+            teams_out[team] = {
+                "predicted_bid":   bid,
+                "raw_bid":         float(raw[team]),
+                "units_remaining": budgets[team],
+                "can_afford_p50":  (
+                    True if p50 is None or budgets[team] is None
+                    else float(budgets[team]) >= p50
+                ),
+            }
+        return {"teams": teams_out, "clearing": clearing}
 
     # ------------------------------------------------------------------
     # Diagnostics
@@ -464,6 +576,10 @@ def invalidate_bid_model_cache() -> None:
 if __name__ == "__main__":
     import sys
 
+    # Import through the module namespace so pickles reference
+    # bid_model.BidModel rather than __main__.BidModel.
+    import bid_model as _bm
+
     if "--retrain" in sys.argv:
         from bid_history import build_bid_training_frame
         print("Building training data from CBS history...")
@@ -471,14 +587,14 @@ if __name__ == "__main__":
         if df.empty:
             print("No data available. Fetch CBS transaction history first.")
         else:
-            model = BidModel.train_and_save(df)
+            model = _bm.BidModel.train_and_save(df)
             print("\nFeature importances:")
             fi = model.feature_importances()
             if fi is not None:
                 print(fi.head(15).to_string(index=False))
     else:
         print("Loading bid model (training if needed)...")
-        model = get_bid_model()
+        model = _bm.get_bid_model()
         print(f"Model type:   {'GBM (trained)' if model.model is not None else 'Heuristic fallback'}")
         print(f"Training rows: {model.n_train}")
         if model.teams:

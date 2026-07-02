@@ -1,19 +1,29 @@
 """
-faab_forecast.py — Market-calibrated FAAB bid forecast for AYRL.
+faab_forecast.py — Market FAAB bid forecast for AYRL.
 
-Uses public market signals (NFBC ADP, projection-based unit values) and
-AYRL historical bid patterns to project what a player will command on
-the AYRL waiver wire.
+The headline number and range come from the clearing-price quantile
+model (clearing_price.py), which models the distribution of actual AYRL
+winning bids 2021-2026 directly:
 
-The key insight: NFBC ADP reveals consensus demand from 1,400+ high-
-stakes drafters.  A player whose ADP is well inside the draft range but
-who is available on waivers (prospect call-up, post-injury return, etc.)
-will draw aggressive FAAB bids proportional to the gap between their
-perceived talent (ADP) and their availability.
+    projected_bid   = clearing p50 (median clearing price)
+    bid_range_low   = clearing p25
+    bid_range_high  = clearing p90
+
+Live NFBC AWB market data, when available for the player, is blended
+into the headline (70% market / 30% model) because it is an actual
+observed clearing price in a comparable market.
+
+The historical comps table is DISPLAYED CONTEXT ONLY ("similar past
+adds went for N units"); it no longer moves the forecast numbers.  For
+elite call-ups the comps are the only honest view of the extreme tail
+(Skenes 90, Griffin 85): the trained features cannot identify hype
+weeks, so those weeks show up as low-confidence forecasts with loud
+comps rather than as a hand-tuned multiplier.
 
 Public API:
     forecast = faab_forecast(player_name, ...)
-    -> FAABForecast(projected_bid, confidence, comps, ...)
+    -> FAABForecast(projected_bid, bid_range_low/high, confidence,
+                    clearing_p25/p50/p90, engine, comps, ...)
 """
 
 from __future__ import annotations
@@ -134,70 +144,6 @@ def _unit_value_score(unit_value: float) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Timing multiplier: bids escalate as the season progresses
-# ---------------------------------------------------------------------------
-
-def _timing_multiplier(month: int, week: int) -> float:
-    """
-    Season timing affects bid aggressiveness.
-
-    Early season (April): managers are patient, bids moderate.
-    Mid-season (June-July): contenders get aggressive.
-    Late season (Aug-Sept): desperation bids if in contention.
-
-    Returns a multiplier around 1.0 (0.8 to 1.4).
-    """
-    if month <= 4:
-        return 0.9   # early patience
-    elif month <= 6:
-        return 1.0   # baseline
-    elif month <= 7:
-        return 1.15  # trade deadline urgency
-    elif month <= 8:
-        return 1.25  # stretch run
-    else:
-        return 1.1   # September (less urgent, expanded rosters)
-
-
-# ---------------------------------------------------------------------------
-# Prospect hype multiplier
-# ---------------------------------------------------------------------------
-
-def _prospect_hype_multiplier(
-    nfbc_adp: Optional[float],
-    is_call_up: bool = False,
-) -> float:
-    """
-    Prospect call-ups command a premium over their raw value.
-
-    The hype premium is largest for consensus top prospects (low ADP)
-    making their debut. AYRL history shows these go for 20-55 units.
-
-    Returns a multiplier (1.0 to 1.5).
-    """
-    if not is_call_up:
-        return 1.0
-
-    if nfbc_adp is None:
-        return 1.15  # generic call-up bump
-
-    if nfbc_adp < 150:
-        return 1.5   # elite prospect (top 150 ADP while still in minors)
-    elif nfbc_adp < 200:
-        # 2026 calibration: Griffin (ADP 188) went for 85 units.
-        # The old 1.35x multiplier produced 36; actual was 85.
-        # ADP 150-200 prospects available on restricted-pool FAAB
-        # trigger league-wide bidding wars (9/12 teams bid on Griffin).
-        return 1.45  # strong prospect, auction-heat zone
-    elif nfbc_adp < 250:
-        return 1.35  # strong prospect
-    elif nfbc_adp < 400:
-        return 1.2   # mid-tier prospect
-    else:
-        return 1.1   # fringe prospect
-
-
-# ---------------------------------------------------------------------------
 # Core forecast
 # ---------------------------------------------------------------------------
 
@@ -216,6 +162,11 @@ class FAABForecast:
     value_score: float          # 0-1 unit-value-based
     comps: list[WaiverComp] = field(default_factory=list)
     reasoning: str = ""
+    # Clearing-price model outputs (new; additive, do not remove fields above)
+    clearing_p25: float = 0.0
+    clearing_p50: float = 0.0
+    clearing_p90: float = 0.0
+    engine: str = ""            # "quantile_gbm" | "heuristic"
 
 
 def faab_forecast(
@@ -232,12 +183,12 @@ def faab_forecast(
     Project an AYRL FAAB bid for a player based on market signals.
 
     Combines:
-      1. NFBC ADP demand curve (how valued is this player across 1,400+
-         competitive drafts?)
-      2. Projection-based unit value (what is the player actually worth
-         in AYRL's roto categories?)
-      3. Timing and hype multipliers (call-ups, closers, season phase)
-      4. AYRL historical calibration (what did similar players go for?)
+      1. The clearing-price quantile model (clearing_price.py), trained
+         on ~1,200 actual AYRL winning bids 2021-2026 — this produces
+         the headline p50 and the p25-p90 range.
+      2. Live NFBC AWB market data when available (70/30 blend into the
+         headline; the range shifts with it).
+      3. Historical comps, shown for context only.
 
     Args:
         player_name:  player's name
@@ -256,165 +207,96 @@ def faab_forecast(
     if month is None:
         month = today.month
     if week is None:
-        # Approximate week: (month - 3) * 4 + day/7
-        week = max(1, min(26, (month - 3) * 4 + today.day // 7))
+        try:
+            from bid_history import week_of_season
+            week = week_of_season(today.month, today.day, year=today.year)
+        except Exception:
+            week = max(1, min(26, (month - 3) * 4 + today.day // 7))
 
-    # --- Check for live NFBC AWB data first ---
-    # If this player has an actual NFBC clearing price, use the budget
-    # percentage directly (most reliable signal available).
-    nfbc_market = _lookup_nfbc_market(player_name)
-
-    # --- Component scores ---
+    # --- Display-only component scores (kept for UI continuity) ---
     demand = _adp_demand_score(nfbc_adp)
     value = _unit_value_score(unit_value)
-    timing = _timing_multiplier(month, week)
-    hype = _prospect_hype_multiplier(nfbc_adp, is_call_up)
 
-    # Closer premium: closers in AYRL are scarce (SV is a thin category)
-    closer_mult = 1.25 if is_closer else 1.0
+    # --- Clearing-price distribution: the headline number and range ---
+    from bid_history import _position_tier as _pos_tier
+    from clearing_price import predict_clearing_price
+    clearing = predict_clearing_price(
+        nfbc_adp      = nfbc_adp,
+        position_tier = _pos_tier(position),
+        is_closer     = int(bool(is_closer)),
+        week          = week,
+    )
+    p25, p50, p90 = clearing["p25"], clearing["p50"], clearing["p90"]
+    engine = clearing["engine"]
 
-    # --- Combine into a raw bid score ---
-    # Weighted blend: ADP demand is the strongest signal (competitive
-    # leagues react to the same information), unit value anchors to
-    # actual production.
-    raw_score = (0.55 * demand + 0.45 * value)
-
-    # Apply multipliers
-    adjusted_score = raw_score * timing * hype * closer_mult
-
-    # --- Map score to AYRL units via Platt-calibrated sigmoid ---
-    # Fit against 187 matched 2025 AYRL adds with NFBC ADP.
-    #
-    # We use a log-space Platt sigmoid: the raw model outputs a score
-    # in [0, 1], and we map it through a sigmoid in log-bid space,
-    # then exponentiate.  This handles the extreme right skew in AYRL
-    # bids (median 3, max 56).
-    #
-    # Parameters fit via scipy.optimize.curve_fit on 2025 data:
-    #   log(bid) = L_log / (1 + exp(-(a * score + b)))
-    #   a = 3.05, b = -1.08, L_log = 2.39
-    #
-    # This gives the calibrated baseline bid (what a player with this
-    # demand score actually went for historically).  The sigmoid MAE
-    # on 2025 data is 4.6 units vs. 19.5 for the old linear mapping.
-    #
-    # IMPORTANT LIMITATION: Among high-demand players (score > 0.5),
-    # ADP explains almost none of the bid variance (Spearman r = 0.04,
-    # p = 0.81).  The biggest bids are driven by league-specific factors
-    # (roster needs, budget positions, hype timing) that ADP cannot
-    # capture.  The range reflects this irreducible uncertainty.
-    _PLATT_A = 3.05
-    _PLATT_B = -1.08
-    _PLATT_L = 2.39  # log-space ceiling
-
-    log_bid = _PLATT_L / (1.0 + math.exp(-(_PLATT_A * adjusted_score + _PLATT_B)))
-    projected_units = math.exp(log_bid)
-
-    # Floor at 1, cap at budget
-    projected_units = max(1.0, min(AYRL_BUDGET, projected_units))
-
-    # --- NFBC market data override ---
-    # If we have an actual NFBC clearing price, blend it with the model.
-    # The NFBC AWB (as % of budget) transfers directly to AYRL's 100-unit
-    # scale because both leagues react to the same public information.
+    # --- Live NFBC AWB market blend ---
+    # An actual NFBC clearing price for this player is the strongest
+    # available signal; blend it into the headline (70% market / 30%
+    # model) and shift the whole range by the same ratio so the p25/p90
+    # bracket still holds.
+    nfbc_market = _lookup_nfbc_market(player_name)
     nfbc_source = None
     if nfbc_market is not None:
-        nfbc_ayrl_eq = nfbc_market.ayrl_equivalent or 0.0
-        if nfbc_ayrl_eq > 0:
+        nfbc_ayrl_eq = getattr(nfbc_market, "ayrl_equivalent", None) or 0.0
+        if nfbc_ayrl_eq > 0 and p50 > 0:
             nfbc_source = nfbc_market
-            # Blend: 70% NFBC market, 30% model (model still useful for
-            # AYRL-specific factors like roster depth and budget positions)
-            projected_units = 0.70 * nfbc_ayrl_eq + 0.30 * projected_units
-            projected_units = max(1.0, min(AYRL_BUDGET, projected_units))
+            blended_p50 = 0.70 * nfbc_ayrl_eq + 0.30 * p50
+            ratio = blended_p50 / p50
+            p25, p50, p90 = (
+                max(1.0, min(AYRL_BUDGET, v * ratio)) for v in (p25, p50, p90)
+            )
 
-    # --- Confidence and range ---
-    # The range comes from empirical residual variance in 2025 AYRL
-    # bids, stratified by demand tier.
-    #
-    # High-demand tier (score > 0.5): ADP has near-zero predictive
-    # power for bid magnitude, so the range must be wide.  The actual
-    # bids for players with demand > 0.5 ranged from 1 to 56 units
-    # (mean 12.1, std 12.1, CV ~ 1.0).
-    #
-    # Low-demand tier (score <= 0.5): tighter clustering around small
-    # bids (mean 4.8, std 4.4, CV ~ 0.9).
-    #
-    # We report the range honestly: for high-demand adds, the range
-    # spans the historical comp distribution rather than a narrow band.
+    # Monotonicity guard after any blending
+    p25, p50, p90 = sorted((p25, p50, p90))
+
+    projected_bid = int(round(p50))
+    bid_low  = max(1, int(math.floor(p25)))
+    bid_high = min(AYRL_BUDGET, max(projected_bid, int(math.ceil(p90))))
+
+    # --- Confidence ---
     has_adp = nfbc_adp is not None and nfbc_adp > 0
     has_uv = unit_value > 0
-
+    unmodeled_hype = is_call_up and has_adp and nfbc_adp < 250
     if nfbc_source is not None:
-        confidence_signal = "market"  # strongest signal
-    elif has_adp and has_uv:
-        confidence_signal = "both"
+        confidence = "High"          # actual market clearing price observed
+    elif engine != "quantile_gbm" or unmodeled_hype:
+        # Heuristic engine, or an elite call-up: history (Skenes 90,
+        # Griffin 85) shows hype weeks blow past the modeled p90, and
+        # the training data carries no call-up label to condition on.
+        confidence = "Low"
     elif has_adp or has_uv:
-        confidence_signal = "one"
+        confidence = "Moderate"
     else:
-        confidence_signal = "none"
+        confidence = "Low"
 
-    if nfbc_source is not None:
-        # NFBC market data available: tighter range around the market price
-        # The CV across NFBC-to-AYRL transfer is ~0.38 (from 2025 calibration)
-        cv = 0.38
-        bid_low = max(1, round(projected_units * (1 - cv)))
-        bid_high = min(AYRL_BUDGET, round(projected_units * (1 + cv)))
-        confidence = "High"
-    elif adjusted_score > 0.5:
-        # High-demand: the sigmoid baseline underestimates because it's
-        # fit to the full population (mostly 1-5 unit bids).  For these
-        # players, the comp distribution is more informative.
-        comps_list = _find_comps(nfbc_adp, unit_value, is_call_up, position)
-        if comps_list:
-            comp_bids = sorted([c.units_bid for c in comps_list])
-            # Point estimate: median comp, floored by sigmoid baseline
-            comp_median = comp_bids[len(comp_bids) // 2]
-            projected_units = max(projected_units, float(comp_median))
-            bid_low = max(1, min(comp_bids) - 5)
-            # 2026 lesson: Griffin cleared at 85 with 9/12 teams bidding.
-            # For elite prospects (ADP < 200, call-up), the ceiling is
-            # effectively the budget. Widen range to reflect auction dynamics.
-            if is_call_up and nfbc_adp is not None and nfbc_adp < 200:
-                bid_high = min(AYRL_BUDGET, max(comp_bids) + 5)
-            else:
-                bid_high = min(AYRL_BUDGET, max(comp_bids) + 10)
-        else:
-            bid_low = max(1, round(projected_units * 0.5))
-            bid_high = min(AYRL_BUDGET, round(projected_units * 2.5))
-        confidence = "Moderate" if confidence_signal == "both" else "Low"
-    else:
-        # Low-demand: tighter range from empirical CV
-        cv = 0.6 if confidence_signal == "both" else 0.8
-        bid_low = max(1, round(projected_units * (1 - cv)))
-        bid_high = min(AYRL_BUDGET, round(projected_units * (1 + cv)))
-        confidence = "Moderate" if confidence_signal != "none" else "Low"
-
-    projected_bid = round(projected_units)
-
-    # --- Find comparable historical adds ---
+    # --- Find comparable historical adds (displayed context ONLY) ---
     comps = _find_comps(nfbc_adp, unit_value, is_call_up, position)
 
     # --- Build reasoning ---
     reasons = []
     if nfbc_source is not None:
-        awb_pct = nfbc_source.nfbc_awb_pct or 0
+        awb_pct = getattr(nfbc_source, "nfbc_awb_pct", None) or 0
         reasons.append(
-            f"NFBC AWB {awb_pct:.1f}% of budget (week {nfbc_source.week})"
+            f"NFBC AWB {awb_pct:.1f}% of budget (week {getattr(nfbc_source, 'week', '?')})"
         )
+    reasons.append(
+        f"clearing-price model ({engine}, n={clearing['n_train']}): "
+        f"p25 {p25:.0f} / p50 {p50:.0f} / p90 {p90:.0f}"
+    )
     if has_adp:
         reasons.append(f"NFBC ADP {nfbc_adp:.0f} (from 1,400+ drafts)")
     if has_uv:
         reasons.append(f"unit value {unit_value:.1f}")
-    if is_call_up:
-        reasons.append("prospect call-up premium")
+    if unmodeled_hype:
+        reasons.append(
+            "elite call-up: league history shows hype auctions clear far "
+            "above the modeled p90 (see comps); treat the range as a floor"
+        )
     if is_closer:
-        reasons.append("closer scarcity premium")
-    if timing != 1.0:
-        direction = "early-season patience" if timing < 1.0 else "mid/late-season urgency"
-        reasons.append(direction)
+        reasons.append("closer role (SV scarcity)")
     if comps:
         comp_str = ", ".join(f"{c.player} ({c.units_bid}u)" for c in comps[:3])
-        reasons.append(f"comps: {comp_str}")
+        reasons.append(f"similar past adds: {comp_str}")
 
     reasoning = "; ".join(reasons)
 
@@ -431,6 +313,10 @@ def faab_forecast(
         value_score=round(value, 3),
         comps=comps,
         reasoning=reasoning,
+        clearing_p25=round(p25, 1),
+        clearing_p50=round(p50, 1),
+        clearing_p90=round(p90, 1),
+        engine=engine,
     )
 
 
@@ -440,7 +326,17 @@ def _find_comps(
     is_call_up: bool,
     position: str,
 ) -> list[WaiverComp]:
-    """Find the 3 most comparable historical AYRL adds."""
+    """Find the 3 most comparable historical AYRL adds.
+
+    The comps table only contains elite adds (12-90 units), so it is
+    meaningful context only for high-demand players: call-ups, or
+    players with an ADP inside the ~300 draft-relevant range.  For
+    ordinary streamers/scrubs, showing Skenes-90u as a "comp" is
+    misleading, so return no comps.
+    """
+    if not is_call_up and (nfbc_adp is None or nfbc_adp >= 300):
+        return []
+
     scored: list[tuple[float, WaiverComp]] = []
 
     for comp in _HISTORICAL_COMPS:

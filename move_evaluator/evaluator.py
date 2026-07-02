@@ -67,6 +67,8 @@ BASE_DIR  = Path(__file__).parent
 DATA_DIR  = BASE_DIR / "data"
 FAAB_SGP_LOG = DATA_DIR / "league_history" / "faab_sgp_log.jsonl"
 
+MY_TEAM = "Trade Winds"
+
 # Path to ayrl_tool config (shares credentials + team balances)
 AYRL_CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
 
@@ -113,6 +115,7 @@ class OpponentImpact:
     roster_need:    str    # e.g., "weak in SB, needs OF"
     likely_to_bid:  bool
     estimated_bid:  Optional[int] = None   # Phase 3 model
+    can_afford_p50: bool = True            # budget covers market clearing p50
 
 
 @dataclass
@@ -133,6 +136,14 @@ class EvalResult:
     projection_mode:    str                 = "full_season"  # "full_season" or "ros"
     summary_lines:      list[str]           = field(default_factory=list)
     warnings:           list[str]           = field(default_factory=list)
+    # Marginal standings points (primary verdict dimension; standings_points.py)
+    marginal_pts:        Optional[float]    = None  # net projected roto pt swing
+    marginal_cat_deltas: dict[str, float]   = field(default_factory=dict)
+    standings_verdict:   str                = "N/A" # headline verdict
+    best_alternative:    Optional[dict]     = None  # wire counterfactual
+    replacement_fills:   list[str]          = field(default_factory=list)
+    cat_leverage:        dict[str, dict]    = field(default_factory=dict)
+    # {cat: {sgp_delta, points_delta, leverage_class}} for UI coloring
 
 
 # ---------------------------------------------------------------------------
@@ -330,6 +341,7 @@ def _scale_projection_to_adjusted_pt(
 
 
 def _ev_verdict(ev_units: Optional[float]) -> str:
+    """Price-dimension verdict: was the bid worth it on the unit-value scale."""
     if ev_units is None:
         return "N/A"
     if ev_units > 3:
@@ -337,6 +349,37 @@ def _ev_verdict(ev_units: Optional[float]) -> str:
     if ev_units < -3:
         return "Negative EV"
     return "Fair value"
+
+
+# Marginal-standings-points verdict bands (the primary verdict since the
+# July 2026 methodology upgrade). Rationale for the band choice:
+#   |delta| < 0.5 pt : inside projection noise; a move that cannot plausibly
+#                      shift a category rank is standings-neutral no matter
+#                      how much raw SGP it carries (the locked-into-3rd-in-
+#                      saves problem).
+#   >= +0.5 pt       : credibly flips at least a coin-toss category rank.
+#   >= +2.0 pt       : flips two ranks or more; a clear standings move.
+#   Negative side mirrored.
+# Price stays a separate dimension: a standings-positive pickup whose EV
+# (unit value in - out - bid) is below -3 units still warns on price.
+
+def _standings_verdict(marginal_pts: Optional[float],
+                       ev_units: Optional[float] = None) -> str:
+    if marginal_pts is None:
+        return "N/A"
+    if marginal_pts >= 2.0:
+        v = "Strong standings gain"
+    elif marginal_pts >= 0.5:
+        v = "Positive standings impact"
+    elif marginal_pts <= -2.0:
+        v = "Major standings loss"
+    elif marginal_pts <= -0.5:
+        v = "Negative standings impact"
+    else:
+        v = "Negligible standings impact"
+    if ev_units is not None and marginal_pts > -0.5 and ev_units < -3:
+        v += ", price warning"
+    return v
 
 
 # ---------------------------------------------------------------------------
@@ -649,6 +692,22 @@ def invalidate_roster_profile_cache() -> None:
 # Opponent impact
 # ---------------------------------------------------------------------------
 
+def _bid_threshold_from_clearing(clearing: Optional[dict]) -> float:
+    """
+    Likely-to-bid threshold for opponent impact: the market clearing p25,
+    falling back to the legacy 3.0-unit floor when the clearing dict is
+    missing or carries no usable p25.
+    """
+    if clearing:
+        try:
+            p25 = float(clearing.get("p25") or 0.0)
+            if p25 > 0:
+                return p25
+        except (TypeError, ValueError):
+            pass
+    return 3.0
+
+
 def assess_opponent_impact(
     player_in: PlayerEval,
     team_balances: Optional[dict] = None,
@@ -660,9 +719,11 @@ def assess_opponent_impact(
     and how much they would bid (Phase 3: GBM bid prediction model).
 
     Logic:
-      - Run bid_model.predict_all_teams() for every opponent team.
-      - A team is flagged likely_to_bid if predicted_bid >= 3 units AND
-        they have enough units remaining.
+      - Run bid_model.predict_all_teams_detailed() for every opponent team
+        (per-team bids rescaled to the market clearing p50).
+      - A team is flagged likely_to_bid if predicted_bid >= clearing p25
+        (fallback: 3 units when the clearing model is unavailable), it has
+        enough units remaining, and it can afford the market median (p50).
       - Falls back to a rule-based heuristic when the model has no data.
     """
     if team_balances is None:
@@ -702,30 +763,42 @@ def assess_opponent_impact(
 
     # Run bid model (lazy-loaded; heuristic fallback if no training data)
     bid_predictions: dict[str, float] = {}
+    afford_p50: dict[str, bool] = {}
+    clearing: Optional[dict] = None
     try:
         from bid_model import get_bid_model
         bm = get_bid_model()
-        bid_predictions = bm.predict_all_teams(teams_features, player_features)
+        detailed = bm.predict_all_teams_detailed(teams_features, player_features)
+        clearing = detailed.get("clearing")
+        for team, info in detailed.get("teams", {}).items():
+            bid_predictions[team] = info["predicted_bid"]
+            afford_p50[team] = bool(info.get("can_afford_p50", True))
     except Exception as e:
-        warnings.warn(f"[bid_model] predict_all_teams failed: {e}. Using heuristic bids.")
+        warnings.warn(f"[bid_model] predict_all_teams_detailed failed: {e}. Using heuristic bids.")
         # Heuristic: 40% of unit value for anyone with enough units
         heuristic = max(1.0, player_in.unit_value * 0.40)
         bid_predictions = {tf["team"]: heuristic for tf in teams_features}
+
+    # Likely-to-bid threshold: the market clearing p25.  A team predicted
+    # below the bottom quartile of past winning bids is not a real threat.
+    # Falls back to the legacy 3.0-unit floor when the clearing dict is
+    # missing (heuristic path, or clearing model unavailable).
+    bid_threshold = _bid_threshold_from_clearing(clearing)
 
     impacts = []
     for tf in teams_features:
         team       = tf["team"]
         units_left = tf["units_remaining"]
         pred_bid   = bid_predictions.get(team, 1.0)
+        can_afford = afford_p50.get(team, True)
 
-        # Likely to bid: predicted bid >= 3 units AND team has a meaningful
-        # remaining budget (>= 5 units).  The pred_bid is already capped at
-        # units_remaining by the model, so a team with 3 units gets a capped
-        # bid of 3; requiring units_remaining >= 5 screens them out naturally.
+        # Likely to bid: predicted bid clears the market p25, team has a
+        # meaningful remaining budget (>= 5 units), and the budget covers
+        # the market median (p50) — a team that cannot pay the clearing
+        # price is skipped from the likely-bidders list.
+        likely = pred_bid >= bid_threshold and can_afford
         if units_left is not None:
-            likely = pred_bid >= 3.0 and units_left >= 5
-        else:
-            likely = pred_bid >= 3.0
+            likely = likely and units_left >= 5
 
         # Phase 4A: look up the team's real categorical weakness from
         # the cached team profiles (built by team_profile.py from CBS rosters).
@@ -738,6 +811,7 @@ def assess_opponent_impact(
             roster_need      = need,
             likely_to_bid    = likely,
             estimated_bid    = round(pred_bid) if pred_bid is not None else None,
+            can_afford_p50   = can_afford,
         ))
 
     # Sort: highest predicted bid first (most competitive threats at top)
@@ -826,6 +900,39 @@ def _build_summary(result: EvalResult) -> list[str]:
     lines.append("Roto SGP delta (pts gained / lost):")
     lines.append(_format_sgp_line(result.sgp_delta, side))
 
+    # Marginal standings points: the headline dimension.
+    if result.marginal_pts is not None:
+        lines.append("")
+        sign = "+" if result.marginal_pts >= 0 else ""
+        lines.append(
+            f"Standings impact: {sign}{result.marginal_pts:.1f} projected roto pts"
+            f"  [{result.standings_verdict}]"
+        )
+        if result.marginal_cat_deltas:
+            swings = "  ".join(
+                f"{c.upper()} {d:+.1f}" for c, d in sorted(
+                    result.marginal_cat_deltas.items(), key=lambda kv: -kv[1])
+            )
+            lines.append(f"  Category point swings: {swings}")
+        if result.replacement_fills:
+            lines.append(
+                f"  Replacement fill from wire: {', '.join(result.replacement_fills)}"
+            )
+        if result.best_alternative:
+            ba = result.best_alternative
+            pos = f", {ba['position']}" if ba.get("position") else ""
+            lines.append(
+                f"  Best alternative: {ba['player']} ({ba['delta_pts']:+.1f} pts, free{pos})"
+            )
+        if result.cat_leverage:
+            cats = BATTING_CATS if side == "batting" else PITCHING_CATS
+            tags = " | ".join(
+                f"{c.upper()} {result.cat_leverage[c]['leverage_class']}"
+                for c in cats if c in result.cat_leverage
+            )
+            if tags:
+                lines.append(f"  Category leverage: {tags}")
+
     lines.append("")
     if result.player_in:
         lines.append(f"Value of {result.player_in.name}:  {result.unit_value_in:.1f} units")
@@ -854,9 +961,19 @@ def _build_summary(result: EvalResult) -> list[str]:
         lines.append(f"Market bid forecast:  {fc.projected_bid} units "
                       f"(range {fc.bid_range_low}-{fc.bid_range_high})  "
                       f"[{fc.confidence} confidence]")
+        if getattr(fc, "clearing_p50", 0.0):
+            import re as _re
+            engine = getattr(fc, "engine", "") or "unknown"
+            n_match = _re.search(r"n=(\d+)", fc.reasoning or "")
+            src = (f"[{engine}, {n_match.group(1)} bids]"
+                   if n_match else f"[{engine}]")
+            lines.append(
+                f"  Market clearing price: p50 {fc.clearing_p50:.0f}u "
+                f"(p25 {fc.clearing_p25:.0f}u / p90 {fc.clearing_p90:.0f}u)  {src}"
+            )
         if fc.comps:
             comp_parts = [f"{c.player} {c.units_bid}u" for c in fc.comps[:3]]
-            lines.append(f"  Comps: {', '.join(comp_parts)}")
+            lines.append(f"  Similar past adds (context): {', '.join(comp_parts)}")
         if fc.nfbc_adp:
             lines.append(f"  NFBC ADP: {fc.nfbc_adp:.0f} (demand score {fc.demand_score})")
 
@@ -1015,6 +1132,62 @@ def evaluate_move(
     if p_in is not None:
         ev_units = unit_value_in - unit_value_out - (bid_cost or 0)
 
+    # Marginal standings points: the PRIMARY verdict dimension. Scores the
+    # add/drop against the projected final standings with the other 11 teams
+    # held fixed, so SGP in a category where our rank is locked scores zero.
+    # ev_units above stays the price dimension (was the bid worth it).
+    marginal_pts: Optional[float] = None
+    marginal_cats: dict[str, float] = {}
+    replacement_fills: list[str] = []
+    best_alt: Optional[dict] = None
+    cat_leverage: dict[str, dict] = {}
+    if p_in or p_out:
+        try:
+            import standings_points as _sp
+            _mres = _sp.marginal_points(
+                MY_TEAM,
+                add  = [player_in_name]  if p_in  else None,
+                drop = [player_out_name] if p_out else None,
+                year = year,
+            )
+            marginal_pts      = _mres["delta_pts"]
+            marginal_cats     = _mres["cat_deltas"]
+            replacement_fills = _mres["fill_players"]
+
+            # Wire-baseline counterfactual: the best free agent at the same
+            # lineup slot type (side), and what a straight add of him is worth.
+            if p_in and move_type == "pickup":
+                try:
+                    _alts = _sp.best_alternative(
+                        MY_TEAM, year=year, side=p_in.side,
+                        exclude=[player_in_name], top_n=1,
+                    )
+                    best_alt = _alts[0] if _alts else None
+                except Exception:
+                    pass
+
+            # Per-category leverage classes so the UI can color deltas
+            # (GAINABLE = a point is cheap here; MAXED/PUNT = SGP is dead here).
+            try:
+                from strategy import category_leverage
+                _st  = _sp.get_forecast_standings(year)
+                _lev = category_leverage(year, MY_TEAM, standings=_st)
+                cat_leverage = {
+                    r["cat"]: {
+                        "sgp_delta":      round(float(sgp_delta.get(r["cat"], 0.0)), 2),
+                        "points_delta":   marginal_cats.get(r["cat"], 0.0),
+                        "leverage_class": r["klass"],
+                    }
+                    for r in _lev
+                }
+            except Exception:
+                pass
+        except Exception as exc:
+            warns.append(
+                f"Standings-points model unavailable ({exc}). "
+                "Verdict falls back to EV units."
+            )
+
     # Opponent impact
     opponent_impacts: list[OpponentImpact] = []
     if p_in:
@@ -1027,8 +1200,11 @@ def evaluate_move(
     # Standings context
     standings_ctx = None
     try:
+        # MY_TEAM is aliased so this local import does not shadow the
+        # module-level MY_TEAM used by the marginal-points block above.
         from standings_context import (
-            load_current_standings, compute_position_changes, MY_TEAM,
+            load_current_standings, compute_position_changes,
+            MY_TEAM as _SC_MY_TEAM,
         )
         snap = load_current_standings(year)
         if snap is not None:
@@ -1069,7 +1245,7 @@ def evaluate_move(
 
             if stat_deltas:
                 standings_ctx = compute_position_changes(
-                    MY_TEAM, stat_deltas, snap,
+                    _SC_MY_TEAM, stat_deltas, snap,
                     projection_mode=proj_mode,
                 )
     except Exception:
@@ -1080,7 +1256,7 @@ def evaluate_move(
     if p_in and move_type == "pickup":
         try:
             from faab_forecast import faab_forecast as _faab_forecast
-            from bid_history import _position_tier, _is_closer
+            from bid_history import _position_tier, _is_closer, week_of_season
             pos_raw = str((p_in.raw_projection or {}).get("position", ""))
             # Auto-detect call-up: ADP inside draft range suggests the player
             # was drafted in other formats but available on AYRL waivers,
@@ -1089,6 +1265,7 @@ def evaluate_move(
                 p_in.nfbc_adp is not None
                 and p_in.nfbc_adp < 300
             )
+            _today = _date.today()
             faab_fc = _faab_forecast(
                 player_name=p_in.name,
                 unit_value=p_in.unit_value,
@@ -1096,7 +1273,10 @@ def evaluate_move(
                 position=pos_raw,
                 is_call_up=is_callup,
                 is_closer=bool(_is_closer(pos_raw)),
-                month=_date.today().month,
+                month=_today.month,
+                # Same timing feature the bid model sees (see
+                # assess_opponent_impact), so both models agree on week.
+                week=week_of_season(_today.month, _today.day, year=_today.year),
             )
         except Exception:
             pass
@@ -1160,6 +1340,12 @@ def evaluate_move(
         faab_forecast    = faab_fc,
         projection_mode  = proj_mode,
         warnings         = warns,
+        marginal_pts        = marginal_pts,
+        marginal_cat_deltas = marginal_cats,
+        standings_verdict   = _standings_verdict(marginal_pts, ev_units),
+        best_alternative    = best_alt,
+        replacement_fills   = replacement_fills,
+        cat_leverage        = cat_leverage,
     )
 
     result.summary_lines = _build_summary(result)
@@ -1319,7 +1505,85 @@ def evaluate_trade(
     delta_sgp  = round(their_sgp - your_sgp, 3)
     delta_val  = round(their_val - your_val, 1)
 
-    if delta_sgp > 1.5:
+    # Marginal standings points for BOTH sides (standings_points.py), with
+    # replacement fill for net-opened roster slots so a 2-for-1 is scored
+    # with the wire player who really fills the hole. The verdict reads from
+    # MY side's marginal points; the partner's delta is reported alongside
+    # (useful for pitching the trade). Raw SGP sums stay in the result for
+    # display and as the fallback verdict basis when roster/forecast data
+    # is unavailable.
+    my_marginal:      Optional[float] = None
+    partner_marginal: Optional[float] = None
+    my_marginal_cats:      dict[str, float] = {}
+    partner_marginal_cats: dict[str, float] = {}
+    my_fills:      list[str] = []
+    partner_fills: list[str] = []
+    cat_leverage:  dict[str, dict] = {}
+    verdict_basis = "sgp"
+    try:
+        import standings_points as _sp
+        _mres = _sp.marginal_points(
+            MY_TEAM, add=their_players_in, drop=your_players_out, year=year,
+        )
+        my_marginal      = _mres["delta_pts"]
+        my_marginal_cats = _mres["cat_deltas"]
+        my_fills         = _mres["fill_players"]
+        verdict_basis    = "marginal_points"
+
+        if other_team:
+            try:
+                _pres = _sp.marginal_points(
+                    other_team, add=your_players_out, drop=their_players_in,
+                    year=year,
+                )
+                partner_marginal      = _pres["delta_pts"]
+                partner_marginal_cats = _pres["cat_deltas"]
+                partner_fills         = _pres["fill_players"]
+            except Exception:
+                pass
+
+        try:
+            from strategy import category_leverage
+            _st  = _sp.get_forecast_standings(year)
+            _lev = category_leverage(year, MY_TEAM, standings=_st)
+            _sgp_by_cat: dict[str, float] = {}
+            for p in their_evals:
+                for c, v in p.sgp_by_cat.items():
+                    _sgp_by_cat[c] = _sgp_by_cat.get(c, 0.0) + v
+            for p in your_evals:
+                for c, v in p.sgp_by_cat.items():
+                    _sgp_by_cat[c] = _sgp_by_cat.get(c, 0.0) - v
+            cat_leverage = {
+                r["cat"]: {
+                    "sgp_delta":      round(_sgp_by_cat.get(r["cat"], 0.0), 2),
+                    "points_delta":   my_marginal_cats.get(r["cat"], 0.0),
+                    "leverage_class": r["klass"],
+                }
+                for r in _lev
+            }
+        except Exception:
+            pass
+    except Exception as exc:
+        warns.append(
+            f"Standings-points model unavailable ({exc}). "
+            "Verdict falls back to raw SGP."
+        )
+
+    # Verdict: marginal standings points primary (+/-0.5 negligible band,
+    # +/-2.0 strong band); raw summed SGP only as fallback.
+    if my_marginal is not None:
+        _sgn = "+" if my_marginal >= 0 else ""
+        if my_marginal >= 2.0:
+            verdict = f"Strong win ({_sgn}{my_marginal:.1f} standings pts)"
+        elif my_marginal >= 0.5:
+            verdict = f"Win ({_sgn}{my_marginal:.1f} standings pts)"
+        elif my_marginal <= -2.0:
+            verdict = f"Strong loss ({_sgn}{my_marginal:.1f} standings pts)"
+        elif my_marginal <= -0.5:
+            verdict = f"Loss ({_sgn}{my_marginal:.1f} standings pts)"
+        else:
+            verdict = f"Neutral (negligible standings impact, {_sgn}{my_marginal:.1f} pts)"
+    elif delta_sgp > 1.5:
         verdict = "Win (you gain SGP)"
     elif delta_sgp < -1.5:
         verdict = "Loss (you give up SGP)"
@@ -1331,7 +1595,8 @@ def evaluate_trade(
     other_standings_ctx = None
     try:
         from standings_context import (
-            load_current_standings, summarize_trade_context, MY_TEAM,
+            load_current_standings, summarize_trade_context,
+            MY_TEAM as _SC_MY_TEAM,
         )
         snap = load_current_standings(year)
         if snap is not None:
@@ -1393,7 +1658,7 @@ def evaluate_trade(
             in_deltas  = _proj_to_stat_deltas(their_evals)
 
             standings_ctx = summarize_trade_context(
-                MY_TEAM, out_deltas, in_deltas, snap,
+                _SC_MY_TEAM, out_deltas, in_deltas, snap,
                 projection_mode=proj_mode,
             )
 
@@ -1419,6 +1684,14 @@ def evaluate_trade(
         "their_unit_value":        their_val,
         "unit_value_delta":        delta_val,
         "verdict":                 verdict,
+        "verdict_basis":           verdict_basis,
+        "my_marginal_pts":         my_marginal,
+        "my_marginal_cats":        my_marginal_cats,
+        "my_replacement_fills":    my_fills,
+        "partner_marginal_pts":    partner_marginal,
+        "partner_marginal_cats":   partner_marginal_cats,
+        "partner_replacement_fills": partner_fills,
+        "cat_leverage":            cat_leverage,
         "warnings":                warns,
         "standings_context":       standings_ctx,
         "other_standings_context": other_standings_ctx,
@@ -1464,6 +1737,20 @@ def print_trade_result(trade: dict) -> None:
     print(f"  Net SGP delta:   {sign}{trade['sgp_delta']:.2f} pts")
     sign = "+" if trade["unit_value_delta"] >= 0 else ""
     print(f"  Net unit delta:  {sign}{trade['unit_value_delta']:.1f} units")
+
+    mm = trade.get("my_marginal_pts")
+    if mm is not None:
+        print(f"  Standings impact (you):     {mm:+.1f} projected roto pts")
+        if trade.get("my_marginal_cats"):
+            swings = "  ".join(f"{c.upper()} {d:+.1f}"
+                               for c, d in trade["my_marginal_cats"].items())
+            print(f"    Category point swings: {swings}")
+        if trade.get("my_replacement_fills"):
+            print(f"    Replacement fill from wire: {', '.join(trade['my_replacement_fills'])}")
+    pm = trade.get("partner_marginal_pts")
+    if pm is not None and trade.get("other_team"):
+        print(f"  Standings impact ({trade['other_team']}): {pm:+.1f} projected roto pts")
+
     print(f"  Verdict:         {trade['verdict']}")
 
     ctx = trade.get("standings_context")
