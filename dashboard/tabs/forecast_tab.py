@@ -79,6 +79,8 @@ _FORECAST_EXPLAINER = """\
 
 • In season mode only the rest-of-season share of each stat is perturbed; banked totals are never perturbed, so the bands tighten as the season progresses.
 
+• Roster names that cannot be matched to a projection row are skipped, so the team's totals undercount; a gold warning line appears under the freshness line when this happens. Persistent mismatches (nicknames, spelling differences) can be fixed by adding a CBS-name to Fangraphs-name entry in move_evaluator/data/player_aliases.json.
+
 • The freshness line below the header is the main sanity check: stale actuals or a stale standings scrape quietly inflate the forecast. Ages turn gold past 18h (actuals) or 48h (standings), red past double that.
 """
 
@@ -203,6 +205,14 @@ class ForecastTab(ctk.CTkFrame):
             font=FONT_SMALL, text_color=FG_DIM, anchor="w",
         )
         self._fresh_lbl.pack(anchor="w", padx=30, pady=(0, 2))
+
+        # Unmatched-player warning line (empty unless a run reports them)
+        self._unmatched_var = ctk.StringVar(value="")
+        self._unmatched_lbl = ctk.CTkLabel(
+            self, textvariable=self._unmatched_var,
+            font=FONT_SMALL, text_color=GOLD, anchor="w", wraplength=920,
+        )
+        self._unmatched_lbl.pack(anchor="w", padx=30, pady=(0, 2))
 
         ctk.CTkLabel(
             self,
@@ -574,6 +584,7 @@ class ForecastTab(ctk.CTkFrame):
         self._last_metadata  = meta
         self._populate_trees(standings, meta)
         self._update_freshness(meta)
+        self._update_unmatched(meta)
 
         gen = meta.get("generated_at", "?")
         src = meta.get("batting_source", "?")
@@ -581,6 +592,27 @@ class ForecastTab(ctk.CTkFrame):
             f"Forecast computed at {gen}  |  Stat source: {src}  "
             f"|  {meta.get('batting_players',0)} batters, "
             f"{meta.get('pitching_players',0)} pitchers loaded"
+        )
+
+    def _update_unmatched(self, meta: dict):
+        """One warning line listing roster players with no projection row."""
+        unmatched = meta.get("unmatched_players") or []
+        if not unmatched:
+            self._unmatched_var.set("")
+            return
+        names = []
+        for entry in unmatched:
+            try:
+                team, player = entry[0], entry[1]
+                names.append(f"{player} ({team})")
+            except (TypeError, IndexError):
+                names.append(str(entry))
+        shown = ", ".join(names[:3])
+        extra = f" +{len(names) - 3} more" if len(names) > 3 else ""
+        noun  = "player" if len(names) == 1 else "players"
+        self._unmatched_var.set(
+            f"{len(names)} roster {noun} unmatched (totals undercount): "
+            f"{shown}{extra}. Add fixes to data/player_aliases.json"
         )
 
     def _update_freshness(self, meta: dict):

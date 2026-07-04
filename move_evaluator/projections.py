@@ -216,6 +216,33 @@ def _normalize_input_name(name) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Cross-system dispersion helper (shared by full-season and ROS blends)
+# ---------------------------------------------------------------------------
+
+def _xsys_sd_covered(cat_arrays: list[np.ndarray]) -> np.ndarray:
+    """
+    Cross-system SD computed only over the systems that actually cover each
+    player (non-NaN values). Requires at least 2 covering systems; players
+    with fewer get NaN (downstream simulation falls back to its CV floors
+    when the column is absent or NaN).
+
+    This replaces the old fillna(0) construction, which treated a player
+    missing from one system as a zero projection and produced a huge fake
+    SD (~0.47x the stat for a 2-of-3-coverage player).
+    """
+    if not cat_arrays:
+        return np.array([])
+    if len(cat_arrays) < 2:
+        return np.full(cat_arrays[0].shape, np.nan)
+    stacked = np.column_stack(cat_arrays)
+    counts = np.sum(~np.isnan(stacked), axis=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        sd = np.nanstd(stacked, axis=1, ddof=0)
+    return np.where(counts >= 2, sd, np.nan)
+
+
+# ---------------------------------------------------------------------------
 # Core blending logic
 # ---------------------------------------------------------------------------
 
@@ -344,13 +371,15 @@ def blend_batting(
                 index=blended.index,
             )
 
-        # Collect per-system raw values for roto categories (for volatility)
+        # Collect per-system raw values for roto categories (for volatility).
+        # NaN is preserved for players a system does not cover, so the SD
+        # below is computed only over covering systems (no fillna-0 fake SD).
         roto_this: dict[str, np.ndarray] = {}
         for cat in _roto_bat_cats:
             if cat in cols_present:
                 roto_this[cat] = pd.to_numeric(
                     sys_data[cat], errors="coerce"
-                ).fillna(0).values
+                ).values
         _sys_roto_vals[system] = roto_this
 
     # Renormalize by per-player coverage weight so a player covered by only
@@ -361,29 +390,25 @@ def blend_batting(
         blended[col] = blended[col].values / norm
 
     # --- Cross-system SD for each roto category (Signal 1) ---
-    n_sys = len(loaded)
-    if n_sys >= 2:
-        for cat in _roto_bat_cats:
-            cat_arrays = [
-                _sys_roto_vals[s][cat]
-                for s in loaded if cat in _sys_roto_vals.get(s, {})
-            ]
-            if len(cat_arrays) >= 2:
-                stacked = np.column_stack(cat_arrays)
-                blended[f"_xsys_sd_{cat}"] = np.std(stacked, axis=1, ddof=0)
-            else:
-                blended[f"_xsys_sd_{cat}"] = 0.0
-    else:
-        for cat in _roto_bat_cats:
-            blended[f"_xsys_sd_{cat}"] = 0.0
+    # NaN-aware: only systems covering the player contribute; players covered
+    # by fewer than 2 systems get NaN (downstream falls back to CV floors).
+    for cat in _roto_bat_cats:
+        cat_arrays = [
+            _sys_roto_vals[s][cat]
+            for s in loaded if cat in _sys_roto_vals.get(s, {})
+        ]
+        if len(cat_arrays) >= 2:
+            blended[f"_xsys_sd_{cat}"] = _xsys_sd_covered(cat_arrays)
+        else:
+            blended[f"_xsys_sd_{cat}"] = np.nan
 
-    # Count of projection systems covering each player
+    # Count of projection systems covering each player (non-NaN presence)
     n_systems_arr = np.zeros(len(blended))
     for s in loaded:
         vals = _sys_roto_vals.get(s, {})
         if vals:
             first_arr = next(iter(vals.values()))
-            n_systems_arr += (first_arr != 0).astype(float)
+            n_systems_arr += (~np.isnan(first_arr)).astype(float)
     blended["_n_systems"] = n_systems_arr.astype(int)
 
     # --- Steamer prediction interval width (Signal 2) ---
@@ -536,14 +561,16 @@ def blend_pitching(
             whip_numerator = whip_numerator.values + whip_vals * ip_vals * w
             whip_numerator = pd.Series(whip_numerator, index=blended.index)
 
-        # Collect per-system raw values for roto categories (for volatility)
+        # Collect per-system raw values for roto categories (for volatility).
+        # NaN is preserved for players a system does not cover, so the SD
+        # below is computed only over covering systems (no fillna-0 fake SD).
         roto_this: dict[str, np.ndarray] = {}
         all_present = count_present + rate_present
         for cat in _roto_pit_cats:
             if cat in all_present:
                 roto_this[cat] = pd.to_numeric(
                     sys_data[cat], errors="coerce"
-                ).fillna(0).values
+                ).values
         _sys_roto_vals[system] = roto_this
 
     # Renormalize count stats by per-player coverage weight so a player covered
@@ -560,29 +587,25 @@ def blend_pitching(
         blended["whip"] = np.where(ip_weights > 0, whip_numerator / ip_weights, np.nan)
 
     # --- Cross-system SD for each roto category (Signal 1) ---
-    n_sys = len(loaded)
-    if n_sys >= 2:
-        for cat in _roto_pit_cats:
-            cat_arrays = [
-                _sys_roto_vals[s][cat]
-                for s in loaded if cat in _sys_roto_vals.get(s, {})
-            ]
-            if len(cat_arrays) >= 2:
-                stacked = np.column_stack(cat_arrays)
-                blended[f"_xsys_sd_{cat}"] = np.std(stacked, axis=1, ddof=0)
-            else:
-                blended[f"_xsys_sd_{cat}"] = 0.0
-    else:
-        for cat in _roto_pit_cats:
-            blended[f"_xsys_sd_{cat}"] = 0.0
+    # NaN-aware: only systems covering the player contribute; players covered
+    # by fewer than 2 systems get NaN (downstream falls back to CV floors).
+    for cat in _roto_pit_cats:
+        cat_arrays = [
+            _sys_roto_vals[s][cat]
+            for s in loaded if cat in _sys_roto_vals.get(s, {})
+        ]
+        if len(cat_arrays) >= 2:
+            blended[f"_xsys_sd_{cat}"] = _xsys_sd_covered(cat_arrays)
+        else:
+            blended[f"_xsys_sd_{cat}"] = np.nan
 
-    # Count of projection systems covering each player
+    # Count of projection systems covering each player (non-NaN presence)
     n_systems_arr = np.zeros(len(blended))
     for s in loaded:
         vals = _sys_roto_vals.get(s, {})
         if vals:
             first_arr = next(iter(vals.values()))
-            n_systems_arr += (first_arr != 0).astype(float)
+            n_systems_arr += (~np.isnan(first_arr)).astype(float)
     blended["_n_systems"] = n_systems_arr.astype(int)
 
     # --- Steamer prediction interval width (Signal 2) ---
@@ -1284,6 +1307,70 @@ def _col_to_float(df: pd.DataFrame, col: str) -> pd.Series:
     return pd.Series(0.0, index=df.index)
 
 
+def _pid_str_series(df: pd.DataFrame) -> pd.Series:
+    """
+    player_id as clean join strings; '' where missing/unparseable.
+
+    Handles the dtype drift between sources: actuals CSVs carry playerid as
+    int64, projection CSVs as object/str, and round-trips through floats can
+    introduce a trailing '.0'.
+    """
+    if "player_id" not in df.columns:
+        return pd.Series("", index=df.index, dtype=object)
+
+    def _fmt(v) -> str:
+        if pd.isna(v):
+            return ""
+        if isinstance(v, float):
+            return str(int(v)) if float(v).is_integer() else str(v)
+        s = str(v).strip()
+        if s.endswith(".0") and s[:-2].isdigit():
+            s = s[:-2]
+        return "" if s.lower() in ("", "nan", "none") else s
+
+    return df["player_id"].map(_fmt).astype(object)
+
+
+def _season_join_keys(
+    act: pd.DataFrame,
+    ros: pd.DataFrame,
+    join_key: str = "player_name",
+) -> tuple[pd.Series, pd.Series]:
+    """
+    Join keys for the YTD+ROS season blend: Fangraphs playerid first, with
+    per-row fallback to the normalized name.
+
+    A row joins on its playerid when the id is present AND appears in the
+    other frame's id set; otherwise it falls back to the cleaned name (the
+    pre-fix behavior). This keeps two different players who share a name
+    (the two-Luis-Garcia class) on separate rows whenever ids are available,
+    while frames without ids behave exactly as before.
+    """
+    def _names(df: pd.DataFrame) -> pd.Series:
+        if join_key in df.columns:
+            return _clean_name(df[join_key])
+        return pd.Series(df.index.astype(str), index=df.index)
+
+    act_names, ros_names = _names(act), _names(ros)
+    act_ids,   ros_ids   = _pid_str_series(act), _pid_str_series(ros)
+
+    ros_idset = set(ros_ids[ros_ids != ""])
+    act_idset = set(act_ids[act_ids != ""])
+
+    act_key = np.where(
+        (act_ids != "") & act_ids.isin(ros_idset),
+        "id:" + act_ids, "nm:" + act_names,
+    )
+    ros_key = np.where(
+        (ros_ids != "") & ros_ids.isin(act_idset),
+        "id:" + ros_ids, "nm:" + ros_names,
+    )
+    return (
+        pd.Series(act_key, index=act.index),
+        pd.Series(ros_key, index=ros.index),
+    )
+
+
 def get_season_batting_blend(
     actual_batting: Optional[pd.DataFrame],
     ros_batting: Optional[pd.DataFrame],
@@ -1311,13 +1398,12 @@ def get_season_batting_blend(
     if ros_batting is None or ros_batting.empty:
         return actual_batting
 
-    join_key = "player_name"
     act  = actual_batting.copy()
     ros  = ros_batting.copy()
 
-    # Normalize name for join
-    act["_key"] = _clean_name(act[join_key]) if join_key in act.columns else act.index.astype(str)
-    ros["_key"] = _clean_name(ros[join_key]) if join_key in ros.columns else ros.index.astype(str)
+    # Join playerid-first (both Fangraphs frames carry playerid), falling
+    # back per-row to the normalized name when ids are absent.
+    act["_key"], ros["_key"] = _season_join_keys(act, ros)
 
     # Outer merge: keep all players from either source
     merged = act.merge(ros, on="_key", how="outer", suffixes=("_act", "_ros"))
@@ -1349,6 +1435,13 @@ def get_season_batting_blend(
     with np.errstate(divide="ignore", invalid="ignore"):
         blended["avg"] = np.where(ab_total > 0, (h_total / ab_total).round(3), np.nan)
 
+    # Pass through cross-system dispersion columns from the ROS side (the
+    # YTD portion is realized, so the ROS disagreement IS the remaining
+    # uncertainty on the season line). Absent for actuals-only players.
+    for c in merged.columns:
+        if c.startswith("_xsys_sd_") or c == "_n_systems":
+            blended[c] = merged[c]
+
     blended["_source"] = "actual+ros"
     return blended.drop(columns=["_key"])
 
@@ -1379,12 +1472,12 @@ def get_season_pitching_blend(
     if ros_pitching is None or ros_pitching.empty:
         return actual_pitching
 
-    join_key = "player_name"
     act  = actual_pitching.copy()
     ros  = ros_pitching.copy()
 
-    act["_key"] = _clean_name(act[join_key]) if join_key in act.columns else act.index.astype(str)
-    ros["_key"] = _clean_name(ros[join_key]) if join_key in ros.columns else ros.index.astype(str)
+    # Join playerid-first (both Fangraphs frames carry playerid), falling
+    # back per-row to the normalized name when ids are absent.
+    act["_key"], ros["_key"] = _season_join_keys(act, ros)
 
     merged = act.merge(ros, on="_key", how="outer", suffixes=("_act", "_ros"))
 
@@ -1422,6 +1515,13 @@ def get_season_pitching_blend(
     with np.errstate(divide="ignore", invalid="ignore"):
         blended["whip"] = np.where(ip_total > 0, (whip_num / ip_total).round(3), np.nan)
 
+    # Pass through cross-system dispersion columns from the ROS side (the
+    # YTD portion is realized, so the ROS disagreement IS the remaining
+    # uncertainty on the season line). Absent for actuals-only players.
+    for c in merged.columns:
+        if c.startswith("_xsys_sd_") or c == "_n_systems":
+            blended[c] = merged[c]
+
     blended["_source"] = "actual+ros"
     return blended.drop(columns=["_key"])
 
@@ -1458,28 +1558,230 @@ def get_season_blended_batting(year: Optional[int] = None, force_actuals: bool =
     return get_season_batting_blend(actuals, ros)
 
 
+def _ros_align_system(
+    base: pd.DataFrame,
+    system: str,
+    loader,
+) -> Optional[pd.DataFrame]:
+    """
+    Load a secondary ROS system and align its rows to the base (Steamer)
+    frame's row order. Joins on player_id when both frames have good id
+    coverage, else on normalized name. Returns None when unavailable.
+    """
+    try:
+        df = loader(system)
+    except Exception:
+        return None
+    if df is None or df.empty:
+        return None
+
+    if (
+        "player_id" in base.columns and "player_id" in df.columns
+        and base["player_id"].notna().mean() > 0.8
+        and df["player_id"].notna().mean() > 0.8
+    ):
+        base_key = _pid_str_series(base)
+        other_key = _pid_str_series(df)
+    else:
+        base_key = (
+            _clean_name(base["player_name"])
+            if "player_name" in base.columns
+            else pd.Series(base.index.astype(str), index=base.index)
+        )
+        other_key = (
+            _clean_name(df["player_name"])
+            if "player_name" in df.columns
+            else pd.Series(df.index.astype(str), index=df.index)
+        )
+
+    other = df.copy()
+    other["_ros_key"] = other_key.values
+    other = other.drop_duplicates(subset=["_ros_key"])
+    aligned = pd.DataFrame({"_ros_key": base_key.values}).merge(
+        other, on="_ros_key", how="left"
+    )
+    return aligned
+
+
+def _blend_ros_rates(
+    steamer: pd.DataFrame,
+    volume_col: str,
+    count_cats: list[str],
+    rate_cats: list[str],
+    loader,
+) -> tuple[pd.DataFrame, dict[str, np.ndarray], dict[str, np.ndarray], np.ndarray]:
+    """
+    Shared engine for the multi-system ROS RATE blend (defect 7a fix).
+
+    Construction:
+      1. Steamer ROS is the only feed with genuine REMAINING-season playing
+         time; the zipsdc/fangraphsdc "ROS" feeds return full-season-shaped
+         lines (~600 PA / ~200 IP in July). Their VOLUMES are unusable, but
+         their RATES are fine — that is the whole trick.
+      2. Each system's line is converted to per-volume rates using its OWN
+         volume (stat / PA or stat / IP); AVG/ERA/WHIP are already rates.
+      3. Rates are blended with ROS_BLEND_WEIGHTS renormalized per player and
+         per stat over the systems that actually cover him (same
+         coverage-renorm discipline as the full-season blends).
+      4. Blended rates are scaled back by Steamer's remaining volume, so the
+         output stays a true rest-of-season line.
+
+    Returns (out_frame, blended_values, coverage_counts, volume):
+      - blended_values[cat]: blended stat in remaining-season units
+        (counting cats scaled by Steamer volume; rate cats left as rates)
+      - coverage_counts[cat]: number of systems covering each player for cat
+      - volume: Steamer remaining volume array (NaN where missing/zero)
+
+    Players covered by Steamer alone keep their exact Steamer values (the
+    caller only overwrites where >= 2 systems cover, avoiding float
+    round-trip drift). Cross-system dispersion (defect 7b) is computed by the
+    caller from the same per-system scaled projections via _xsys_sd_covered
+    (defect 7c: covering systems only, NaN below 2).
+    """
+    out = steamer.copy().reset_index(drop=True)
+    n = len(out)
+    vol_raw = pd.to_numeric(out[volume_col], errors="coerce").values.astype(float)
+    vol = np.where(vol_raw > 0, vol_raw, np.nan)
+
+    def _rates_from(df: pd.DataFrame, v: np.ndarray) -> dict[str, np.ndarray]:
+        rates: dict[str, np.ndarray] = {}
+        for cat in count_cats:
+            if cat in df.columns:
+                rates[cat] = pd.to_numeric(df[cat], errors="coerce").values / v
+        for cat in rate_cats:
+            if cat in df.columns:
+                rates[cat] = pd.to_numeric(df[cat], errors="coerce").values
+        return rates
+
+    sys_rates: dict[str, dict[str, np.ndarray]] = {
+        "steamer_ros": _rates_from(out, vol)
+    }
+
+    for system in ROS_BLEND_WEIGHTS:
+        if system == "steamer_ros":
+            continue
+        aligned = _ros_align_system(out, system, loader)
+        if aligned is None or volume_col not in aligned.columns:
+            continue
+        ovol_raw = pd.to_numeric(aligned[volume_col], errors="coerce").values.astype(float)
+        ovol = np.where(ovol_raw > 0, ovol_raw, np.nan)
+        rates = _rates_from(aligned, ovol)
+        if rates:
+            sys_rates[system] = rates
+
+    blended: dict[str, np.ndarray] = {}
+    counts: dict[str, np.ndarray] = {}
+    per_sys_scaled: dict[str, list[np.ndarray]] = {}
+
+    for cat in count_cats + rate_cats:
+        num = np.zeros(n)
+        den = np.zeros(n)
+        cnt = np.zeros(n)
+        scaled_arrays: list[np.ndarray] = []
+        for system, rates in sys_rates.items():
+            if cat not in rates:
+                continue
+            w = ROS_BLEND_WEIGHTS.get(system, 0.0)
+            vals = rates[cat]
+            mask = ~np.isnan(vals)
+            num += np.where(mask, vals, 0.0) * w
+            den += mask.astype(float) * w
+            cnt += mask.astype(float)
+            # Per-system projection in remaining-season units (for dispersion)
+            scaled_arrays.append(vals * vol if cat in count_cats else vals)
+        with np.errstate(invalid="ignore"):
+            rate_blend = np.where(den > 0, num / np.maximum(den, 1e-12), np.nan)
+        blended[cat] = rate_blend * vol if cat in count_cats else rate_blend
+        counts[cat] = cnt
+        per_sys_scaled[cat] = scaled_arrays
+
+    # Cross-system dispersion in remaining-season stat units (defect 7b),
+    # NaN-aware over covering systems only (defect 7c).
+    for cat in count_cats + rate_cats:
+        out[f"_xsys_sd_{cat}"] = _xsys_sd_covered(per_sys_scaled.get(cat, []))
+
+    # Systems covering each player: max per-stat coverage count
+    if counts:
+        out["_n_systems"] = (
+            np.nanmax(np.column_stack(list(counts.values())), axis=1).astype(int)
+        )
+    else:
+        out["_n_systems"] = 1
+
+    return out, blended, counts, vol
+
+
 def _true_ros_batting() -> pd.DataFrame:
     """
-    Rest-of-season batting projection for the YTD+ROS season blend.
+    Rest-of-season batting projection for the YTD+ROS season blend and the
+    in-season Monte Carlo forecast.
 
-    Uses **Steamer ROS only**: it is the one genuinely rest-of-season,
-    injury-aware system available via the Fangraphs API. The other "ROS"
-    feeds (zipsdc, fangraphsdc) actually return full-season lines, so blending
-    them in re-inflates remaining playing time to a full season and makes the
-    season blend double-count YTD. Falls back to the multi-system ROS blend
-    only if Steamer ROS is missing.
+    Volume backbone: **Steamer ROS** — the one genuinely rest-of-season,
+    injury-aware feed available via the Fangraphs API. The other "ROS" feeds
+    (zipsdc, fangraphsdc) return FULL-SEASON-shaped lines, so their playing
+    time is unusable; blending their volumes re-inflates the remaining season
+    and double-counts YTD. Their RATES are still informative, so this
+    function blends per-PA rates across all covering systems (ROS weights
+    renormalized by coverage) and scales the blend to Steamer's remaining PA.
+    AVG recombines from blended components (H = AVG_blend x AB_blend, with
+    AB = ab_rate_blend x Steamer PA). See _blend_ros_rates for details.
+
+    Also emits _xsys_sd_{hr,r,rbi,sb,avg} (cross-system disagreement scaled
+    to Steamer remaining volume, NaN when <2 systems cover) and _n_systems.
+    Falls back to the volume-based multi-system ROS blend only if Steamer
+    ROS is missing entirely.
     """
     _refresh_steamer_ros_if_stale()
     try:
         steamer = load_ros_batting_projections("steamer_ros")
-        # Return Steamer's own remaining playing time as-is. Do NOT apply the
-        # ROS PA adjustment — it rescales PA toward full-season Depth Charts,
-        # which is the inflation we are trying to avoid.
-        if steamer is not None and not steamer.empty and "pa" in steamer.columns:
-            return steamer
     except Exception as exc:
         warnings.warn(f"[projections] Steamer ROS batting unavailable: {exc}", stacklevel=2)
-    return get_blended_batting_ros()
+        steamer = None
+    if steamer is None or steamer.empty or "pa" not in steamer.columns:
+        return get_blended_batting_ros()
+
+    # Keep Steamer's own remaining playing time as-is. Do NOT apply the
+    # ROS PA adjustment — it rescales PA toward full-season Depth Charts,
+    # which is the inflation we are trying to avoid.
+    try:
+        out, blended, counts, _vol = _blend_ros_rates(
+            steamer,
+            volume_col="pa",
+            count_cats=["hr", "r", "rbi", "sb", "bb", "so", "ab"],
+            rate_cats=["avg"],
+            loader=load_ros_batting_projections,
+        )
+
+        def _overwrite(col: str, new_vals: np.ndarray, cond: np.ndarray):
+            orig = (
+                pd.to_numeric(out[col], errors="coerce").values
+                if col in out.columns
+                else np.full(len(out), np.nan)
+            )
+            out[col] = np.where(cond & ~np.isnan(new_vals), new_vals, orig)
+
+        # Overwrite only where >= 2 systems cover the stat; Steamer-only
+        # players keep their exact Steamer values.
+        for cat in ("hr", "r", "rbi", "sb", "bb", "so", "ab"):
+            _overwrite(cat, blended[cat], counts[cat] >= 2)
+        _overwrite("avg", blended["avg"], counts["avg"] >= 2)
+
+        # H recombines from blended components wherever AVG or AB moved
+        if "h" in out.columns and "avg" in out.columns and "ab" in out.columns:
+            moved = (counts["avg"] >= 2) | (counts["ab"] >= 2)
+            h_new = (
+                pd.to_numeric(out["avg"], errors="coerce").values
+                * pd.to_numeric(out["ab"], errors="coerce").values
+            )
+            _overwrite("h", h_new, moved)
+
+        return out
+    except Exception as exc:
+        warnings.warn(
+            f"[projections] ROS rate blend failed ({exc}); using Steamer ROS alone.",
+            stacklevel=2,
+        )
+        return steamer
 
 
 def get_season_blended_pitching(year: Optional[int] = None, force_actuals: bool = False) -> pd.DataFrame:
@@ -1510,16 +1812,63 @@ def get_season_blended_pitching(year: Optional[int] = None, force_actuals: bool 
 
 
 def _true_ros_pitching() -> pd.DataFrame:
-    """Rest-of-season pitching projection (Steamer ROS only). See
-    _true_ros_batting for why the other 'ROS' feeds are excluded."""
+    """
+    Rest-of-season pitching projection: Steamer ROS remaining IP as the
+    volume backbone, with per-IP RATES blended across all covering systems
+    (the zipsdc/fangraphsdc "ROS" feeds are full-season-shaped, so only
+    their rates are used). ERA and WHIP blend directly as rates; ER
+    recombines from blended components (ER = ERA_blend x IP / 9). Emits
+    _xsys_sd_{w,k,sv,era,whip} in remaining-season units plus _n_systems.
+    See _true_ros_batting and _blend_ros_rates for the full construction.
+    """
     _refresh_steamer_ros_if_stale()
     try:
         steamer = load_ros_pitching_projections("steamer_ros")
-        if steamer is not None and not steamer.empty and "ip" in steamer.columns:
-            return steamer
     except Exception as exc:
         warnings.warn(f"[projections] Steamer ROS pitching unavailable: {exc}", stacklevel=2)
-    return get_blended_pitching_ros()
+        steamer = None
+    if steamer is None or steamer.empty or "ip" not in steamer.columns:
+        return get_blended_pitching_ros()
+
+    try:
+        out, blended, counts, _vol = _blend_ros_rates(
+            steamer,
+            volume_col="ip",
+            count_cats=["w", "k", "sv", "hld", "bb"],
+            rate_cats=["era", "whip"],
+            loader=load_ros_pitching_projections,
+        )
+
+        def _overwrite(col: str, new_vals: np.ndarray, cond: np.ndarray):
+            orig = (
+                pd.to_numeric(out[col], errors="coerce").values
+                if col in out.columns
+                else np.full(len(out), np.nan)
+            )
+            out[col] = np.where(cond & ~np.isnan(new_vals), new_vals, orig)
+
+        # Overwrite only where >= 2 systems cover the stat; Steamer-only
+        # players keep their exact Steamer values.
+        for cat in ("w", "k", "sv", "hld", "bb"):
+            _overwrite(cat, blended[cat], counts[cat] >= 2)
+        for cat in ("era", "whip"):
+            _overwrite(cat, blended[cat], counts[cat] >= 2)
+
+        # ER recombines from blended components wherever ERA moved
+        if "er" in out.columns and "era" in out.columns:
+            ip_vals = pd.to_numeric(out["ip"], errors="coerce").values
+            er_new = (
+                pd.to_numeric(out["era"], errors="coerce").values * ip_vals / 9.0
+            )
+            _overwrite("er", er_new, counts["era"] >= 2)
+
+        return out
+    except Exception as exc:
+        warnings.warn(
+            f"[projections] ROS rate blend failed ({exc}); using Steamer ROS alone.",
+            stacklevel=2,
+        )
+        return steamer
 
 
 # ---------------------------------------------------------------------------

@@ -174,6 +174,104 @@ def _load_nfbc_adp_cache() -> pd.DataFrame:
         return pd.DataFrame()
 
 
+# Cache: year -> {normalized name: {"pa", "ip", "age"}} or None (files missing)
+_actuals_pt_cache: dict[int, Optional[dict]] = {}
+
+
+def _load_current_actuals_pt(year: Optional[int] = None) -> Optional[dict]:
+    """
+    Current-season MLB track record from data/actuals/{batting,pitching}_{year}.csv.
+
+    Returns {normalized name: {"pa": float, "ip": float, "age": float|None}}.
+    Returns None when NEITHER actuals file is readable, so callers can fall
+    back to the ADP-only call-up heuristic. Cached per year.
+    """
+    yr = int(year) if year else _date.today().year
+    if yr in _actuals_pt_cache:
+        return _actuals_pt_cache[yr]
+
+    out: dict = {}
+    loaded_any = False
+    for fname, vol_col, key in (
+        (f"batting_{yr}.csv",  "PA", "pa"),
+        (f"pitching_{yr}.csv", "IP", "ip"),
+    ):
+        path = DATA_DIR / "actuals" / fname
+        try:
+            df = pd.read_csv(
+                path, usecols=lambda c, v=vol_col: c in ("PlayerName", v, "Age")
+            )
+            loaded_any = True
+        except Exception:
+            continue
+        for _, row in df.iterrows():
+            name = _normalize_input_name(str(row.get("PlayerName", "")))
+            if not name:
+                continue
+            rec = out.setdefault(name, {"pa": 0.0, "ip": 0.0, "age": None})
+            vol = row.get(vol_col)
+            if pd.notna(vol):
+                rec[key] = max(rec[key], float(vol))
+            age = row.get("Age")
+            if rec["age"] is None and pd.notna(age):
+                rec["age"] = float(age)
+
+    result = out if loaded_any else None
+    _actuals_pt_cache[yr] = result
+    return result
+
+
+def _is_prospect_callup(
+    player_name: str,
+    nfbc_adp: Optional[float],
+    year: Optional[int] = None,
+) -> bool:
+    """
+    Detect a prospect call-up for the FAAB forecast (faab_forecast's
+    is_call_up gates comps and confidence labels).
+
+    Rule (July 2026 fix): a call-up requires BOTH market interest AND the
+    absence of an established MLB track record:
+      1. nfbc_adp < 300 (drafted in NFBC formats but on AYRL waivers), AND
+      2. current-season PA < 60 and IP < 20 (a player with substantial YTD
+         volume is an established major-leaguer, not a call-up), AND
+      3. age <= 26 when age is cheaply available (actuals CSV, else the IL
+         panel feature index); unknown age skips this condition.
+
+    The old ADP-only rule tagged any decent-ADP player as a call-up,
+    including veterans who were just dropped and are being re-bid. When the
+    actuals files are missing entirely, fall back to that old ADP-only rule
+    rather than silently suppressing the flag.
+    """
+    if nfbc_adp is None or nfbc_adp >= 300:
+        return False
+
+    pt = _load_current_actuals_pt(year)
+    if pt is None:
+        return True  # fallback: old ADP-only heuristic (no actuals on disk)
+
+    rec = pt.get(_normalize_input_name(player_name)) or {}
+    pa = float(rec.get("pa") or 0.0)
+    ip = float(rec.get("ip") or 0.0)
+    if pa >= 60 or ip >= 20:
+        return False  # established current-season track record
+
+    age = rec.get("age")
+    if age is None:
+        try:
+            import il_panel
+            feats = il_panel.player_feature_index().get(
+                il_panel._norm_name(player_name)
+            )
+            age = feats.get("age") if feats else None
+        except Exception:
+            age = None
+    if age is not None and pd.notna(age) and float(age) > 26:
+        return False  # low-PT veteran (dropped/injured), not a prospect
+
+    return True
+
+
 def _lookup_nfbc(player_name: str, adp_df: pd.DataFrame) -> tuple[Optional[float], Optional[float]]:
     """
     Look up a player's NFBC ADP and ownership %.
@@ -550,13 +648,31 @@ def evaluate_player(
         age          = None,  # age crosswalk not yet available; model handles None
     )
 
+    # ROS projections carry partial-season volumes; scale the PA/IP tier
+    # thresholds by the fraction of the season left so a July ROS line
+    # isn't judged against full-season cutoffs. Full-season evaluation
+    # measures the whole season (window 1.0).
+    season_frac = _season_fraction_remaining(year=year) if use_ros else 1.0
+
+    # Real-outcome IL probability over the same window, from the IL panel
+    # (injury_model.il_probability). Feeds the RESIDUAL injury discount in
+    # pa_confidence: only risk beyond the league-average durability that
+    # projections already embed reduces expected volume.
+    il_prob = None
+    try:
+        from injury_model import il_probability
+        il_prob = il_probability(
+            player_name,
+            side            = side,
+            window_fraction = season_frac,
+            position        = pos,
+        )
+    except Exception:
+        il_prob = None  # pa_confidence falls back to its risk-score residual
+
     # Playing time confidence (Phase 2 pa_confidence.py)
     try:
         from pa_confidence import assess_playing_time
-        # ROS projections carry partial-season volumes; scale the PA/IP tier
-        # thresholds by the fraction of the season left so a July ROS line
-        # isn't judged against full-season cutoffs.
-        season_frac = _season_fraction_remaining(year=year) if use_ros else 1.0
         pt_conf = assess_playing_time(
             side              = side,
             projected_pa      = pa if pa > 0 else None,
@@ -567,6 +683,7 @@ def evaluate_player(
             injury_risk_score = risk_score,
             position          = pos,
             season_fraction_remaining = season_frac,
+            il_prob           = il_prob,
         )
         adj_pa  = pt_conf.adjusted_pa
         adj_ip  = pt_conf.adjusted_ip
@@ -1258,13 +1375,10 @@ def evaluate_move(
             from faab_forecast import faab_forecast as _faab_forecast
             from bid_history import _position_tier, _is_closer, week_of_season
             pos_raw = str((p_in.raw_projection or {}).get("position", ""))
-            # Auto-detect call-up: ADP inside draft range suggests the player
-            # was drafted in other formats but available on AYRL waivers,
-            # typically a prospect promotion.
-            is_callup = (
-                p_in.nfbc_adp is not None
-                and p_in.nfbc_adp < 300
-            )
+            # Auto-detect call-up: market interest (NFBC ADP inside draft
+            # range) AND no established current-season MLB track record.
+            # See _is_prospect_callup for the full rule and fallback.
+            is_callup = _is_prospect_callup(p_in.name, p_in.nfbc_adp, year=year)
             _today = _date.today()
             faab_fc = _faab_forecast(
                 player_name=p_in.name,

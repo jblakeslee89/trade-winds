@@ -1,0 +1,10 @@
+{
+  "_comment_1": "CBS roster name -> Fangraphs projection player_name.",
+  "_comment_2": "Keys are player names exactly as the CBS scrape spells them (the '(Batter)'/'(Pitcher)' qualifier may be omitted). Values are the player_name used in the Fangraphs projection frames.",
+  "_comment_3": "Lookup is case- and accent-insensitive on both sides. Keys starting with an underscore are ignored.",
+  "_comment_4": "Edit this file when the forecast reports an unmatched roster player, then re-run the forecast.",
+  "Hao Yu Lee": "Hao-Yu Lee",
+  "Mike Soroka": "Michael Soroka",
+  "J.J. Bleday": "JJ Bleday",
+  "Louie Varland": "Louis Varland"
+}

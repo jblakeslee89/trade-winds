@@ -25,9 +25,12 @@ Output is a PAConfidence dataclass with:
   - confidence_score: float 0-100
   - factors: list of human-readable strings explaining the rating
 
-The adjusted PA/IP feeds into the SGP delta calculation so that a player
-with "High" injury risk doesn't show 600 PA of SGP value when they're
-likely to miss 6 weeks.
+The adjusted PA/IP feeds into the SGP delta calculation.
+
+The injury discount is RESIDUAL (July 2026 fix): projections already embed
+league-average durability, so only the excess IL-event probability beyond
+the league baseline reduces expected volume, capped at ~10%. See
+residual_injury_discount() for the formula and rationale.
 """
 
 from __future__ import annotations
@@ -84,27 +87,98 @@ _BAT_ORDER_PA_DISCOUNT: dict[int, float] = {
     9: 0.75,  # pitcher slot or back-end catcher
 }
 
-# Injury risk discount: scale projected PA/IP down based on risk score
-def _injury_pa_discount(risk_score: float) -> float:
-    """
-    Return a [0.65, 1.0] multiplier for projected PA/IP based on injury risk.
+# ---------------------------------------------------------------------------
+# Injury volume discount — RESIDUAL model (July 2026 double-discount fix)
+# ---------------------------------------------------------------------------
+#
+# ATC/Steamer/ZiPS playing-time projections already embed league-average
+# durability: a fragile player projects 480 PA rather than 620 partly
+# because expected missed time is priced in. The old flat risk-score
+# discount (up to 35%) shaved projected volume a SECOND time, so a
+# two-stint veteran was penalized twice. The residual model discounts only
+# the risk BEYOND the league-average expectation that projections already
+# carry:
+#
+#   expected_excess_miss = max(0, p_event - p_baseline) * E[missed_frac | event]
+#   discount             = min(cap, expected_excess_miss)
+#
+# where p_event comes from injury_model.il_probability() (real 2021-2026
+# IL outcomes) and p_baseline is the league-average IL-event probability
+# for the same window (IL panel base rate ~0.43 per full season, rescaled
+# with the same constant-hazard identity p_w = 1 - (1 - p) ** w that
+# il_probability uses). A clean-history player sits at or below baseline
+# and gets ~zero discount; a two-stint pitcher gets a small single-digit
+# haircut instead of up to 35%.
 
-    Risk 0-2:  no discount
-    Risk 3-4:  ~5% discount
-    Risk 5-6:  ~12% discount
-    Risk 7-8:  ~22% discount
-    Risk 9-10: ~35% discount
+# League-average P(IL event) over a FULL season. Fallback when the IL
+# panel artifact is unavailable; matches the July 2026 panel base rate.
+_LEAGUE_BASE_P_SEASON = 0.43
+
+# Cap on the residual volume discount (modest by design: the projections
+# carry most of the durability signal; this only prices the excess).
+_INJURY_DISCOUNT_CAP = 0.10
+
+_base_rate_cache: list = []   # memoized [float] once looked up
+
+
+def _league_base_p_season() -> float:
+    """IL panel base rate if the artifact is readable, else the constant."""
+    if not _base_rate_cache:
+        rate = _LEAGUE_BASE_P_SEASON
+        try:
+            import il_panel
+            artifact = il_panel.load_artifact() or {}
+            rate = float(artifact.get("base_rate") or _LEAGUE_BASE_P_SEASON)
+        except Exception:
+            pass
+        _base_rate_cache.append(rate)
+    return _base_rate_cache[0]
+
+
+def residual_injury_discount(
+    p_event:           Optional[float],
+    missed_frac_mean:  Optional[float],
+    window_fraction:   float           = 1.0,
+    p_baseline_season: Optional[float] = None,
+    cap:               float           = _INJURY_DISCOUNT_CAP,
+) -> float:
     """
-    if risk_score < 2.5:
-        return 1.00
-    elif risk_score < 4.5:
-        return 0.95
-    elif risk_score < 6.5:
-        return 0.88
-    elif risk_score < 8.0:
-        return 0.78
-    else:
-        return 0.65
+    Return a [1 - cap, 1.0] multiplier for projected PA/IP.
+
+    Args:
+        p_event:           P(IL event over the window) for THIS player,
+                           e.g. il_probability(...)["p_event_ros"].
+        missed_frac_mean:  E[fraction of the window missed | IL event],
+                           e.g. il_probability(...)["missed_frac_dist"]["mean"].
+        window_fraction:   remaining share of the season the projection
+                           covers (must match the window p_event was
+                           computed for).
+        p_baseline_season: league-average full-season event probability.
+                           None -> IL panel base rate (fallback 0.43).
+        cap:               maximum volume discount.
+
+    Only the excess probability above the window-scaled baseline reduces
+    expected playing time (see module comment above). Missing inputs
+    return 1.0 (no discount) — never guess a haircut.
+    """
+    if p_event is None or missed_frac_mean is None:
+        return 1.0
+    base = p_baseline_season if p_baseline_season is not None else _league_base_p_season()
+    w = max(0.0, min(1.0, float(window_fraction)))
+    p_base_window = 1.0 - (1.0 - float(base)) ** w
+    excess = max(0.0, float(p_event) - p_base_window)
+    return 1.0 - min(float(cap), excess * float(missed_frac_mean))
+
+
+def _injury_discount_fallback(risk_score: float, cap: float = _INJURY_DISCOUNT_CAP) -> float:
+    """
+    Residual-style discount when the caller has no il_probability() output,
+    only the 0-10 GBM risk score. A score of ~4 is treated as the
+    league-average risk that projections already price; only the excess
+    above it discounts volume, at 1.5%/point, capped. Risk 10 -> ~9%,
+    risk 6 -> 3%, risk <= 4 -> 0%.
+    """
+    return 1.0 - min(float(cap), max(0.0, float(risk_score) - 4.0) * 0.015)
 
 
 # ---------------------------------------------------------------------------
@@ -118,6 +192,7 @@ def assess_batter_confidence(
     injury_risk_score: float          = 3.0,
     position:         Optional[str]   = None,
     season_fraction_remaining: float  = 1.0,
+    il_prob:          Optional[dict]  = None,
 ) -> PAConfidence:
     """
     Assess playing time confidence for a hitter.
@@ -132,6 +207,12 @@ def assess_batter_confidence(
                           season). Scales the absolute PA tier thresholds so
                           ROS projections (e.g. 280 PA in July) tier the same
                           as the equivalent full-season pace.
+        il_prob:          Optional injury_model.il_probability() dict for this
+                          player (keys "p_event_ros", "missed_frac_dist"). When
+                          provided, the injury volume discount is the RESIDUAL
+                          excess-risk discount (see residual_injury_discount);
+                          when absent, a risk-score fallback with the same cap
+                          is used.
 
     Returns:
         PAConfidence for a batter.
@@ -201,12 +282,33 @@ def assess_batter_confidence(
             score -= 10.0
             factors.append(f"Low lineup slot (avg {avg_bat_order:.1f}): platoon/bench risk")
 
-    # 4. Injury risk discount
-    inj_discount = _injury_pa_discount(injury_risk_score)
+    # 4. Injury risk: residual volume discount (excess over league-average
+    # durability only; projections already price the average — see
+    # residual_injury_discount).
+    if il_prob and il_prob.get("p_event_ros") is not None:
+        inj_discount = residual_injury_discount(
+            p_event          = il_prob.get("p_event_ros"),
+            missed_frac_mean = (il_prob.get("missed_frac_dist") or {}).get("mean"),
+            window_fraction  = frac,
+        )
+    else:
+        inj_discount = _injury_discount_fallback(injury_risk_score)
     if inj_discount < 1.0:
-        pct_lost = round((1.0 - inj_discount) * 100)
-        factors.append(f"Injury risk ({injury_risk_score:.1f}/10): ~{pct_lost}% PA discount applied")
+        pct_lost = round((1.0 - inj_discount) * 100, 1)
+        factors.append(
+            f"Injury risk ({injury_risk_score:.1f}/10): ~{pct_lost}% excess-risk "
+            "PA discount (average durability already in projections)"
+        )
         score -= (1.0 - inj_discount) * 60  # scale to score points
+    elif injury_risk_score >= 6.5:
+        # Elevated risk with no excess volume haircut is still information:
+        # keep the warning visible without double-counting the stats.
+        factors.append(
+            f"Injury risk ({injury_risk_score:.1f}/10) elevated; projections "
+            "already price average durability"
+        )
+    if injury_risk_score >= 6.5:
+        score -= 6.0
     adjusted_pa *= inj_discount
 
     # 5. Catcher PA note
@@ -246,6 +348,7 @@ def assess_pitcher_confidence(
     injury_risk_score: float          = 4.0,
     position:         Optional[str]   = None,
     season_fraction_remaining: float  = 1.0,
+    il_prob:          Optional[dict]  = None,
 ) -> PAConfidence:
     """
     Assess playing time confidence for a pitcher.
@@ -261,6 +364,12 @@ def assess_pitcher_confidence(
                           season). Scales the absolute IP tier thresholds so
                           ROS projections (e.g. 90 IP in July) tier the same
                           as the equivalent full-season pace.
+        il_prob:          Optional injury_model.il_probability() dict for this
+                          player (keys "p_event_ros", "missed_frac_dist"). When
+                          provided, the injury volume discount is the RESIDUAL
+                          excess-risk discount (see residual_injury_discount);
+                          when absent, a risk-score fallback with the same cap
+                          is used.
 
     Returns:
         PAConfidence for a pitcher.
@@ -343,14 +452,31 @@ def assess_pitcher_confidence(
                 "rotation uncertainty"
             )
 
-    # 4. Injury risk
-    inj_discount = _injury_pa_discount(injury_risk_score)
+    # 4. Injury risk: residual volume discount (excess over league-average
+    # durability only; projections already price the average — see
+    # residual_injury_discount).
+    if il_prob and il_prob.get("p_event_ros") is not None:
+        inj_discount = residual_injury_discount(
+            p_event          = il_prob.get("p_event_ros"),
+            missed_frac_mean = (il_prob.get("missed_frac_dist") or {}).get("mean"),
+            window_fraction  = frac,
+        )
+    else:
+        inj_discount = _injury_discount_fallback(injury_risk_score)
     if inj_discount < 1.0:
-        pct_lost = round((1.0 - inj_discount) * 100)
+        pct_lost = round((1.0 - inj_discount) * 100, 1)
         factors.append(
-            f"Injury risk ({injury_risk_score:.1f}/10): ~{pct_lost}% IP discount applied"
+            f"Injury risk ({injury_risk_score:.1f}/10): ~{pct_lost}% excess-risk "
+            "IP discount (average durability already in projections)"
         )
         score -= (1.0 - inj_discount) * 60
+    elif injury_risk_score >= 6.5:
+        factors.append(
+            f"Injury risk ({injury_risk_score:.1f}/10) elevated; projections "
+            "already price average durability"
+        )
+    if injury_risk_score >= 6.5:
+        score -= 6.0
     adjusted_ip *= inj_discount
 
     # 5. RP volatility penalty (RPs lose saves/holds roles mid-season more often)
@@ -405,6 +531,7 @@ def assess_playing_time(
     injury_risk_score: float          = 3.0,
     position:         Optional[str]   = None,
     season_fraction_remaining: float  = 1.0,
+    il_prob:          Optional[dict]  = None,
 ) -> PAConfidence:
     """
     Route to the appropriate confidence assessor based on side.
@@ -414,6 +541,8 @@ def assess_playing_time(
         season_fraction_remaining: fraction of the MLB season left (1.0 =
             full season). Pass < 1.0 when projected_pa/projected_ip are
             rest-of-season projections so volume tiers scale accordingly.
+        il_prob: optional injury_model.il_probability() dict; enables the
+            residual excess-risk injury discount (see residual_injury_discount).
         (all others match the respective assessor args)
 
     Returns:
@@ -426,6 +555,7 @@ def assess_playing_time(
             injury_risk_score = injury_risk_score,
             position          = position,
             season_fraction_remaining = season_fraction_remaining,
+            il_prob           = il_prob,
         )
     else:
         return assess_pitcher_confidence(
@@ -435,6 +565,7 @@ def assess_playing_time(
             injury_risk_score = injury_risk_score,
             position          = position,
             season_fraction_remaining = season_fraction_remaining,
+            il_prob           = il_prob,
         )
 
 

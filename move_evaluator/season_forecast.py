@@ -307,7 +307,10 @@ def list_roster_players(rosters: dict[str, list[str]]) -> list[str]:
 def _clean_name(s: str) -> str:
     import unicodedata
     nfkd = unicodedata.normalize("NFKD", str(s))
-    return nfkd.encode("ascii", errors="ignore").decode("ascii").lower().strip()
+    flat = nfkd.encode("ascii", errors="ignore").decode("ascii").lower().strip()
+    # Collapse internal whitespace runs: Fangraphs occasionally double-spaces
+    # a name ("Hao-Yu  Lee") and the CBS side never does.
+    return " ".join(flat.split())
 
 
 def _strip_cbs_qualifiers(name: str) -> str:
@@ -320,10 +323,167 @@ def _strip_cbs_qualifiers(name: str) -> str:
     return re.sub(r"\s*\(.*?\)\s*$", "", name).strip()
 
 
+# ── Alias map (data/player_aliases.json) ─────────────────────────────────────
+
+ALIAS_PATH = DATA_DIR / "player_aliases.json"
+_ALIAS_CACHE: Optional[tuple[Optional[float], dict[str, str]]] = None
+
+
+def load_player_aliases() -> dict[str, str]:
+    """
+    Load the CBS-to-Fangraphs alias map from data/player_aliases.json.
+
+    File format: a flat JSON object mapping the CBS roster name exactly as
+    scraped (the "(Batter)"/"(Pitcher)" qualifier may be omitted) to the
+    player_name used in the Fangraphs projection frames, e.g.
+
+        {"Mike Soroka": "Michael Soroka",
+         "J.J. Bleday": "JJ Bleday"}
+
+    Keys starting with "_" are treated as comments and ignored. Lookup is
+    case- and accent-insensitive on both sides (keys are normalized through
+    _clean_name here; the value is normalized at match time). The map is
+    consulted BEFORE any name matching, so it can also redirect a name that
+    would otherwise match the wrong player. Cached by file mtime, so edits
+    are picked up without restarting the dashboard.
+
+    Returns {cleaned_cbs_name: fangraphs_player_name}; empty if the file is
+    missing or unreadable.
+    """
+    global _ALIAS_CACHE
+    try:
+        mtime = ALIAS_PATH.stat().st_mtime
+    except OSError:
+        mtime = None
+    if _ALIAS_CACHE is not None and _ALIAS_CACHE[0] == mtime:
+        return _ALIAS_CACHE[1]
+
+    aliases: dict[str, str] = {}
+    if mtime is not None:
+        try:
+            raw = json.loads(ALIAS_PATH.read_text())
+            for k, v in raw.items():
+                if isinstance(k, str) and isinstance(v, str) and not k.startswith("_"):
+                    aliases[_clean_name(_strip_cbs_qualifiers(k))] = v
+        except Exception as exc:
+            warnings.warn(f"[forecast] Failed to read {ALIAS_PATH.name}: {exc}",
+                          stacklevel=2)
+    _ALIAS_CACHE = (mtime, aliases)
+    return aliases
+
+
+# ── Precomputed cleaned-name keys per projection frame ───────────────────────
+# _match_player used to recompute df["player_name"].apply(_clean_name) for
+# every roster player (~350 players x 2 frames of ~5k rows); this cache
+# computes the keys once per frame and adds an O(1) exact-match index.
+
+_MATCH_INDEX_CACHE: dict[int, tuple] = {}
+_MATCH_INDEX_CACHE_MAX = 8
+
+
+def _frame_match_index(df: pd.DataFrame) -> tuple[pd.Series, dict[str, list]]:
+    """
+    Return (keys, exact_index) for a projection frame, cached per frame:
+      keys        -- Series of _clean_name(player_name), aligned to df.index
+      exact_index -- {cleaned_name: [df index labels]} for O(1) exact lookup
+    """
+    ent = _MATCH_INDEX_CACHE.get(id(df))
+    if ent is not None and ent[0] is df and len(ent[1]) == len(df):
+        return ent[1], ent[2]
+
+    keys = df["player_name"].map(_clean_name)
+    exact_index: dict[str, list] = {}
+    for lbl, k in keys.items():
+        exact_index.setdefault(k, []).append(lbl)
+
+    if len(_MATCH_INDEX_CACHE) >= _MATCH_INDEX_CACHE_MAX:
+        _MATCH_INDEX_CACHE.clear()
+    # Holding a reference to df prevents id() reuse from aliasing the cache.
+    _MATCH_INDEX_CACHE[id(df)] = (df, keys, exact_index)
+    return keys, exact_index
+
+
+# ── Duplicate-name disambiguation ────────────────────────────────────────────
+
+# CBS team abbreviation -> Fangraphs abbreviation (only the ones that differ).
+_CBS_TO_FG_TEAM = {
+    "SD": "SDP", "TB": "TBR", "SF": "SFG", "KC": "KCR",
+    "WAS": "WSN", "WSH": "WSN", "CWS": "CHW", "AZ": "ARI",
+}
+
+
+def _team_hint_match(proj_team, hint_team: str) -> bool:
+    """True when a projection row's MLB team matches the CBS team hint."""
+    if proj_team is None or not hint_team:
+        return False
+    p = str(proj_team).upper().strip()
+    h = str(hint_team).upper().strip()
+    h = _CBS_TO_FG_TEAM.get(h, h)
+    if not p or not h:
+        return False
+    return p == h or (len(h) >= 2 and p.startswith(h)) or (len(p) >= 2 and h.startswith(p))
+
+
+def _disambiguate_exact(
+    df: pd.DataFrame,
+    labels: list,
+    side: str,
+    display_name: str,
+    mlb_team: Optional[str] = None,
+) -> dict:
+    """
+    Pick deterministically among multiple projection rows that share the same
+    cleaned name (true duplicates like the two Luis Garcias or the two Max
+    Muncys).
+
+    Policy:
+      1. If a CBS mlb_team hint is available and it isolates exactly one row,
+         use that row (silent -- this is a positive identification).
+      2. Otherwise take the highest projected PA (batting) / IP (pitching)
+         among the remaining candidates and WARN, naming the ambiguity. The
+         volume tie-break favors the established major leaguer over the
+         same-named prospect, which is right far more often than a coin flip,
+         but it is still a guess -- hence the warning.
+    """
+    sub = df.loc[labels]
+
+    if mlb_team and "team" in sub.columns:
+        mask = sub["team"].map(lambda t: _team_hint_match(t, mlb_team))
+        if int(mask.sum()) == 1:
+            return sub[mask].iloc[0].to_dict()
+        if int(mask.sum()) > 1:
+            sub = sub[mask]
+
+    vol_col = "pa" if side == "batting" else "ip"
+    if vol_col in sub.columns:
+        vols = pd.to_numeric(sub[vol_col], errors="coerce").fillna(0.0)
+    else:
+        vols = pd.Series(0.0, index=sub.index)
+    pick = vols.idxmax()
+
+    cands = "; ".join(
+        f"{r.get('player_name')} ({r.get('team', '?')}, "
+        f"{vols.get(i, 0.0):.0f} {vol_col.upper()})"
+        for i, r in sub.iterrows()
+    )
+    chosen = df.loc[pick]
+    warnings.warn(
+        f"[forecast] Ambiguous player name '{display_name}' matches "
+        f"{len(sub)} {side} projection rows [{cands}]; using "
+        f"{chosen.get('player_name')} ({chosen.get('team', '?')}) by highest "
+        f"{vol_col.upper()}. Disambiguate via the CBS team hint or "
+        f"data/player_aliases.json if this is wrong.",
+        stacklevel=2,
+    )
+    return chosen.to_dict()
+
+
 def _match_player(
     name: str,
     batting_df: pd.DataFrame,
     pitching_df: pd.DataFrame,
+    position: Optional[str] = None,
+    mlb_team: Optional[str] = None,
 ) -> tuple[Optional[dict], str]:
     """
     Find a player's projected season stats in batting or pitching DataFrame.
@@ -331,8 +491,27 @@ def _match_player(
     Handles CBS name quirks:
       - "(Batter)" / "(Pitcher)" qualifiers (Ohtani dual entity)
       - Stripped suffixes like "Jr." (Bobby Witt vs Bobby Witt Jr.)
+      - Renames/nicknames via data/player_aliases.json (consulted first;
+        see load_player_aliases for the file format)
 
-    For "(Batter)" qualifier, search batting first; for "(Pitcher)", pitching first.
+    Match sequence:
+      0. Alias map redirect (CBS name -> Fangraphs name)
+      1. Exact cleaned-name match, both frames in search order. Multiple rows
+         sharing the name are disambiguated deterministically (CBS mlb_team
+         hint, then highest PA/IP with a warning -- see _disambiguate_exact).
+      2. Substring fallback, accepted only when UNIQUE within the first frame
+         that has any candidate. Multiple candidates mean the name is
+         ambiguous and the player is reported unmatched instead of silently
+         taking the first row.
+
+    Search order: pitching first for a "(Pitcher)" qualifier or a
+    pitcher-only CBS position hint ("P", "SP", "RP"); batting first otherwise.
+
+    Args:
+        position: optional CBS position string (e.g. "2B,OF", "P") used to
+                  pick the frame search order.
+        mlb_team: optional CBS MLB team abbreviation used to disambiguate
+                  duplicate names.
 
     Returns:
         (row_dict, side) where side is 'batting' or 'pitching', or (None, '')
@@ -341,29 +520,111 @@ def _match_player(
     bare_name = _strip_cbs_qualifiers(name)
     key = _clean_name(bare_name)
 
-    # Choose search order based on CBS qualifier
-    if "(pitcher)" in raw_lower:
+    # Alias map first: it can both rescue an unmatched name and redirect one
+    # that would otherwise hit the wrong player.
+    alias_target = load_player_aliases().get(key)
+    if alias_target:
+        key = _clean_name(alias_target)
+
+    # Choose search order from the CBS qualifier, then the position hint.
+    pos_tokens = [t.strip().upper() for t in str(position or "").split(",") if t.strip()]
+    pitcher_hint = bool(pos_tokens) and all(t in ("P", "SP", "RP") for t in pos_tokens)
+    if "(pitcher)" in raw_lower or ("(batter)" not in raw_lower and pitcher_hint):
         search_order = ((pitching_df, "pitching"), (batting_df, "batting"))
     else:
         search_order = ((batting_df, "batting"), (pitching_df, "pitching"))
 
-    for df, side in search_order:
-        if df.empty or "player_name" not in df.columns:
-            continue
-        df_keys = df["player_name"].apply(_clean_name)
-        # Exact match
-        exact = df[df_keys == key]
-        if not exact.empty:
-            return exact.iloc[0].to_dict(), side
-        # Partial: projection name contains our search key
-        partial = df[df_keys.str.contains(key, na=False)]
-        if not partial.empty:
-            return partial.iloc[0].to_dict(), side
-        # Reverse partial: our key contains projection name
-        for idx, proj_key in df_keys.items():
-            if proj_key and proj_key in key:
-                return df.loc[idx].to_dict(), side
+    frames = [(df, side) for df, side in search_order
+              if not df.empty and "player_name" in df.columns]
+
+    # Tier 1: exact cleaned-name match (checked in both frames before any
+    # fuzzy tier, so an exact hit in the second frame beats a substring hit
+    # in the first).
+    for df, side in frames:
+        _, exact_index = _frame_match_index(df)
+        labels = exact_index.get(key)
+        if labels:
+            if len(labels) == 1:
+                return df.loc[labels[0]].to_dict(), side
+            return _disambiguate_exact(df, labels, side, name, mlb_team), side
+
+    # Tier 2: substring fallback, unique matches only.
+    if key:
+        import re
+        pat = re.escape(key)
+        for df, side in frames:
+            keys, _ = _frame_match_index(df)
+            fwd = list(df.index[keys.str.contains(pat, na=False)])
+            rev = [lbl for lbl, pk in keys.items() if pk and pk in key]
+            cands = list(dict.fromkeys(fwd + rev))
+            if not cands:
+                continue
+            if len(cands) == 1:
+                return df.loc[cands[0]].to_dict(), side
+            names = ", ".join(
+                f"{df.loc[lbl].get('player_name')} ({df.loc[lbl].get('team', '?')})"
+                for lbl in cands[:6]
+            ) + ("..." if len(cands) > 6 else "")
+            warnings.warn(
+                f"[forecast] '{name}' has {len(cands)} partial {side} matches "
+                f"[{names}]; treating as UNMATCHED rather than guessing. "
+                f"Add the correct mapping to data/player_aliases.json.",
+                stacklevel=2,
+            )
+            return None, ""
+
     return None, ""
+
+
+def _side_hint(name: str, position: Optional[str] = None) -> str:
+    """Best guess at a player's side for unmatched-player reporting."""
+    raw_lower = str(name).lower()
+    if "(pitcher)" in raw_lower:
+        return "pitching"
+    if "(batter)" in raw_lower:
+        return "batting"
+    pos_tokens = [t.strip().upper() for t in str(position or "").split(",") if t.strip()]
+    if pos_tokens:
+        if all(t in ("P", "SP", "RP") for t in pos_tokens):
+            return "pitching"
+        return "batting"
+    return "unknown"
+
+
+def load_roster_hints(year: int) -> dict[tuple[str, str], dict]:
+    """
+    Position/MLB-team hints from the live CBS roster scrape
+    (rosters_{year}.json), keyed by (fantasy_team, cleaned player name).
+
+    The fantasy_rosters file only keeps names, but the scrape also carries
+    each player's CBS position and MLB team; _match_player uses those to pick
+    the right frame and to disambiguate duplicate names (the two Max Muncys
+    are rostered on DIFFERENT fantasy teams, so the key includes the team).
+    Returns {} when no scrape exists.
+    """
+    sp = scrape_roster_path(year)
+    if not sp.exists():
+        return {}
+    try:
+        scrape = json.loads(sp.read_text())
+    except Exception:
+        return {}
+
+    hints: dict[tuple[str, str], dict] = {}
+    for team, players in scrape.items():
+        if not isinstance(players, list):
+            continue
+        for p in players:
+            if not isinstance(p, dict):
+                continue
+            nm = p.get("player_name") or p.get("name")
+            if not nm:
+                continue
+            hints[(team, _clean_name(_strip_cbs_qualifiers(nm)))] = {
+                "position": p.get("position"),
+                "mlb_team": p.get("mlb_team"),
+            }
+    return hints
 
 
 # ---------------------------------------------------------------------------
@@ -499,9 +760,10 @@ def compute_replacement_rates(
     def _pool(df: pd.DataFrame, side: str, n_keep: int) -> list[dict]:
         if df.empty or "player_name" not in df.columns:
             return []
+        keys, _ = _frame_match_index(df)
         cands = []
-        for _, row in df.iterrows():
-            if _clean_name(row.get("player_name", "")) in rostered:
+        for idx, row in df.iterrows():
+            if keys.get(idx, "") in rostered:
                 continue
             line = _player_line(row, side)
             vol = line.get("ab", 0.0) if side == "batting" else line.get("ip", 0.0)
@@ -551,6 +813,8 @@ def build_team_stat_lines(
     include_injuries:       bool = True,
     injury_window_fraction: Optional[float] = None,
     injury_comp_share:      float = 1.0,
+    roster_hints:  Optional[dict[tuple[str, str], dict]] = None,
+    unmatched_out: Optional[list[tuple[str, str, str]]] = None,
 ) -> dict[str, dict]:
     """
     Aggregate projected season stats per fantasy team over each team's best
@@ -580,7 +844,19 @@ def build_team_stat_lines(
     `_inj_mf_q` (missed-fraction quantile grids). simulate_forecast_standings
     consumes these; the deterministic table ignores them.
 
-    Returns {team_name: {stat: value, ...}}; missing players are warned once.
+    Matching hints and diagnostics:
+      roster_hints  -- optional {(fantasy_team, cleaned player name):
+                       {"position", "mlb_team"}} map (see load_roster_hints);
+                       used to pick the frame search order and to
+                       disambiguate duplicate names.
+      unmatched_out -- optional list; every player that could not be matched
+                       to a projection row is appended as a
+                       (fantasy_team, player_name, side_hint) triple so
+                       callers can surface the undercount instead of relying
+                       on the console warning.
+
+    Returns {team_name: {stat: value, ...}}; missing players are warned once
+    and reported through unmatched_out.
     """
     # Active-lineup caps from league config (override via args for testing).
     if bat_spots is None or pit_spots is None:
@@ -619,16 +895,23 @@ def build_team_stat_lines(
             _il_prob = None
 
     team_stats: dict[str, dict] = {}
-    unmatched: list[str] = []
+    unmatched: list[tuple[str, str, str]] = []
+    roster_hints = roster_hints or {}
 
     for team, players in rosters.items():
         hitters: list[dict] = []
         pitchers: list[dict] = []
 
         for player_name in players:
-            row, side = _match_player(player_name, batting_df, pitching_df)
+            hint = roster_hints.get(
+                (team, _clean_name(_strip_cbs_qualifiers(player_name)))) or {}
+            row, side = _match_player(
+                player_name, batting_df, pitching_df,
+                position=hint.get("position"), mlb_team=hint.get("mlb_team"),
+            )
             if row is None:
-                unmatched.append(f"{player_name} ({team})")
+                unmatched.append(
+                    (team, player_name, _side_hint(player_name, hint.get("position"))))
                 continue
             line = _player_line(row, side)
             line["_name"] = player_name
@@ -738,10 +1021,12 @@ def build_team_stat_lines(
     if unmatched:
         warnings.warn(
             f"[forecast] {len(unmatched)} players not found in projections: "
-            + ", ".join(unmatched[:10])
+            + ", ".join(f"{p} ({t})" for t, p, _ in unmatched[:10])
             + ("..." if len(unmatched) > 10 else ""),
             stacklevel=2,
         )
+    if unmatched_out is not None:
+        unmatched_out.extend(unmatched)
 
     return team_stats
 
@@ -1436,6 +1721,8 @@ def run_season_forecast(
     team_stats  = None
     batting_df  = pd.DataFrame()
     pitching_df = pd.DataFrame()
+    roster_hints = load_roster_hints(year)
+    unmatched: list[tuple[str, str, str]] = []
 
     # --- Preferred mode: rebase on actual team category totals -------------
     actual_cats = load_actual_team_categories(year)
@@ -1449,11 +1736,14 @@ def run_season_forecast(
             frac     = _season_elapsed_fraction(year)
             # ROS lines: the whole line is at risk (comp share 1.0) over the
             # remaining-season window.
+            unmatched.clear()
             ros_team = build_team_stat_lines(
                 rosters, batting_df, pitching_df,
                 include_injuries=injuries,
                 injury_window_fraction=max(1.0 - frac, 0.02),
                 injury_comp_share=1.0,
+                roster_hints=roster_hints,
+                unmatched_out=unmatched,
             )
             combined = combine_actual_and_ros(actual_cats, ros_team, frac)
             if combined is not None:
@@ -1477,11 +1767,14 @@ def run_season_forecast(
         # Full-season lines: only the remaining-season share of each player's
         # stats is exposed to a new injury, so comp share = window fraction.
         _remaining = max(1.0 - _season_elapsed_fraction(year), 0.02)
+        unmatched.clear()
         team_stats  = build_team_stat_lines(
             rosters, batting_df, pitching_df,
             include_injuries=injuries,
             injury_window_fraction=_remaining,
             injury_comp_share=_remaining,
+            roster_hints=roster_hints,
+            unmatched_out=unmatched,
         )
 
     print(f"[forecast] Computing forecast standings (mode: {mode})...")
@@ -1502,6 +1795,9 @@ def run_season_forecast(
         "batting_players": len(batting_df) if not batting_df.empty else 0,
         "pitching_players": len(pitching_df) if not pitching_df.empty else 0,
         "generated_at":    datetime.now().isoformat(timespec="seconds"),
+        # (fantasy_team, player_name, side_hint) triples for roster players
+        # with no projection row; their stats are missing from team totals.
+        "unmatched_players": list(unmatched),
         "batting_source":  str(batting_df["_source"].iloc[0]) if (not batting_df.empty and "_source" in batting_df.columns) else "pre-season projections",
         "standings_file_age_hours":       _age_hours(HISTORY_DIR / f"standings_{year}.json"),
         "actuals_batting_age_hours":      _age_hours(DATA_DIR / "actuals" / f"batting_{year}.csv"),
