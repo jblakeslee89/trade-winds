@@ -186,5 +186,9 @@ if __name__ == "__main__":
     print(f"   Saved: {out}")
 
     import os
-    os.system(f'open "{out}"')
-    print("\nDone. The spreadsheet should open in Excel (or Numbers).")
+    # Set AYRL_NO_OPEN=1 to skip opening the sheet (headless/CI runs).
+    if os.environ.get("AYRL_NO_OPEN") != "1":
+        os.system(f'open "{out}"')
+        print("\nDone. The spreadsheet should open in Excel (or Numbers).")
+    else:
+        print("\nDone. (Excel-open step skipped: AYRL_NO_OPEN=1)")
