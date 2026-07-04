@@ -170,7 +170,68 @@ configuration, which is fine for overnight strategy sweeps.
   human reasons (keeper dynasties, tilt, friendship). Trade phase outputs are
   market maps, not predictions.
 
-## 8. Decision points for later
+## 8. The Ken Brief (communication layer)
+
+The ABM's user-facing product is a short weekly brief for Ken, written in
+plain league English. The math lives in the dashboard; the brief carries only
+decisions. This layer is part of the build, not an afterthought: the sim's
+outputs (threat list, option-value curve, robust-strategy comparison) map to
+fixed sentence templates so the brief generates itself.
+
+### 8.1 Hard rules for the generated text
+
+1. Every recommendation is one line: ACTION VERB + player + number + deadline.
+   "Bid 12 on Abner Uribe Monday." Never "consider" or "monitor."
+2. One reason per recommendation, in league terms, never model terms.
+   Say "three teams are within eight saves of us." Never "SV leverage is
+   GAINABLE with gap_up 0.7" or "EV +4.2 units."
+3. Confidence is a plain phrase from a fixed ladder:
+   "near lock" (>85% of sims) / "solid bet" (65-85) / "coin flip" (45-65) /
+   "long shot, cheap insurance" (<45 but low cost).
+4. Probabilities become natural frequencies when they must appear at all:
+   "in 8 of 10 ways the rest of the season plays out" not "80%".
+5. Robustness in one sentence pattern: "This helps whether the league gets
+   aggressive or sits on its hands." A strategy that is NOT robust gets:
+   "Only worth it if [named condition]; skip otherwise."
+6. The don'ts matter as much as the dos: every brief names at least one thing
+   NOT to do and why, in the same plain register ("Skip the hitter market;
+   our bats are maxed and a pickup would not move a single category").
+7. Length cap: five recommendations, one screen, no tables of numbers.
+8. Banned vocabulary in the brief: SGP, EV, units of value (FAAB units are
+   fine, they are league currency), quantile, p50, marginal, variance,
+   regret, Monte Carlo, model, simulation ("our numbers" is the approved
+   phrase), leverage class names, z-scores.
+
+### 8.2 Template skeleton
+
+```
+Subject: Trade Winds week of [date]
+
+Where we stand: [one sentence: rank, cushion in plain terms, trend].
+
+Do this Monday:
+1. [action + number + deadline]. [one plain reason]. [confidence phrase]
+2. ...
+
+Do NOT: [one named temptation to skip + reason].
+
+Watching: [top threat]. If [rival] gets [player], it costs us [plain
+consequence]. Worth outbidding up to [number].
+
+Budget check: we have [N] left; plan says hold [M] for [month/reason].
+```
+
+### 8.3 Mapping sim outputs to sentences
+
+| Sim output | Brief sentence pattern |
+|---|---|
+| Robust-strategy winner | "Do this Monday" items 1-2 |
+| Threat list top entry | the "Watching" paragraph |
+| FAAB option-value curve | the "Budget check" line |
+| Negative-EV categories (maxed) | the "Do NOT" line |
+| Adversarial P(1st) drift week over week | the "Where we stand" trend clause |
+
+## 9. Decision points for later
 
 - Whether phase 0 (factor exposure) changes P(1st) enough to matter before
   investing in agents.
