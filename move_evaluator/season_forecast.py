@@ -672,8 +672,11 @@ def _player_dispersion(row: dict, line: dict, side: str) -> dict:
         SD(WHIP*IP)  = SD(WHIP) * IP
     IP itself gets playing-time noise (there is no cross-system SD for IP).
 
-    Source per category: the blend's cross-system SD (_xsys_sd_{cat}) when it
-    is present and passes the contamination cap; otherwise the CV floor.
+    Source per category: the blend's cross-system SD (_xsys_sd_{cat}) treated
+    as a LOWER BOUND on uncertainty, never a replacement for the calibrated
+    floor. Projection systems share inputs and methods, so their agreement
+    understates true outcome variance; disagreement above the floor widens
+    the noise, agreement below it does not narrow it.
     Returns {"var": {stat: variance}, "used_xsys": bool}.
     """
     var: dict[str, float] = {}
@@ -681,12 +684,13 @@ def _player_dispersion(row: dict, line: dict, side: str) -> dict:
 
     def _sd_count(cat: str, val: float) -> float:
         nonlocal used_xsys
+        floor_sd = max(_SIM_CV_FLOOR * val, _SIM_SD_MIN_COUNT)
         xs = _xsys_sd(row, cat)
         if val > 0 and 0.0 < xs <= _SIM_XSYS_CAP_CV * val:
             used_xsys = True
-            return max(xs, _SIM_SD_MIN_COUNT)
+            return max(xs, floor_sd)
         if val > 0:
-            return max(_SIM_CV_FLOOR * val, _SIM_SD_MIN_COUNT)
+            return floor_sd
         return 0.0
 
     def _sd_rate(cat: str, cap: float, floor: float) -> float:
@@ -694,7 +698,7 @@ def _player_dispersion(row: dict, line: dict, side: str) -> dict:
         xs = _xsys_sd(row, cat)
         if 0.0 < xs <= cap:
             used_xsys = True
-            return xs
+            return max(xs, floor)
         return floor
 
     if side == "batting":
