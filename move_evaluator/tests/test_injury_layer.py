@@ -171,8 +171,11 @@ def test_certain_injury_contributes_exact_replacement_backfill():
     _attach_injuries(teams, {"Team 1": [star_h, star_p]}, mf_grid=ones)
 
     line = teams["Team 1"]
+    # factor_noise off: this test isolates the injury layer, and the
+    # league-offense factor would otherwise perturb the (fully unbanked)
+    # synthetic lines and break the constant-draws assertion.
     _, meta = sf.simulate_forecast_standings(
-        teams, n_draws=400, seed=5, return_draws=True)
+        teams, n_draws=400, seed=5, return_draws=True, factor_noise=False)
     draws = meta["category_draws"]
 
     rb, rp = _REPL["bat"], _REPL["pit"]

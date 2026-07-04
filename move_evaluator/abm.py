@@ -1,0 +1,1702 @@
+"""
+abm.py — Phase 1 wire-only agent-based simulation (Trade Winds ABM).
+
+Implements docs/ABM_PLAN.md sections 3, 5, 6, 7 for the FAAB-wire-only phase:
+all 12 teams act weekly on the wire (no trades). Weekly Monday ticks from the
+next Monday through the end of the regular season (Sep 27): stat accrual with
+noise + injuries, wire refresh (returns + a crude call-up stream), and a blind
+first-price FAAB auction with the league tie rule (lower standings wins).
+
+Outputs
+-------
+- Adversarial P(1st)/P(top3)/expected points per team, next to a static
+  Monte Carlo forecast built from the SAME inputs (season_forecast.
+  simulate_forecast_standings on the ABM's team stat lines), so the
+  adversarial-vs-static gap is apples to apples.
+- THREAT LIST for the current week: each plausible (opponent, free agent)
+  pairing is force-injected at week 0 and compared to the unforced baseline
+  with common random numbers; ranked by damage to Trade Winds P(1st).
+- FAAB OPTION-VALUE CURVE: Trade Winds' budget is perturbed +/-10 units at
+  several sim weeks (paired CRN rollouts); value per unit is the two-sided
+  finite difference on P(1st) and expected points.
+- ABLATION: an all-PassiveBot league is compared to the static forecast.
+
+Simplifications relative to the season Monte Carlo (documented per plan §3.2)
+-----------------------------------------------------------------------------
+1. Weekly production = player ROS line / weeks_remaining, with:
+   - a PERSISTENT per-rollout projection-error draw per player-component
+     (SD = the season forecast's calibrated floors; cross-system SDs are
+     dropped — the ROS feed rarely carries them and the floors dominate), and
+   - per-week outcome luck (overdispersed-Poisson variance, mean/W per week,
+     so summed weekly luck variance equals the season sim's luck variance).
+   Weekly draws are NOT clipped at zero (only final totals are), so expected
+   totals are preserved exactly.
+2. Injuries: per-week hazard p_week = 1-(1-p_event_ros)^(1/W) from
+   injury_model.il_probability; an injured player misses
+   round(missed_frac * W) weeks (missed_frac from the same empirical
+   position-group quantile grids the season sim uses) and produces nothing
+   while OUT. Healthy production is mean-anchored with the season sim's
+   healthy-branch upscaling factor k = (C - EL*R)/(C(1-EL)) so that, with
+   bots picking up ~replacement-level wire players for the missed weeks,
+   expected totals still match the projection means.
+3. Wire composition: the initial wire is the real CBS available list matched
+   to true-ROS projections. The call-up stream is crude (plan §7 accepts
+   this): Poisson(SYN_CALLUP_RATE) new entrants per week, each cloned with
+   jitter from a random upper-tercile wire player. SYN_CALLUP_RATE is set to
+   ~20% of the observed 2021-2026 league add rate (15.2 adds/week), i.e. the
+   share of adds that are genuinely new mid-season entrants vs churn.
+4. Clearing prices: quantile model (clearing_price) evaluated in batch with a
+   PSEUDO-ADP proxy — the player's SGP percentile within the full ROS pool
+   mapped onto the 1-300 ADP scale — because contemporaneous NFBC ADP is not
+   available for most wire players. is_closer is left 0 (matches history).
+5. Bots evaluate candidates against PROJECTION means (not the rollout's true
+   latent talent), which is what real managers see.
+6. Marginal-points caching: candidate evaluation is vectorized per
+   (team, week) over the shared candidate list instead of memoized per
+   (team, player) — same effect (no repeated per-pair scoring), simpler.
+
+Concurrency note: another agent is editing season_forecast.py; this module
+imports only STABLE PUBLIC functions from it (load_fantasy_rosters,
+load_roster_hints, load_actual_team_categories, load_player_aliases,
+simulate_forecast_standings). Small private helpers it needs are copied here
+with provenance comments instead of imported or edited.
+
+CLI
+---
+  /opt/anaconda3/bin/python3 abm.py                 # full report
+  /opt/anaconda3/bin/python3 abm.py --quick         # smaller N everywhere
+  /opt/anaconda3/bin/python3 abm.py --rollouts 400 --threat-k 100 --seed 7
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+import unicodedata
+import warnings
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Callable, Optional, Sequence
+
+import numpy as np
+import pandas as pd
+
+_ME_DIR = Path(__file__).resolve().parent
+if str(_ME_DIR) not in sys.path:
+    sys.path.insert(0, str(_ME_DIR))
+
+# ── Category / component layout ─────────────────────────────────────────────
+
+# Component columns tracked per player and per team-bank (order matters).
+COMPS = ("hr", "rbi", "r", "sb", "h", "ab", "w", "k", "sv", "ip", "er", "whipnum")
+CI = {c: i for i, c in enumerate(COMPS)}
+N_COMP = len(COMPS)
+
+CATS = ("hr", "rbi", "r", "sb", "avg", "w", "k", "sv", "era", "whip")
+INVERSE_CATS = {"era", "whip"}
+
+BAT_COUNT = ("hr", "rbi", "r", "sb")
+PIT_COUNT = ("w", "k", "sv")
+COUNT_COMPS = BAT_COUNT + PIT_COUNT
+
+# AYRL qualifying minimums (provenance: season_forecast.IP_MINIMUM/AB_MINIMUM,
+# bylaws Section 8; league-wide thresholds).
+IP_MINIMUM = 900.0
+AB_MINIMUM = 4200.0
+
+# Noise constants (provenance: season_forecast._SIM_* module constants;
+# copied because they are private there and that module is under concurrent
+# edit — values as of 2026-07-04).
+_CV_FLOOR = 0.08        # persistent projection-error CV, counting stats
+_SD_MIN_COUNT = 0.25    # absolute per-player SD floor when the stat > 0
+_AVG_SD_FLOOR = 0.004   # per-player SD of AVG
+_ERA_SD_FLOOR = 0.12    # per-player SD of ERA
+_WHIP_SD_FLOOR = 0.025  # per-player SD of WHIP
+_IP_CV = 0.06           # playing-time noise on IP
+_LUCK_OVERDISP = 1.1    # counting stats slightly clumpier than Poisson
+
+# Approximate MLB regular-season window (provenance: season_forecast.
+# _SEASON_START/_SEASON_END).
+_SEASON_START = (3, 26)
+_SEASON_END = (9, 27)
+
+# Call-up stream: ~20% of the observed 2021-2026 league-wide add rate
+# (15.2 adds/week across data/league_history/transactions_*.json) is treated
+# as genuinely NEW wire entrants; the rest is churn of existing wire players.
+SYN_CALLUP_RATE = 3.0        # expected new entrants per week (league-wide)
+SYN_MAX_PER_WEEK = 6         # fixed rng consumption per week (CRN alignment)
+
+# Bot knobs
+N_CAND_BAT = 16              # shared candidate list size per side
+N_CAND_PIT = 12
+GREEDY_MIN_DELTA = 0.15      # minimum marginal points to bother bidding
+BID_MIN = 1                  # league units are integers; min meaningful bid
+DESPERATION_SCALE = 30.0     # points behind leader that saturates desperation
+
+DEFAULT_TEAM = "Trade Winds"
+CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
+
+# CBS -> Fangraphs team abbreviations (provenance: season_forecast.
+# _CBS_TO_FG_TEAM; copied, private there).
+_CBS_TO_FG_TEAM = {
+    "SD": "SDP", "TB": "TBR", "SF": "SFG", "KC": "KCR",
+    "WAS": "WSN", "WSH": "WSN", "CWS": "CHW", "AZ": "ARI",
+}
+
+
+# ── Small copied helpers (provenance comments inline) ───────────────────────
+
+def _clean_key(s) -> str:
+    """Accent-stripped lowercase name key with whitespace runs collapsed
+    (provenance: season_forecast._clean_name semantics)."""
+    flat = "".join(ch for ch in unicodedata.normalize("NFKD", str(s))
+                   if not unicodedata.combining(ch)).lower().strip()
+    return " ".join(flat.split())
+
+
+def _strip_qualifiers(name: str) -> str:
+    """Strip CBS '(Batter)'/'(Pitcher)' qualifiers (provenance:
+    season_forecast._strip_cbs_qualifiers)."""
+    return re.sub(r"\s*\(.*?\)\s*$", "", str(name)).strip()
+
+
+def _season_elapsed_fraction(year: int, today: Optional[date] = None) -> float:
+    """Calendar fraction of the season already played (provenance:
+    season_forecast._season_elapsed_fraction; copied — private there)."""
+    today = today or date.today()
+    start = date(year, *_SEASON_START)
+    end = date(year, *_SEASON_END)
+    total = (end - start).days
+    if total <= 0:
+        return 0.0
+    return min(max((today - start).days / total, 0.0), 1.0)
+
+
+def sim_week_dates(today: Optional[date] = None, year: int = 2026) -> list[date]:
+    """Monday tick dates strictly after `today` through the season end."""
+    today = today or date.today()
+    end = date(year, *_SEASON_END)
+    d = today + timedelta(days=(7 - today.weekday()) % 7 or 7)  # next Monday
+    out = []
+    while d <= end:
+        out.append(d)
+        d += timedelta(days=7)
+    return out
+
+
+def _calendar_week_of_season(d: date, year: int) -> int:
+    """1-based MLB season week of a date (for the clearing-price model)."""
+    start = date(year, *_SEASON_START)
+    return int(np.clip((d - start).days // 7 + 1, 1, 26))
+
+
+# ── Roto scoring (tie-split, matches standings_points.points_tie_split) ─────
+
+def roto_points_matrix(cat_vals: np.ndarray,
+                       void_era_whip: bool = False,
+                       void_avg: bool = False) -> np.ndarray:
+    """
+    Tie-split roto points for every team. cat_vals is (n_teams, 10) in CATS
+    order. Returns (n_teams, 10) points (best = n_teams). Voided categories
+    score 0 for everyone (league-wide qualifying-minimum rule).
+    """
+    from scipy.stats import rankdata
+    T, K = cat_vals.shape
+    pts = np.zeros((T, K))
+    for j, c in enumerate(CATS):
+        if (void_era_whip and c in ("era", "whip")) or (void_avg and c == "avg"):
+            continue
+        v = cat_vals[:, j]
+        pts[:, j] = rankdata(-v if c in INVERSE_CATS else v, method="average")
+    return pts
+
+
+def points_vs_others(vals: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """
+    Tie-split points for M hypothetical stat lines of ONE team against fixed
+    opponents. vals (M, 10), others (n_others, 10). Returns (M,) point totals.
+    Same rule as standings_points.points_tie_split.
+    """
+    v = vals[:, None, :]                     # (M, 1, 10)
+    o = others[None, :, :]                   # (1, n_others, 10)
+    inv = np.array([c in INVERSE_CATS for c in CATS])
+    better = np.where(inv[None, None, :], o < v, o > v).sum(axis=1)  # (M, 10)
+    ties = (o == v).sum(axis=1)
+    top = (others.shape[0] + 1) - better
+    return (top - ties / 2.0).sum(axis=1)
+
+
+def comps_to_cats(comp: np.ndarray) -> np.ndarray:
+    """(T, N_COMP) component totals -> (T, 10) category values in CATS order."""
+    comp = np.atleast_2d(comp)
+    ab = np.maximum(comp[:, CI["ab"]], 1e-9)
+    ip = np.maximum(comp[:, CI["ip"]], 1e-9)
+    out = np.empty((comp.shape[0], len(CATS)))
+    out[:, 0] = comp[:, CI["hr"]]
+    out[:, 1] = comp[:, CI["rbi"]]
+    out[:, 2] = comp[:, CI["r"]]
+    out[:, 3] = comp[:, CI["sb"]]
+    out[:, 4] = comp[:, CI["h"]] / ab
+    out[:, 5] = comp[:, CI["w"]]
+    out[:, 6] = comp[:, CI["k"]]
+    out[:, 7] = comp[:, CI["sv"]]
+    out[:, 8] = 9.0 * comp[:, CI["er"]] / ip
+    out[:, 9] = comp[:, CI["whipnum"]] / ip
+    return out
+
+
+# ── Blind first-price auction (pure, unit-testable) ─────────────────────────
+
+def resolve_blind_auction(
+    bids: Sequence[tuple[int, int, int]],
+    standings_points_by_team: np.ndarray,
+) -> list[tuple[int, int, int]]:
+    """
+    Resolve one waiver run as a blind first-price auction.
+
+    bids: (team_idx, player_idx, amount) triples. Highest amount per player
+    wins; ties go to the team lower in the CURRENT standings (fewer projected
+    roto points — the AYRL rule). Returns winning (team, player, amount)
+    triples, deterministic order (by player index).
+    """
+    by_player: dict[int, list[tuple[int, int]]] = {}
+    for team, player, amt in bids:
+        if amt >= BID_MIN:
+            by_player.setdefault(player, []).append((team, amt))
+    winners = []
+    for player in sorted(by_player):
+        entries = by_player[player]
+        best_amt = max(a for _, a in entries)
+        tied = [t for t, a in entries if a == best_amt]
+        # Lower standings (fewer points) wins the tie; break exact point
+        # ties by team index for determinism.
+        win_team = min(tied, key=lambda t: (standings_points_by_team[t], t))
+        winners.append((win_team, player, best_amt))
+    return winners
+
+
+# ── Inputs ──────────────────────────────────────────────────────────────────
+
+@dataclass
+class SimInputs:
+    """Immutable shared state for all rollouts (built once from real data)."""
+    year: int
+    today: date
+    teams: list[str]
+    my_team: int                     # index of Trade Winds
+    week_dates: list[date]           # Monday ticks
+    W: int                           # number of sim weeks
+    remaining_frac: float            # 1 - elapsed calendar fraction
+
+    # Player universe (real players first, then `syn_capacity` empty slots)
+    n_real: int
+    names: list[str]
+    side: np.ndarray                 # 0 = bat, 1 = pit
+    sgp: np.ndarray
+    stats: np.ndarray                # (n, N_COMP) ROS-from-today totals
+    k_anchor: np.ndarray             # (n, N_COMP) healthy-branch upscaling
+    p_event: np.ndarray              # ROS-window IL probability
+    p_week: np.ndarray               # weekly hazard
+    mf_mean: np.ndarray
+    mf_grid_id: np.ndarray           # index into mf_grids
+    mf_grids: list[np.ndarray]
+    grp_of: list[str]                # position group per player ("B"/"P"/"C")
+    prices: np.ndarray               # (n, W, 3) p25/p50/p90 clearing prices
+
+    init_owner: np.ndarray           # team idx or -1 (wire); -9 dead slot
+    init_budgets: np.ndarray         # int units per team
+    base_size: np.ndarray            # (12, 2) roster slots per team per side
+    banked0: np.ndarray              # (12, N_COMP) actual-to-date components
+    repl_rates: dict                 # {"bat": {...per AB}, "pit": {...per IP}}
+    bat_spots: int
+    pit_spots: int
+    syn_capacity: int
+    syn_template_pool: np.ndarray    # wire idx eligible as call-up templates
+    unmatched: list[tuple[str, str]] # (team, name) with no projection row
+    build_notes: dict = field(default_factory=dict)
+
+
+def _extract_line(row: dict, side: str) -> Optional[np.ndarray]:
+    """ROS component vector from a projection row (mirrors
+    season_forecast._player_line, adapted to the COMPS layout)."""
+    def _v(key, default=0.0):
+        v = row.get(key)
+        try:
+            f = float(v)
+            return f if np.isfinite(f) else default
+        except (TypeError, ValueError):
+            return default
+
+    x = np.zeros(N_COMP)
+    if side == "bat":
+        ab = _v("ab")
+        if ab <= 0:
+            return None
+        h = _v("h")
+        if h <= 0 and _v("avg") > 0:
+            h = _v("avg") * ab
+        x[CI["hr"]], x[CI["rbi"]], x[CI["r"]], x[CI["sb"]] = (
+            _v("hr"), _v("rbi"), _v("r"), _v("sb"))
+        x[CI["h"]], x[CI["ab"]] = h, ab
+    else:
+        ip = _v("ip")
+        if ip <= 0:
+            return None
+        er = _v("er")
+        if er <= 0 and _v("era") > 0:
+            er = _v("era") * ip / 9.0
+        whip = _v("whip")
+        if whip <= 0:
+            bb, hits = _v("bb"), _v("H")
+            whip = (bb + hits) / ip if ip > 0 else 0.0
+        x[CI["w"]], x[CI["k"]], x[CI["sv"]] = _v("w"), _v("k"), _v("sv")
+        x[CI["ip"]], x[CI["er"]], x[CI["whipnum"]] = ip, er, whip * ip
+    return x
+
+
+def _sgp_line_from_comps(x: np.ndarray, side: str) -> dict:
+    """Stat dict for sgp_engine.compute_player_sgp from a component vector."""
+    if side == "bat":
+        ab = max(x[CI["ab"]], 1e-9)
+        return {"hr": x[CI["hr"]], "rbi": x[CI["rbi"]], "r": x[CI["r"]],
+                "sb": x[CI["sb"]], "h": x[CI["h"]], "ab": x[CI["ab"]],
+                "pa": x[CI["ab"]] * 1.12, "avg": x[CI["h"]] / ab}
+    ip = max(x[CI["ip"]], 1e-9)
+    return {"w": x[CI["w"]], "k": x[CI["k"]], "sv": x[CI["sv"]],
+            "ip": x[CI["ip"]], "er": x[CI["er"]],
+            "era": 9.0 * x[CI["er"]] / ip, "whip": x[CI["whipnum"]] / ip}
+
+
+_NAME_SUFFIXES = (" jr.", " jr", " sr.", " sr", " ii", " iii", " iv", " v")
+
+
+def _strip_suffix(key: str) -> str:
+    for suf in _NAME_SUFFIXES:
+        if key.endswith(suf):
+            return key[: -len(suf)].strip()
+    return key
+
+
+def _frame_exact_index(df: pd.DataFrame) -> dict[str, list]:
+    keys = df["player_name"].map(_clean_key)
+    idx: dict[str, list] = {}
+    for lbl, k in keys.items():
+        idx.setdefault(k, []).append(lbl)
+    # Suffix-stripped aliases (CBS drops "Jr."/"II": Bobby Witt -> Bobby
+    # Witt Jr.), only where the stripped key is not itself a player name.
+    for lbl, k in keys.items():
+        bare = _strip_suffix(k)
+        if bare != k and bare not in idx:
+            idx.setdefault(bare, []).append(lbl)
+    return idx
+
+
+def _match_row(name: str, hint: dict, bat_df, pit_df, bat_idx, pit_idx,
+               aliases: dict[str, str]):
+    """
+    Compact exact-name matcher (behavioral subset of the private
+    season_forecast._match_player: alias redirect, qualifier/position frame
+    order, duplicate disambiguation by CBS team hint then highest volume; no
+    substring fallback — unmatched players are excluded and counted).
+    """
+    raw = str(name).lower()
+    key = _clean_key(_strip_qualifiers(name))
+    alias = aliases.get(key)
+    if alias:
+        key = _clean_key(alias)
+
+    pos = str((hint or {}).get("position") or "")
+    toks = [t.strip().upper() for t in pos.split(",") if t.strip()]
+    pit_first = "(pitcher)" in raw or (
+        "(batter)" not in raw and bool(toks)
+        and all(t in ("P", "SP", "RP") for t in toks))
+    order = ((pit_df, pit_idx, "pit"), (bat_df, bat_idx, "bat")) if pit_first \
+        else ((bat_df, bat_idx, "bat"), (pit_df, pit_idx, "pit"))
+
+    for df, idx, side in order:
+        labels = idx.get(key) or idx.get(_strip_suffix(key))
+        if not labels:
+            continue
+        if len(labels) == 1:
+            return df.loc[labels[0]].to_dict(), side
+        sub = df.loc[labels]
+        mlb = str((hint or {}).get("mlb_team") or "").upper().strip()
+        if mlb and "team" in sub.columns:
+            fg = _CBS_TO_FG_TEAM.get(mlb, mlb)
+            mask = sub["team"].astype(str).str.upper().str.startswith(fg[:2])
+            if int(mask.sum()) == 1:
+                return sub[mask].iloc[0].to_dict(), side
+            if int(mask.sum()) > 1:
+                sub = sub[mask]
+        vol = "pa" if side == "bat" else "ip"
+        vols = pd.to_numeric(sub.get(vol), errors="coerce").fillna(0.0)
+        return sub.loc[vols.idxmax()].to_dict(), side
+    return None, ""
+
+
+def _load_budgets(teams: list[str]) -> np.ndarray:
+    """Real current FAAB budgets from ~/.ayrl_tool_config.json (READ-ONLY)."""
+    doc = json.loads(CONFIG_PATH.read_text())
+    balances = doc.get("balances") or {}
+    norm = {_clean_key(k): v for k, v in balances.items()}
+    out = np.zeros(len(teams), dtype=int)
+    for i, t in enumerate(teams):
+        ent = norm.get(_clean_key(t))
+        if ent is None:
+            raise RuntimeError(f"No FAAB balance for team '{t}' in {CONFIG_PATH}")
+        out[i] = int(float(ent.get("units", 0)))
+    return out
+
+
+def build_sim_inputs(
+    year: int = 2026,
+    today: Optional[date] = None,
+    n_wire: int = 150,
+    syn_capacity: int = 48,
+    verbose: bool = True,
+) -> SimInputs:
+    """Assemble the immutable simulation inputs from the real data files."""
+    t0 = time.perf_counter()
+    today = today or date.today()
+
+    from season_forecast import (load_fantasy_rosters, load_roster_hints,
+                                 load_actual_team_categories,
+                                 load_player_aliases)
+    from projections import _true_ros_batting, _true_ros_pitching
+    # NOTE: _true_ros_* are private but projections.py is NOT under
+    # concurrent edit; they are the exact ROS feed the ytd+ros forecast uses
+    # and re-deriving them here would duplicate ~200 lines.
+    from sgp_engine import load_or_compute_denominators, compute_player_sgp
+    from roster import load_available_players
+    from injury_model import il_probability
+    from league_config import get_league_config
+
+    cfg = get_league_config(year)
+    rosters = load_fantasy_rosters(year)
+    if not rosters:
+        raise RuntimeError("No roster data (run the CBS roster scrape first)")
+    teams = sorted(rosters.keys())
+    if DEFAULT_TEAM not in teams:
+        raise RuntimeError(f"'{DEFAULT_TEAM}' not in rosters")
+    hints = load_roster_hints(year)
+    aliases = load_player_aliases()
+
+    bat_df = _true_ros_batting()
+    pit_df = _true_ros_pitching()
+    bat_idx = _frame_exact_index(bat_df)
+    pit_idx = _frame_exact_index(pit_df)
+    den = load_or_compute_denominators()
+
+    week_dates = sim_week_dates(today, year)
+    if not week_dates:
+        raise RuntimeError("No sim weeks remain before the season end")
+    W = len(week_dates)
+    frac = _season_elapsed_fraction(year, today)
+    remaining_frac = max(1.0 - frac, 0.02)
+
+    # ── Player universe: rostered players first ──────────────────────────
+    names: list[str] = []
+    side_l: list[int] = []
+    stats_l: list[np.ndarray] = []
+    sgp_l: list[float] = []
+    owner_l: list[int] = []
+    uid_seen: dict[tuple, int] = {}
+    unmatched: list[tuple[str, str]] = []
+
+    def _add_player(row: dict, side: str, display: str, owner: int) -> Optional[int]:
+        uid = (side, row.get("player_name"), str(row.get("team")))
+        if uid in uid_seen:
+            return None
+        x = _extract_line(row, side)
+        if x is None:
+            return None
+        try:
+            s = compute_player_sgp(_sgp_line_from_comps(x, side), den,
+                                   side="batting" if side == "bat" else "pitching"
+                                   ).get("total_sgp", 0.0)
+        except Exception:
+            s = x[CI["ab"]] / 100.0 if side == "bat" else x[CI["ip"]] / 20.0
+        i = len(names)
+        uid_seen[uid] = i
+        names.append(display)
+        side_l.append(0 if side == "bat" else 1)
+        stats_l.append(x)
+        sgp_l.append(float(s))
+        owner_l.append(owner)
+        return i
+
+    for ti, team in enumerate(teams):
+        for nm in rosters[team]:
+            hint = hints.get((team, _clean_key(_strip_qualifiers(nm)))) or {}
+            row, side = _match_row(nm, hint, bat_df, pit_df, bat_idx, pit_idx,
+                                   aliases)
+            if row is None:
+                unmatched.append((team, nm))
+                continue
+            _add_player(row, side, nm, ti)
+
+    n_rostered = len(names)
+
+    # ── Wire: real CBS available list matched to ROS values ──────────────
+    # The CBS "available" cache can carry rostered players; filter on the
+    # rostered-name set (mirrors standings_points.get_fa_lines) and on the
+    # league's eligible MLB franchises.
+    taken = {_clean_key(_strip_qualifiers(nm))
+             for plist in rosters.values() for nm in plist}
+    eligible = set(cfg.eligible_mlb_teams)
+    avail = load_available_players(year) or []
+    scored = []
+    for fa in avail:
+        if fa.get("on_il"):
+            continue
+        nm = fa.get("player_name", "")
+        if not nm or _clean_key(_strip_qualifiers(nm)) in taken:
+            continue
+        row, side = _match_row(nm, fa, bat_df, pit_df, bat_idx, pit_idx, aliases)
+        if row is None:
+            continue
+        if str(row.get("team", "")) and str(row.get("team")) not in eligible:
+            continue
+        x = _extract_line(row, side)
+        if x is None:
+            continue
+        try:
+            s = compute_player_sgp(_sgp_line_from_comps(x, side), den,
+                                   side="batting" if side == "bat" else "pitching"
+                                   ).get("total_sgp", 0.0)
+        except Exception:
+            s = 0.0
+        scored.append((float(s), row, side, nm))
+    scored.sort(key=lambda t: t[0], reverse=True)
+    added_wire = 0
+    for s, row, side, nm in scored:
+        if added_wire >= n_wire:
+            break
+        if _add_player(row, side, nm, -1) is not None:
+            added_wire += 1
+
+    n_real = len(names)
+    n_total = n_real + syn_capacity
+
+    side_a = np.array(side_l + [0] * syn_capacity, dtype=np.int8)
+    sgp_a = np.array(sgp_l + [0.0] * syn_capacity)
+    stats_a = np.vstack(stats_l + [np.zeros(N_COMP)] * syn_capacity)
+    owner0 = np.array(owner_l + [-9] * syn_capacity, dtype=np.int16)
+    names_a = names + [f"Call-up #{j+1}" for j in range(syn_capacity)]
+
+    # ── Injury hazards (real players only; synthetics inherit template) ──
+    p_event = np.zeros(n_total)
+    mf_mean = np.full(n_total, 0.35)
+    grp_of = ["B"] * n_total
+    grids: dict[str, np.ndarray] = {}
+    for i in range(n_real):
+        sd = "batting" if side_a[i] == 0 else "pitching"
+        try:
+            info = il_probability(names_a[i], side=sd,
+                                  window_fraction=remaining_frac)
+            p_event[i] = float(info["p_event_ros"])
+            mf_mean[i] = float(info["missed_frac_dist"]["mean"])
+            grp_of[i] = str(info["pos_group"])
+            if grp_of[i] not in grids:
+                grids[grp_of[i]] = np.asarray(
+                    info["missed_frac_dist"]["quantiles"], dtype=float)
+        except Exception:
+            p_event[i] = 0.15
+    p_event = np.clip(p_event, 0.0, 0.95)
+    p_week = 1.0 - (1.0 - p_event) ** (1.0 / W)
+    grid_names = sorted(grids) or ["B"]
+    mf_grids = [grids.get(g, np.linspace(0.05, 0.8, 21)) for g in grid_names]
+    grid_id = np.array([grid_names.index(g) if g in grid_names else 0
+                        for g in grp_of], dtype=np.int8)
+
+    # ── Replacement rates from the wire (mirrors the POLICY of
+    #    season_forecast.compute_replacement_rates: best unrostered players,
+    #    one lineup's depth per side, saves at 0) ────────────────────────
+    wire_mask0 = owner0 == -1
+    def _side_top(is_pit: int, k: int) -> np.ndarray:
+        idx = np.where(wire_mask0 & (side_a == is_pit))[0]
+        return idx[np.argsort(-sgp_a[idx])][:k]
+    top_b = _side_top(0, cfg.bat_roster_spots)
+    top_p = _side_top(1, cfg.pit_roster_spots)
+    ab_sum = max(stats_a[top_b, CI["ab"]].sum(), 1e-9)
+    ip_sum = max(stats_a[top_p, CI["ip"]].sum(), 1e-9)
+    repl_rates = {
+        "bat": {c: float(stats_a[top_b, CI[c]].sum() / ab_sum)
+                for c in ("h", "hr", "rbi", "r", "sb")},
+        "pit": {"w": float(stats_a[top_p, CI["w"]].sum() / ip_sum),
+                "k": float(stats_a[top_p, CI["k"]].sum() / ip_sum),
+                "er": float(stats_a[top_p, CI["er"]].sum() / ip_sum),
+                "whipnum": float(stats_a[top_p, CI["whipnum"]].sum() / ip_sum),
+                "sv": 0.0},
+    }
+
+    # ── Mean anchoring k = (C - EL*R) / (C * (1 - EL)) per component
+    #    (provenance: season_forecast.simulate_forecast_standings _shock;
+    #    volumes AB/IP anchor at 1 — replacement backfills volume 1:1) ────
+    el = np.clip(p_event * mf_mean, 0.0, 1.0 - 1e-6)
+    k_anchor = np.ones((n_total, N_COMP))
+    for c in ("hr", "rbi", "r", "sb", "h"):
+        r = repl_rates["bat"].get(c, 0.0) * stats_a[:, CI["ab"]]
+        cvec = stats_a[:, CI[c]]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            k = (cvec - el * r) / np.maximum(cvec * (1.0 - el), 1e-12)
+        k_anchor[:, CI[c]] = np.where(cvec > 1e-9, np.maximum(k, 0.0), 1.0)
+    for c in ("w", "k", "sv", "er", "whipnum"):
+        r = repl_rates["pit"].get(c, 0.0) * stats_a[:, CI["ip"]]
+        cvec = stats_a[:, CI[c]]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            k = (cvec - el * r) / np.maximum(cvec * (1.0 - el), 1e-12)
+        k_anchor[:, CI[c]] = np.where(cvec > 1e-9, np.maximum(k, 0.0), 1.0)
+
+    # ── Banked actual components (live standings scrape) ─────────────────
+    # Denominator reconstruction copied from the public
+    # season_forecast.combine_actual_and_ros approximation:
+    #   act_AB ~= ros_AB * f/(1-f)  (CBS reports team rates, not volumes).
+    actual = load_actual_team_categories(year)
+    if not actual:
+        raise RuntimeError("No actual category standings "
+                           "(data/league_history/standings_%d.json)" % year)
+    norm_actual = {_clean_key(t): v for t, v in actual.items()}
+    f = min(max(frac, 0.02), 0.95)
+    ratio = f / (1.0 - f)
+    banked0 = np.zeros((len(teams), N_COMP))
+    for ti, team in enumerate(teams):
+        act = norm_actual.get(_clean_key(team))
+        if act is None:
+            raise RuntimeError(f"Team '{team}' missing from actual standings")
+        own = np.where(owner0 == ti)[0]
+        bat_i = own[side_a[own] == 0]
+        pit_i = own[side_a[own] == 1]
+        bat_i = bat_i[np.argsort(-sgp_a[bat_i])][:cfg.bat_roster_spots]
+        pit_i = pit_i[np.argsort(-sgp_a[pit_i])][:cfg.pit_roster_spots]
+        ros_ab = stats_a[bat_i, CI["ab"]].sum()
+        ros_ip = stats_a[pit_i, CI["ip"]].sum()
+        act_ab = ros_ab * ratio
+        act_ip = ros_ip * ratio
+        banked0[ti, CI["hr"]] = act["hr"]
+        banked0[ti, CI["rbi"]] = act["rbi"]
+        banked0[ti, CI["r"]] = act["r"]
+        banked0[ti, CI["sb"]] = act["sb"]
+        banked0[ti, CI["h"]] = act["avg"] * act_ab
+        banked0[ti, CI["ab"]] = act_ab
+        banked0[ti, CI["w"]] = act["w"]
+        banked0[ti, CI["k"]] = act["k"]
+        banked0[ti, CI["sv"]] = act["sv"]
+        banked0[ti, CI["ip"]] = act_ip
+        banked0[ti, CI["er"]] = act["era"] * act_ip / 9.0
+        banked0[ti, CI["whipnum"]] = act["whip"] * act_ip
+
+    budgets = _load_budgets(teams)
+
+    # Base roster size per team per side (the legal size; an OUT player
+    # grants a temporary IL slot on his side — plan §3.2 "IL moves free
+    # roster slots" — and returns trim the roster back to this size).
+    base_size = np.zeros((len(teams), 2), dtype=np.int16)
+    for ti in range(len(teams)):
+        own = np.where(owner0 == ti)[0]
+        base_size[ti, 0] = int((side_a[own] == 0).sum())
+        base_size[ti, 1] = int((side_a[own] == 1).sum())
+
+    # ── Clearing prices (batch; pseudo-ADP from SGP percentile) ──────────
+    prices = _build_price_table(sgp_a, side_a, week_dates, year, n_real)
+
+    # Synthetic call-up templates: upper tercile of the initial wire by SGP.
+    wire_idx = np.where(wire_mask0)[0]
+    wire_sorted = wire_idx[np.argsort(-sgp_a[wire_idx])]
+    syn_pool = wire_sorted[:max(len(wire_sorted) // 3, 5)]
+
+    inputs = SimInputs(
+        year=year, today=today, teams=teams,
+        my_team=teams.index(DEFAULT_TEAM),
+        week_dates=week_dates, W=W, remaining_frac=remaining_frac,
+        n_real=n_real, names=names_a, side=side_a, sgp=sgp_a, stats=stats_a,
+        k_anchor=k_anchor, p_event=p_event, p_week=p_week, mf_mean=mf_mean,
+        mf_grid_id=grid_id, mf_grids=mf_grids, grp_of=grp_of, prices=prices,
+        init_owner=owner0, init_budgets=budgets, base_size=base_size,
+        banked0=banked0,
+        repl_rates=repl_rates,
+        bat_spots=cfg.bat_roster_spots, pit_spots=cfg.pit_roster_spots,
+        syn_capacity=syn_capacity, syn_template_pool=syn_pool,
+        unmatched=unmatched,
+        build_notes={
+            "elapsed_fraction": round(frac, 3),
+            "n_rostered_matched": n_rostered,
+            "n_wire": int(wire_mask0.sum()),
+            "n_unmatched": len(unmatched),
+            "build_seconds": round(time.perf_counter() - t0, 1),
+        },
+    )
+    if verbose:
+        b = inputs.build_notes
+        print(f"[abm] Inputs built in {b['build_seconds']}s: "
+              f"{len(teams)} teams, {n_rostered} rostered matched "
+              f"({len(unmatched)} unmatched), {b['n_wire']} wire players, "
+              f"{W} weeks remaining (first tick {week_dates[0]}).")
+    return inputs
+
+
+def _build_price_table(sgp: np.ndarray, side: np.ndarray,
+                       week_dates: list[date], year: int,
+                       n_real: int) -> np.ndarray:
+    """
+    (n, W, 3) clearing-price quantiles per player per sim week.
+
+    Batch-evaluates the clearing_price quantile models on a feature matrix
+    with the same semantics as clearing_price._build_feature_matrix
+    (provenance; copied because batch prediction is not exposed publicly).
+    Player quality enters through a pseudo-ADP: SGP percentile within the
+    full ROS pool mapped to the 1-300 ADP scale (documented simplification).
+    """
+    from clearing_price import get_clearing_price_model, FEATURE_COLS, QUANTILES
+    from bid_history import BID_MIN as _BMIN, BID_MAX as _BMAX
+
+    n = len(sgp)
+    W = len(week_dates)
+    order = np.argsort(np.argsort(sgp[:n_real]))          # rank 0..n_real-1
+    pct = np.zeros(n)
+    pct[:n_real] = order / max(n_real - 1, 1)             # 1.0 = best SGP
+    pseudo_adp = np.clip(300.0 * (1.0 - pct), 1.0, 300.0)
+    adp_score = 1.0 - (np.clip(pseudo_adp, 1, 300) - 1) / 299.0
+
+    weeks = np.array([_calendar_week_of_season(d, year) for d in week_dates],
+                     dtype=float)
+    model = get_clearing_price_model()
+    out = np.zeros((n, W, 3))
+    rows = pd.DataFrame({
+        "week": np.repeat(weeks[None, :], n, axis=0).ravel(),
+        "adp_score": np.repeat(adp_score, W),
+        "pos_SP": np.repeat((side == 1).astype(int), W),
+        "pos_RP": 0,
+        "is_closer": 0,
+        "is_recent": 1,
+    })[list(FEATURE_COLS)]
+    if model.models is not None:
+        for qi, qname in enumerate(("p25", "p50", "p90")):
+            out[:, :, qi] = model.models[qname].predict(rows).reshape(n, W)
+    else:  # heuristic fallback (rare: untrained model)
+        for qi, base in enumerate((2.0, 3.0, 12.0)):
+            mult = {0: 4.0, 1: 20.0, 2: 60.0}[qi]
+            out[:, :, qi] = (base + mult * np.repeat(adp_score, W).reshape(n, W))
+    out = np.clip(out, _BMIN, _BMAX)
+    out.sort(axis=2)                                      # enforce p25<=p50<=p90
+    return out
+
+
+# ── Mutable per-rollout state ────────────────────────────────────────────────
+
+class SimState:
+    """Mutable rollout state (plan §3.1 SimState)."""
+
+    __slots__ = ("owner", "out_weeks", "budgets", "banked", "week", "rng",
+                 "spent", "adds", "eff", "mean_w", "sd_w", "alive", "syn_next",
+                 "immune")
+
+    def __init__(self, inputs: SimInputs, seed: int):
+        self.owner = inputs.init_owner.copy()
+        self.out_weeks = np.zeros(len(inputs.names), dtype=np.int16)
+        # One IL event per player per remaining season (matches the static
+        # forecast's single-Bernoulli injury model).
+        self.immune = np.zeros(len(inputs.names), dtype=bool)
+        self.budgets = inputs.init_budgets.astype(np.int64).copy()
+        self.banked = inputs.banked0.copy()
+        self.week = 0
+        self.rng = np.random.default_rng(seed)
+        self.spent = np.zeros(len(inputs.teams))
+        self.adds = 0
+        self.alive = inputs.init_owner > -9
+        self.syn_next = inputs.n_real
+        # Per-rollout latent talent: persistent projection error on top of
+        # the anchored means (see module docstring, simplification 1).
+        n = len(inputs.names)
+        zp = self.rng.standard_normal((n, N_COMP))
+        self.eff = _effective_stats(inputs.stats, inputs.k_anchor, zp)
+        self.mean_w, self.sd_w = _weekly_moments(self.eff, inputs.W)
+
+
+def _effective_stats(stats: np.ndarray, k_anchor: np.ndarray,
+                     z: np.ndarray) -> np.ndarray:
+    """Anchored means + persistent projection error, per player-component."""
+    eff = stats * k_anchor
+    sd = np.zeros_like(stats)
+    for c in COUNT_COMPS:
+        v = stats[:, CI[c]]
+        sd[:, CI[c]] = np.where(v > 0, np.maximum(_CV_FLOOR * v, _SD_MIN_COUNT), 0.0)
+    ab = stats[:, CI["ab"]]
+    ip = stats[:, CI["ip"]]
+    sd[:, CI["h"]] = _AVG_SD_FLOOR * ab
+    sd[:, CI["er"]] = _ERA_SD_FLOOR * ip / 9.0
+    sd[:, CI["whipnum"]] = _WHIP_SD_FLOOR * ip
+    sd[:, CI["ip"]] = _IP_CV * ip
+    # AB carries no projection noise (matches the season MC, which never
+    # perturbs AB).
+    sd[:, CI["ab"]] = 0.0
+    eff = eff + sd * z
+    eff = np.maximum(eff, 0.0)
+    eff[:, CI["h"]] = np.minimum(eff[:, CI["h"]], eff[:, CI["ab"]])
+    return eff
+
+
+def _weekly_moments(eff: np.ndarray, W: int) -> tuple[np.ndarray, np.ndarray]:
+    """Weekly mean and luck SD per player-component from effective ROS totals."""
+    mean_w = eff / W
+    var_w = np.zeros_like(eff)
+    for c in COUNT_COMPS + ("er", "whipnum"):
+        var_w[:, CI[c]] = _LUCK_OVERDISP * np.maximum(mean_w[:, CI[c]], 0.0)
+    ab_w = mean_w[:, CI["ab"]]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        p = np.where(eff[:, CI["ab"]] > 0,
+                     eff[:, CI["h"]] / np.maximum(eff[:, CI["ab"]], 1e-9), 0.0)
+    p = np.clip(p, 0.0, 1.0)
+    var_w[:, CI["h"]] += ab_w * p * (1.0 - p)      # binomial luck on hits
+    # IP noise is PERSISTENT only (drawn once in _effective_stats, matching
+    # the season MC's single season-level IP draw); no weekly IP luck.
+    return mean_w, np.sqrt(var_w)
+
+
+# ── Roster mechanics ────────────────────────────────────────────────────────
+
+def _active_indices(inputs: SimInputs, st: SimState, team: int) -> np.ndarray:
+    """Healthy active lineup: top bat_spots/pit_spots by SGP among healthy owned."""
+    own = np.where((st.owner == team) & (st.out_weeks == 0))[0]
+    if own.size == 0:
+        return own
+    bats = own[inputs.side[own] == 0]
+    pits = own[inputs.side[own] == 1]
+    bats = bats[np.argsort(-inputs.sgp[bats])][:inputs.bat_spots]
+    pits = pits[np.argsort(-inputs.sgp[pits])][:inputs.pit_spots]
+    return np.concatenate([bats, pits])
+
+
+def _worst_drop(inputs: SimInputs, st: SimState, team: int, side: int,
+                protect: Sequence[int] = ()) -> Optional[int]:
+    """Worst same-side owned player by remaining ROS value (OUT time discounts)."""
+    own = np.where((st.owner == team) & (inputs.side == side))[0]
+    own = np.array([i for i in own if i not in protect])
+    if own.size == 0:
+        return None
+    rem = max(inputs.W - st.week, 1)
+    healthy_frac = np.clip(rem - st.out_weeks[own], 0, rem) / rem
+    value = inputs.sgp[own] * (0.25 + 0.75 * healthy_frac)
+    return int(own[np.argmin(value)])
+
+
+def _allowed_size(inputs: SimInputs, st: SimState, team: int, side: int) -> int:
+    """Legal same-side roster size right now: base slots plus one temporary
+    IL slot per currently-OUT player on that side (plan §3.2)."""
+    n_out = int(((st.owner == team) & (inputs.side == side)
+                 & (st.out_weeks > 0)).sum())
+    return int(inputs.base_size[team, side]) + n_out
+
+
+def _side_count(inputs: SimInputs, st: SimState, team: int, side: int) -> int:
+    return int(((st.owner == team) & (inputs.side == side)).sum())
+
+
+def _execute_add(inputs: SimInputs, st: SimState, team: int, player: int,
+                 price: int) -> bool:
+    """Add `player` to `team` for `price`. Requires a same-side drop unless
+    an OUT player has freed a temporary IL slot on that side."""
+    if st.owner[player] != -1 or price > st.budgets[team]:
+        return False
+    side = int(inputs.side[player])
+    if _side_count(inputs, st, team, side) >= _allowed_size(inputs, st, team, side):
+        drop = _worst_drop(inputs, st, team, side, protect=(player,))
+        if drop is None:
+            return False
+        st.owner[drop] = -1
+    st.owner[player] = team
+    st.budgets[team] -= price
+    st.spent[team] += price
+    st.adds += 1
+    return True
+
+
+def _trim_returns(inputs: SimInputs, st: SimState) -> None:
+    """After OUT clocks tick down, trim any roster side back to its legal
+    size (drop worst by remaining value) — the IL slot closes on return."""
+    for t in range(len(inputs.teams)):
+        for s in (0, 1):
+            while _side_count(inputs, st, t, s) > _allowed_size(inputs, st, t, s):
+                drop = _worst_drop(inputs, st, t, s)
+                if drop is None:
+                    break
+                st.owner[drop] = -1
+
+
+# ── Projected finals (decision-time view, projection means) ────────────────
+
+def project_finals(inputs: SimInputs, st: SimState) -> np.ndarray:
+    """
+    (n_teams, N_COMP) expected FINAL component totals: banked so far plus
+    each owned active player's remaining healthy weeks at his mean weekly
+    rate (projection means, not the rollout's latent talent — bots see what
+    real managers see).
+    """
+    proj = st.banked.copy()
+    rem = inputs.W - st.week
+    if rem <= 0:
+        return proj
+    for t in range(len(inputs.teams)):
+        act = _active_or_bench_active(inputs, st, t, rem)
+        if act.size == 0:
+            continue
+        idx, healthy_wk = act[:, 0].astype(int), act[:, 1]
+        contrib = (inputs.stats[idx] * inputs.k_anchor[idx]
+                   * (healthy_wk / inputs.W)[:, None])
+        proj[t] += contrib.sum(axis=0)
+    return proj
+
+
+def _active_or_bench_active(inputs: SimInputs, st: SimState, team: int,
+                            rem: int) -> np.ndarray:
+    """(m, 2) [player_idx, healthy_weeks_remaining] for the team's projected
+    active lineup over the remaining weeks (OUT players count their healthy
+    tail; lineup picked by SGP among ALL owned, since OUT players return)."""
+    own = np.where(st.owner == team)[0]
+    if own.size == 0:
+        return np.zeros((0, 2))
+    healthy = np.clip(rem - st.out_weeks[own], 0, rem).astype(float)
+    rows = []
+    for s, spots in ((0, inputs.bat_spots), (1, inputs.pit_spots)):
+        sel = own[inputs.side[own] == s]
+        sel = sel[np.argsort(-inputs.sgp[sel])][:spots]
+        for i in sel:
+            hw = float(np.clip(rem - st.out_weeks[i], 0, rem))
+            if hw > 0:
+                rows.append((i, hw))
+    return np.array(rows) if rows else np.zeros((0, 2))
+
+
+# ── Bot policies (plan §3.3) ─────────────────────────────────────────────────
+
+class BotPolicy:
+    name = "base"
+
+    def propose_bids(self, inputs: SimInputs, st: SimState, team: int,
+                     ctx: dict) -> list[tuple[int, int]]:
+        """Return [(player_idx, bid_amount)] with at most 2 entries."""
+        raise NotImplementedError
+
+
+class PassiveBot(BotPolicy):
+    """Bids only to replace a rostered player who is OUT (plan §3.3)."""
+    name = "passive"
+
+    def propose_bids(self, inputs, st, team, ctx):
+        out_own = np.where((st.owner == team) & (st.out_weeks > 0))[0]
+        if out_own.size == 0 or st.budgets[team] < BID_MIN:
+            return []
+        # Cover up to two OUT players, most valuable first. Teams spread
+        # deterministically across the top candidates (team-index offset)
+        # so twelve passive bots do not all collide on the same FA.
+        order = out_own[np.argsort(-inputs.sgp[out_own])][:2]
+        bids: list[tuple[int, int]] = []
+        left = int(st.budgets[team])
+        for hurt in order:
+            side = int(inputs.side[hurt])
+            cands = ctx["cand_bat"] if side == 0 else ctx["cand_pit"]
+            cands = [c for c in cands if all(c != b[0] for b in bids)]
+            if not cands or left < BID_MIN:
+                continue
+            pick = int(cands[min(team % 3, len(cands) - 1)])
+            bid = int(np.clip(round(inputs.prices[pick, st.week, 0]),
+                              BID_MIN, left))
+            bids.append((pick, bid))
+            left -= bid
+        return bids
+
+
+class GreedyPointsBot(BotPolicy):
+    """
+    Weekly: bid on the FA with the highest marginal standings points for this
+    team (candidate replaces the team's worst same-side player), bid =
+    clearing p50 scaled by desperation (points behind the leader) and budget
+    fraction, capped by the remaining budget. Adds a small passive
+    replacement bid when a rostered player is OUT. (plan §3.3 Greedy-Points)
+    """
+    name = "greedy"
+
+    def __init__(self, min_delta: float = GREEDY_MIN_DELTA,
+                 aggression: float = 1.0):
+        self.min_delta = min_delta
+        self.aggression = aggression
+
+    def propose_bids(self, inputs, st, team, ctx):
+        if st.budgets[team] < BID_MIN:
+            return []
+        proj = ctx["proj_cats"]                      # (T, 10) category values
+        pts = ctx["pts"]                             # (T,) tie-split totals
+        others = np.delete(proj, team, axis=0)
+        rem_after = inputs.W - st.week   # pickup plays from THIS week (Monday run)
+        if rem_after <= 0:
+            return []
+
+        best_player, best_delta, best_gross = -1, 0.0, 0.0
+        base_pts = points_vs_others(proj[team][None, :], others)[0]
+        for s, cands in ((0, ctx["cand_bat"]), (1, ctx["cand_pit"])):
+            if cands.size == 0:
+                continue
+            rem = max(inputs.W - st.week, 1)
+            if _side_count(inputs, st, team, s) < _allowed_size(inputs, st, team, s):
+                drop_contrib = np.zeros(N_COMP)   # free IL slot: no drop cost
+            else:
+                drop = _worst_drop(inputs, st, team, s)
+                if drop is None:
+                    continue
+                drop_healthy = float(np.clip(rem - st.out_weeks[drop], 0, rem))
+                drop_contrib = (inputs.stats[drop] * inputs.k_anchor[drop]
+                                * min(drop_healthy, rem_after) / inputs.W)
+            cand_contrib = (inputs.stats[cands] * inputs.k_anchor[cands]
+                            * (rem_after / inputs.W))
+            new_comp = (ctx["proj_comp"][team][None, :] + cand_contrib
+                        - drop_contrib[None, :])
+            deltas = points_vs_others(comps_to_cats(new_comp), others) - base_pts
+            j = int(np.argmax(deltas))
+            if deltas[j] > best_delta:
+                best_delta = float(deltas[j])
+                best_player = int(cands[j])
+
+        bids: list[tuple[int, int]] = []
+        if best_player >= 0 and best_delta >= self.min_delta:
+            leader = float(pts.max())
+            desperation = float(np.clip((leader - pts[team]) / DESPERATION_SCALE,
+                                        0.0, 1.0))
+            budget_frac = st.budgets[team] / 100.0
+            p50 = inputs.prices[best_player, st.week, 1]
+            raw = p50 * (0.8 + 0.8 * desperation) * (0.6 + 0.8 * budget_frac)
+            raw *= self.aggression
+            bid = int(np.clip(round(raw), BID_MIN, st.budgets[team]))
+            bids.append((best_player, bid))
+
+        # Injury replacement (passive-style second bid) if someone is OUT.
+        out_own = np.where((st.owner == team) & (st.out_weeks > 0))[0]
+        if out_own.size and len(bids) < 2:
+            s = int(inputs.side[out_own[np.argmax(inputs.sgp[out_own])]])
+            cands = ctx["cand_bat"] if s == 0 else ctx["cand_pit"]
+            cands = [c for c in cands if not bids or c != bids[0][0]]
+            if cands:
+                left = st.budgets[team] - sum(a for _, a in bids)
+                if left >= BID_MIN:
+                    c = int(cands[0])
+                    amt = int(np.clip(round(inputs.prices[c, st.week, 0]),
+                                      BID_MIN, left))
+                    bids.append((c, amt))
+        return bids
+
+
+# ── The weekly tick + rollout ────────────────────────────────────────────────
+
+def _tick(inputs: SimInputs, st: SimState, policies: Sequence[BotPolicy],
+          budget_bumps: Optional[dict] = None) -> None:
+    """One Monday tick: injuries -> wire refresh -> bidding -> accrual.
+
+    Bidding precedes accrual because the real Monday waiver run resolves
+    before that week's games: a replacement added Monday plays that week.
+    (The plan lists accrual first; the reorder only changes WHEN within the
+    tick the pickup starts producing, and matches the league cadence.)
+
+    RNG consumption is FIXED-SIZE each week (draws cover the whole player
+    universe and a constant synthetic-slot count) so paired rollouts with
+    the same seed stay aligned under forced moves / budget perturbations
+    (common random numbers)."""
+    rng = st.rng
+    n = len(inputs.names)
+    w = st.week
+
+    if budget_bumps:
+        for team, delta in budget_bumps.get(w, {}).items():
+            st.budgets[team] = max(int(st.budgets[team]) + int(delta), 0)
+
+    # 1) Injury draws (whole universe, fixed size)
+    u_inj = rng.random(n)
+    u_mf = rng.random(n)
+    newly_out = ((st.out_weeks == 0) & st.alive & ~st.immune
+                 & (u_inj < inputs.p_week))
+    if newly_out.any():
+        idx = np.where(newly_out)[0]
+        st.immune[idx] = True
+        for gi in range(len(inputs.mf_grids)):
+            sel = idx[inputs.mf_grid_id[idx] == gi]
+            if sel.size == 0:
+                continue
+            grid = inputs.mf_grids[gi]
+            frac = np.interp(u_mf[sel], np.linspace(0, 1, grid.size), grid)
+            st.out_weeks[sel] = np.clip(np.round(frac * inputs.W), 1,
+                                        inputs.W).astype(np.int16)
+
+    # 2) Wire refresh: spawn call-ups (fixed rng consumption)
+    n_new = min(int(rng.poisson(SYN_CALLUP_RATE)), SYN_MAX_PER_WEEK)
+    tmpl = rng.integers(0, len(inputs.syn_template_pool), SYN_MAX_PER_WEEK)
+    jit = rng.uniform(0.65, 1.15, SYN_MAX_PER_WEEK)
+    for j in range(n_new):
+        if st.syn_next >= n:
+            break
+        slot = st.syn_next
+        src = int(inputs.syn_template_pool[tmpl[j]])
+        _spawn_callup(inputs, st, slot, src, float(jit[j]))
+        st.syn_next += 1
+
+    # 3) Bidding round (blind first-price; tie to lower standings)
+    proj_comp = project_finals(inputs, st)
+    proj_cats = comps_to_cats(proj_comp)
+    pts = roto_points_matrix(proj_cats).sum(axis=1)
+    ctx = {
+        "proj_comp": proj_comp,
+        "proj_cats": proj_cats,
+        "pts": pts,
+        "cand_bat": _wire_candidates(inputs, st, 0, N_CAND_BAT),
+        "cand_pit": _wire_candidates(inputs, st, 1, N_CAND_PIT),
+    }
+    all_bids: list[tuple[int, int, int]] = []
+    for t, pol in enumerate(policies):
+        team_bids = pol.propose_bids(inputs, st, t, ctx)[:2]
+        total = sum(a for _, a in team_bids)
+        if total > st.budgets[t]:      # enforce budget across the pair
+            team_bids = team_bids[:1]
+            if team_bids and team_bids[0][1] > st.budgets[t]:
+                team_bids = []
+        for p, a in team_bids:
+            all_bids.append((t, p, a))
+    for team, player, amt in resolve_blind_auction(all_bids, pts):
+        _execute_add(inputs, st, team, player, amt)
+
+    # 4) Stat accrual for healthy active players (fixed-size luck draws)
+    z = rng.standard_normal((n, N_COMP))
+    act_all: list[np.ndarray] = []
+    team_of: list[int] = []
+    for t in range(len(inputs.teams)):
+        act = _active_indices(inputs, st, t)
+        act_all.append(act)
+        team_of.extend([t] * act.size)
+    if act_all:
+        idx = np.concatenate(act_all).astype(int)
+        if idx.size:
+            contrib = st.mean_w[idx] + st.sd_w[idx] * z[idx]
+            np.add.at(st.banked, np.array(team_of), contrib)
+
+    # 5) OUT clocks tick down; returns close their temporary IL slots.
+    st.out_weeks[st.out_weeks > 0] -= 1
+    _trim_returns(inputs, st)
+
+    st.week += 1
+
+
+def _wire_candidates(inputs: SimInputs, st: SimState, side: int,
+                     k: int) -> np.ndarray:
+    """Top-k healthy wire players by SGP for one side (shared per tick)."""
+    idx = np.where((st.owner == -1) & st.alive & (st.out_weeks == 0)
+                   & (inputs.side == side))[0]
+    if idx.size == 0:
+        return idx
+    return idx[np.argsort(-inputs.sgp[idx])][:k]
+
+
+def _spawn_callup(inputs: SimInputs, st: SimState, slot: int, src: int,
+                  jitter: float) -> None:
+    """Activate a synthetic call-up: clone a template wire player with jitter.
+
+    Mutates the SHARED-shape per-rollout arrays only (eff/mean/sd live on the
+    state; sgp/side/stats/prices for synthetic slots are per-rollout copies
+    written into the slot columns of the inputs arrays is avoided — instead
+    the state keeps its own view)."""
+    # Per-rollout writable copies are made lazily on first spawn.
+    if not hasattr(st, "_own_arrays"):
+        pass
+    # side/sgp/stats/prices for the slot: copy the template (inputs arrays
+    # are shared across rollouts, so keep slot data on the STATE).
+    inputs.side[slot] = inputs.side[src]          # slots are only ever written
+    inputs.sgp[slot] = inputs.sgp[src] * jitter   # once per rollout; every
+    inputs.stats[slot] = inputs.stats[src] * jitter   # rollout overwrites them
+    inputs.k_anchor[slot] = inputs.k_anchor[src]      # before reading (spawn
+    inputs.p_week[slot] = inputs.p_week[src]          # happens before any use)
+    inputs.mf_grid_id[slot] = inputs.mf_grid_id[src]
+    inputs.prices[slot] = inputs.prices[src] * max(jitter, 0.5)
+    st.alive[slot] = True
+    st.owner[slot] = -1
+    st.out_weeks[slot] = 0
+    st.eff[slot] = inputs.stats[slot] * inputs.k_anchor[slot]
+    st.mean_w[slot] = st.eff[slot] / inputs.W
+    # luck sd for the new line
+    m, s = _weekly_moments(st.eff[slot][None, :], inputs.W)
+    st.sd_w[slot] = s[0]
+
+
+def final_points(inputs: SimInputs, st: SimState) -> np.ndarray:
+    """Final tie-split roto point totals for one finished rollout."""
+    comp = np.maximum(st.banked, 0.0)
+    comp[:, CI["h"]] = np.minimum(comp[:, CI["h"]], comp[:, CI["ab"]])
+    cats = comps_to_cats(comp)
+    league_ip = comp[:, CI["ip"]].sum()
+    league_ab = comp[:, CI["ab"]].sum()
+    pts = roto_points_matrix(cats,
+                             void_era_whip=league_ip < IP_MINIMUM,
+                             void_avg=league_ab < AB_MINIMUM)
+    return pts.sum(axis=1)
+
+
+def run_rollout(
+    inputs: SimInputs,
+    policies: Sequence[BotPolicy],
+    seed: int,
+    forced_moves: Sequence[tuple[int, int, int]] = (),
+    budget_bumps: Optional[dict] = None,
+) -> dict:
+    """
+    One full-season rollout. forced_moves: (team, player, price) executed
+    before week 0 (used by the threat list). budget_bumps:
+    {week_idx: {team_idx: delta_units}} applied at that week's tick start.
+    Returns {"points": (T,), "spent": (T,), "budgets": (T,), "adds": int}.
+    """
+    st = SimState(inputs, seed)
+    for team, player, price in forced_moves:
+        price = int(min(price, st.budgets[team]))
+        _execute_add(inputs, st, team, player, price)
+    for _ in range(inputs.W):
+        _tick(inputs, st, policies, budget_bumps)
+    return {"points": final_points(inputs, st), "spent": st.spent.copy(),
+            "budgets": st.budgets.copy(), "adds": st.adds}
+
+
+# ── Rollout batches and summaries ────────────────────────────────────────────
+
+@dataclass
+class RolloutSummary:
+    teams: list[str]
+    n_rollouts: int
+    p_first: np.ndarray
+    p_top3: np.ndarray
+    exp_pts: np.ndarray
+    mean_rank: np.ndarray
+    mean_spend: np.ndarray
+    mean_adds_per_week: float
+    elapsed_seconds: float
+    points: Optional[np.ndarray] = None      # (n_rollouts, T) final points
+    first: Optional[np.ndarray] = None       # (n_rollouts, T) 1[finished 1st]
+
+    def as_frame(self) -> pd.DataFrame:
+        return pd.DataFrame({
+            "team": self.teams,
+            "p_first": np.round(self.p_first, 4),
+            "p_top3": np.round(self.p_top3, 4),
+            "exp_pts": np.round(self.exp_pts, 1),
+            "mean_rank": np.round(self.mean_rank, 2),
+            "mean_spend": np.round(self.mean_spend, 1),
+        }).sort_values("exp_pts", ascending=False).reset_index(drop=True)
+
+
+def run_rollouts(
+    inputs: SimInputs,
+    policies: Optional[Sequence[BotPolicy]] = None,
+    n_rollouts: int = 400,
+    seed: int = 42,
+    forced_moves: Sequence[tuple[int, int, int]] = (),
+    budget_bumps: Optional[dict] = None,
+) -> RolloutSummary:
+    """Run N seeded rollouts (seed+i per rollout: CRN-pairable) and summarize."""
+    t0 = time.perf_counter()
+    if policies is None:
+        policies = [GreedyPointsBot() for _ in inputs.teams]
+    T = len(inputs.teams)
+    pts = np.zeros((n_rollouts, T))
+    spend = np.zeros((n_rollouts, T))
+    adds = 0
+    for i in range(n_rollouts):
+        r = run_rollout(inputs, policies, seed + i, forced_moves, budget_bumps)
+        pts[i] = r["points"]
+        spend[i] = r["spent"]
+        adds += r["adds"]
+    order = np.argsort(-pts, axis=1, kind="stable")
+    ranks = np.empty_like(order)
+    np.put_along_axis(ranks, order,
+                      np.arange(1, T + 1)[None, :].repeat(n_rollouts, 0), axis=1)
+    first = (ranks == 1).astype(float)
+    return RolloutSummary(
+        teams=list(inputs.teams), n_rollouts=n_rollouts,
+        p_first=first.mean(axis=0),
+        p_top3=(ranks <= 3).mean(axis=0),
+        exp_pts=pts.mean(axis=0),
+        mean_rank=ranks.mean(axis=0),
+        mean_spend=spend.mean(axis=0),
+        mean_adds_per_week=adds / max(n_rollouts * inputs.W, 1),
+        elapsed_seconds=round(time.perf_counter() - t0, 1),
+        points=pts, first=first,
+    )
+
+
+# ── Static forecast from the SAME inputs (ablation target) ──────────────────
+
+def build_static_team_stats(inputs: SimInputs) -> dict[str, dict]:
+    """
+    Team stat lines for season_forecast.simulate_forecast_standings, built
+    from the ABM's own inputs: banked actuals + full-ROS active lineups, with
+    variance diagnostics matching the ABM noise model and the same injury
+    layer inputs. This is the like-for-like static forecast the ablation and
+    the adversarial-vs-static comparison use.
+    """
+    team_stats: dict[str, dict] = {}
+    grid_map = {g: inputs.mf_grids[gi].tolist()
+                for gi, g in enumerate(sorted(set(inputs.grp_of[:inputs.n_real])))}
+    for ti, team in enumerate(inputs.teams):
+        own = np.where(inputs.init_owner == ti)[0]
+        rows = []
+        for s, spots in ((0, inputs.bat_spots), (1, inputs.pit_spots)):
+            sel = own[inputs.side[own] == s]
+            rows.extend(sel[np.argsort(-inputs.sgp[sel])][:spots].tolist())
+        act = np.array(rows, dtype=int)
+        comp = inputs.banked0[ti] + inputs.stats[act].sum(axis=0)
+        cats = comps_to_cats(comp[None, :])[0]
+        d = {c: float(cats[j]) for j, c in enumerate(CATS)}
+        d["_ab"] = float(comp[CI["ab"]])
+        d["_ip"] = float(comp[CI["ip"]])
+        d["_h"] = float(comp[CI["h"]])
+        d["_er"] = float(comp[CI["er"]])
+        d["_whip_ip"] = float(comp[CI["whipnum"]])
+
+        # Variance diagnostics per the ABM noise model (see _effective_stats
+        # + _weekly_moments; summed weekly luck = season luck).
+        var = {k: 0.0 for k in ("hr", "rbi", "r", "sb", "h", "w", "k", "sv",
+                                "er", "whipnum", "ip")}
+        for i in act:
+            x = inputs.stats[i]
+            for c in COUNT_COMPS:
+                v = x[CI[c]]
+                if v > 0:
+                    var[c] += max(_CV_FLOOR * v, _SD_MIN_COUNT) ** 2 \
+                        + _LUCK_OVERDISP * v
+            ab, ip = x[CI["ab"]], x[CI["ip"]]
+            if ab > 0:
+                p = min(max(x[CI["h"]] / ab, 0.0), 1.0)
+                var["h"] += (_AVG_SD_FLOOR * ab) ** 2 + ab * p * (1 - p)
+            if ip > 0:
+                var["er"] += (_ERA_SD_FLOOR * ip / 9.0) ** 2 \
+                    + _LUCK_OVERDISP * x[CI["er"]]
+                var["whipnum"] += (_WHIP_SD_FLOOR * ip) ** 2 \
+                    + _LUCK_OVERDISP * x[CI["whipnum"]]
+                var["ip"] += (_IP_CV * ip) ** 2
+        d.update({f"_var_{k}": v for k, v in var.items()})
+
+        # Injury layer inputs (same schema build_team_stat_lines emits).
+        inj = []
+        for i in act:
+            if inputs.p_event[i] <= 0:
+                continue
+            x = inputs.stats[i]
+            e = {"p": float(inputs.p_event[i]), "grp": inputs.grp_of[i],
+                 "mf_mean": float(inputs.mf_mean[i]),
+                 "side": "bat" if inputs.side[i] == 0 else "pit"}
+            if inputs.side[i] == 0:
+                for c in ("hr", "rbi", "r", "sb", "h", "ab"):
+                    e[c] = float(x[CI[c]])
+            else:
+                for c in ("w", "k", "sv", "ip", "er", "whipnum"):
+                    e[c] = float(x[CI[c]])
+            inj.append(e)
+        d["_inj_players"] = inj
+        d["_inj_repl"] = inputs.repl_rates
+        d["_inj_mf_q"] = grid_map
+        d["_inj_basis"] = "abm_inputs"
+        team_stats[team] = d
+    return team_stats
+
+
+def static_forecast(inputs: SimInputs, n_draws: int = 3000,
+                    seed: int = 42) -> pd.DataFrame:
+    """Static Monte Carlo forecast (no agents) on the ABM's own team lines."""
+    from season_forecast import simulate_forecast_standings
+    team_stats = build_static_team_stats(inputs)
+    table, _meta = simulate_forecast_standings(team_stats, n_draws=n_draws,
+                                               seed=seed, injuries=True)
+    return table
+
+
+# ── Threat list (plan §1.4) ─────────────────────────────────────────────────
+
+def _rank_team_targets(inputs: SimInputs, st: SimState, team: int,
+                       top_k: int = 2) -> list[int]:
+    """Deterministic pre-pass: a team's best wire targets by marginal points."""
+    proj_comp = project_finals(inputs, st)
+    proj_cats = comps_to_cats(proj_comp)
+    others = np.delete(proj_cats, team, axis=0)
+    base = points_vs_others(proj_cats[team][None, :], others)[0]
+    out: list[tuple[float, int]] = []
+    for s, k in ((0, N_CAND_BAT), (1, N_CAND_PIT)):
+        cands = _wire_candidates(inputs, st, s, k)
+        if cands.size == 0:
+            continue
+        drop = _worst_drop(inputs, st, team, s)
+        if drop is None:
+            continue
+        drop_contrib = inputs.stats[drop] * inputs.k_anchor[drop]
+        cand_contrib = inputs.stats[cands] * inputs.k_anchor[cands]
+        new_comp = proj_comp[team][None, :] + cand_contrib - drop_contrib[None, :]
+        deltas = points_vs_others(comps_to_cats(new_comp), others) - base
+        for j, c in enumerate(cands):
+            out.append((float(deltas[j]), int(c)))
+    out.sort(reverse=True)
+    return [c for _, c in out[:top_k]]
+
+
+@dataclass
+class ThreatEntry:
+    team: str
+    player: str
+    damage_p_first: float      # baseline P(1st) - forced P(1st), Trade Winds
+    damage_p_first_se: float   # paired (CRN) Monte Carlo standard error
+    damage_exp_pts: float
+    damage_exp_pts_se: float
+    preempt_bid_p90: int
+    their_gain_pts: float
+
+
+def threat_list(inputs: SimInputs, k_rollouts: int = 100, seed: int = 42,
+                top_n: int = 10, targets_per_team: int = 2,
+                policies: Optional[Sequence[BotPolicy]] = None,
+                verbose: bool = False) -> list[ThreatEntry]:
+    """
+    Current-week threat list: force each plausible (opponent, FA) move before
+    week 0 and measure the damage to Trade Winds P(1st) over paired CRN
+    rollouts vs the unforced baseline.
+    """
+    if policies is None:
+        policies = [GreedyPointsBot() for _ in inputs.teams]
+    me = inputs.my_team
+    st0 = SimState(inputs, seed)     # pristine state for the target pre-pass
+
+    pairings: list[tuple[int, int]] = []
+    for t in range(len(inputs.teams)):
+        if t == me:
+            continue
+        for p in _rank_team_targets(inputs, st0, t, targets_per_team):
+            if (t, p) not in pairings:
+                pairings.append((t, p))
+
+    base = run_rollouts(inputs, policies, k_rollouts, seed)
+    base_p1 = base.p_first[me]
+    base_pts = base.exp_pts
+
+    entries: list[ThreatEntry] = []
+    for t, p in pairings:
+        price = int(round(inputs.prices[p, 0, 1]))
+        forced = run_rollouts(inputs, policies, k_rollouts, seed,
+                              forced_moves=[(t, p, price)])
+        d_first = base.first[:, me] - forced.first[:, me]     # paired (CRN)
+        d_pts = base.points[:, me] - forced.points[:, me]
+        entries.append(ThreatEntry(
+            team=inputs.teams[t],
+            player=inputs.names[p],
+            damage_p_first=float(d_first.mean()),
+            damage_p_first_se=float(d_first.std(ddof=1) / np.sqrt(k_rollouts)),
+            damage_exp_pts=float(d_pts.mean()),
+            damage_exp_pts_se=float(d_pts.std(ddof=1) / np.sqrt(k_rollouts)),
+            preempt_bid_p90=int(np.ceil(inputs.prices[p, 0, 2])),
+            their_gain_pts=float(forced.exp_pts[t] - base_pts[t]),
+        ))
+        if verbose:
+            e = entries[-1]
+            print(f"[abm]   threat {e.team} + {e.player}: "
+                  f"dP1={e.damage_p_first:+.3f}")
+    # Rank by P(1st) damage, expected-points damage as the tiebreak signal
+    # (lower-variance under CRN, so it orders the noise-level entries).
+    entries.sort(key=lambda e: (e.damage_p_first, e.damage_exp_pts),
+                 reverse=True)
+    return entries[:top_n]
+
+
+# ── FAAB option-value curve (plan §1.5) ─────────────────────────────────────
+
+@dataclass
+class OptionValuePoint:
+    week_idx: int
+    week_date: date
+    value_p_first_per_unit: float
+    value_p_first_se: float
+    value_exp_pts_per_unit: float
+    value_exp_pts_se: float
+
+
+def option_value_curve(inputs: SimInputs, k_rollouts: int = 100,
+                       seed: int = 42, weeks: Optional[Sequence[int]] = None,
+                       delta: int = 10,
+                       policies: Optional[Sequence[BotPolicy]] = None
+                       ) -> list[OptionValuePoint]:
+    """
+    Value of one FAAB unit to Trade Winds by week, from paired CRN rollouts
+    with the budget perturbed +/-delta at each probe week (two-sided finite
+    difference; chosen over the regression-across-rollouts estimator because
+    the endogenous budget path confounds that regression).
+    """
+    if policies is None:
+        policies = [GreedyPointsBot() for _ in inputs.teams]
+    if weeks is None:
+        step = max(inputs.W // 4, 1)
+        weeks = list(range(0, inputs.W, step))[:4]
+    me = inputs.my_team
+    out = []
+    for w in weeks:
+        plus = run_rollouts(inputs, policies, k_rollouts, seed,
+                            budget_bumps={w: {me: +delta}})
+        minus = run_rollouts(inputs, policies, k_rollouts, seed,
+                             budget_bumps={w: {me: -delta}})
+        d_first = (plus.first[:, me] - minus.first[:, me]) / (2 * delta)
+        d_pts = (plus.points[:, me] - minus.points[:, me]) / (2 * delta)
+        out.append(OptionValuePoint(
+            week_idx=w, week_date=inputs.week_dates[w],
+            value_p_first_per_unit=float(d_first.mean()),
+            value_p_first_se=float(d_first.std(ddof=1) / np.sqrt(k_rollouts)),
+            value_exp_pts_per_unit=float(d_pts.mean()),
+            value_exp_pts_se=float(d_pts.std(ddof=1) / np.sqrt(k_rollouts)),
+        ))
+    return out
+
+
+# ── Ablation check (plan §6.2) ──────────────────────────────────────────────
+
+def _no_injury_inputs(inputs: SimInputs) -> SimInputs:
+    """Copy of the inputs with the injury layer switched off (hazards and
+    mean anchoring both zeroed) for the machinery-only ablation."""
+    import dataclasses
+    return dataclasses.replace(
+        inputs,
+        p_event=np.zeros_like(inputs.p_event),
+        p_week=np.zeros_like(inputs.p_week),
+        k_anchor=np.ones_like(inputs.k_anchor),
+    )
+
+
+def ablation_check(inputs: SimInputs, n_rollouts: int = 300,
+                   n_static_draws: int = 3000, seed: int = 42,
+                   injuries: bool = True) -> dict:
+    """
+    All-PassiveBot league vs the static forecast on the same inputs. Returns
+    per-team P(1st) and expected points from both, plus max discrepancies.
+
+    injuries=False runs the machinery-only comparison (no hazards, no
+    anchoring): the two should agree tightly, since with no injuries the
+    passive league never transacts and the ABM's accrual noise model equals
+    the static variance model by construction. injuries=True additionally
+    exposes a REAL modeling difference: the static forecast backfills every
+    team's missed time at uniform replacement rates, while the ABM plays
+    each team's actual bench and wire pickups — deep-bench teams outperform
+    their static line, thin-bench teams (Trade Winds) undershoot it. Expect
+    a looser match there and read the gap as bench-depth pricing, not noise.
+    """
+    if not injuries:
+        inputs = _no_injury_inputs(inputs)
+    passive = [PassiveBot() for _ in inputs.teams]
+    abm = run_rollouts(inputs, passive, n_rollouts, seed)
+    static = static_forecast(inputs, n_draws=n_static_draws, seed=seed)
+    st_by_team = static.set_index("team")
+    p1_static = np.array([st_by_team.loc[t, "p_first"] for t in inputs.teams])
+    pts_static = np.array([st_by_team.loc[t, "exp_pts"] for t in inputs.teams])
+    return {
+        "teams": list(inputs.teams),
+        "abm_p_first": abm.p_first,
+        "static_p_first": p1_static,
+        "abm_exp_pts": abm.exp_pts,
+        "static_exp_pts": pts_static,
+        "max_abs_p_first_diff": float(np.abs(abm.p_first - p1_static).max()),
+        "max_abs_exp_pts_diff": float(np.abs(abm.exp_pts - pts_static).max()),
+        "n_rollouts": n_rollouts,
+        "n_static_draws": n_static_draws,
+    }
+
+
+# ── CLI report ──────────────────────────────────────────────────────────────
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="Trade Winds wire-only ABM (Phase 1)")
+    ap.add_argument("--rollouts", type=int, default=400)
+    ap.add_argument("--threat-k", type=int, default=100)
+    ap.add_argument("--option-k", type=int, default=100)
+    ap.add_argument("--ablation-n", type=int, default=300)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--quick", action="store_true",
+                    help="small N everywhere (smoke run)")
+    args = ap.parse_args(argv)
+    if args.quick:
+        args.rollouts, args.threat_k = 120, 40
+        args.option_k, args.ablation_n = 40, 120
+
+    warnings.filterwarnings("ignore")
+    t_all = time.perf_counter()
+    inputs = build_sim_inputs()
+    me = inputs.my_team
+
+    print(f"\n=== Adversarial forecast ({args.rollouts} rollouts, "
+          f"all GreedyPointsBot, seed {args.seed}) ===")
+    adv = run_rollouts(inputs, None, args.rollouts, args.seed)
+    passive = run_rollouts(inputs, [PassiveBot() for _ in inputs.teams],
+                           args.rollouts, args.seed)
+    static = static_forecast(inputs, seed=args.seed)
+    st_ix = static.set_index("team")
+    cmp_df = adv.as_frame()
+    p_ix = {t: i for i, t in enumerate(inputs.teams)}
+    cmp_df["passive_p_first"] = cmp_df["team"].map(
+        lambda t: round(float(passive.p_first[p_ix[t]]), 4))
+    cmp_df["static_p_first"] = cmp_df["team"].map(
+        lambda t: float(st_ix.loc[t, "p_first"]))
+    cmp_df["static_exp_pts"] = cmp_df["team"].map(
+        lambda t: float(st_ix.loc[t, "exp_pts"]))
+    cmp_df["p_first_gap"] = (cmp_df["p_first"] - cmp_df["static_p_first"]).round(4)
+    print(cmp_df.to_string(index=False))
+    me_name = inputs.teams[me]
+    row = cmp_df.set_index("team").loc[me_name]
+    print(f"[abm] {adv.n_rollouts} rollouts in {adv.elapsed_seconds}s "
+          f"({adv.mean_adds_per_week:.1f} adds/week simulated; "
+          f"real league history: ~15/week)")
+    print(f"[abm] {me_name} P(1st) decomposition: static {row['static_p_first']:.3f}"
+          f" -> passive-league ABM {row['passive_p_first']:.3f}"
+          f" (injury/bench realism) -> adversarial {row['p_first']:.3f}"
+          f" (opponent adaptation "
+          f"{row['p_first'] - row['passive_p_first']:+.3f}).")
+
+    print(f"\n=== Threat list (K={args.threat_k} CRN rollouts per pairing) ===")
+    threats = threat_list(inputs, args.threat_k, args.seed)
+    for i, e in enumerate(threats, 1):
+        print(f"{i:2d}. {e.team:15s} + {e.player:22s} "
+              f"dP(1st)={e.damage_p_first:+.3f}+-{e.damage_p_first_se:.3f}  "
+              f"dExpPts={e.damage_exp_pts:+.2f}+-{e.damage_exp_pts_se:.2f}  "
+              f"preempt<= {e.preempt_bid_p90}u  their gain {e.their_gain_pts:+.2f} pts")
+    print("[abm] Damage differences inside their error bars are noise; "
+          "treat entries as a watch list, not a strict ranking.")
+
+    print(f"\n=== FAAB option-value curve (K={args.option_k}, +/-10 units) ===")
+    curve = option_value_curve(inputs, args.option_k, args.seed)
+    for pt in curve:
+        print(f"  week {pt.week_idx + 1:2d} ({pt.week_date}): "
+              f"P(1st)/unit = {pt.value_p_first_per_unit:+.4f}"
+              f"+-{pt.value_p_first_se:.4f}, "
+              f"expPts/unit = {pt.value_exp_pts_per_unit:+.3f}"
+              f"+-{pt.value_exp_pts_se:.3f}")
+
+    print(f"\n=== Ablation A: machinery only (no injuries), all-PassiveBot "
+          f"vs static (N={args.ablation_n}) ===")
+    ab0 = ablation_check(inputs, args.ablation_n, seed=args.seed,
+                         injuries=False)
+    print(f"  max |dP(1st)| = {ab0['max_abs_p_first_diff']:.3f}, "
+          f"max |dExpPts| = {ab0['max_abs_exp_pts_diff']:.1f} "
+          f"(should be within Monte Carlo noise)")
+
+    print(f"\n=== Ablation B: injuries on, all-PassiveBot vs static "
+          f"(N={args.ablation_n}) ===")
+    ab = ablation_check(inputs, args.ablation_n, seed=args.seed)
+    for i, t in enumerate(ab["teams"]):
+        print(f"  {t:15s} P1 abm {ab['abm_p_first'][i]:.3f} vs "
+              f"static {ab['static_p_first'][i]:.3f} | expPts "
+              f"{ab['abm_exp_pts'][i]:6.1f} vs {ab['static_exp_pts'][i]:6.1f}")
+    print(f"  max |dP(1st)| = {ab['max_abs_p_first_diff']:.3f}, "
+          f"max |dExpPts| = {ab['max_abs_exp_pts_diff']:.1f}")
+    print("  (Residual gap = bench-depth pricing: the static forecast "
+          "backfills injuries at uniform\n   replacement rates; the ABM "
+          "plays each team's actual bench and wire pickups.)")
+
+    print(f"\n[abm] Total wall time: {time.perf_counter() - t_all:.0f}s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

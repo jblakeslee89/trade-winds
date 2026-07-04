@@ -87,7 +87,9 @@ MINIMUM_AT_RISK_MARGIN = 0.05   # "threshold watch" band: within 5% above
 #      contamination, not genuine disagreement, and fall back to the CV floor.
 # Team-level variance = sum of per-player variances (players are treated as
 # independent; this understates correlated shocks like park/team effects but
-# is the right first-order model for cross-system disagreement noise).
+# is the right first-order model for cross-system disagreement noise). The
+# league-level correlated shock is handled separately by the _SIM_FACTOR_*
+# league-offense factor below.
 _SIM_CV_FLOOR      = 0.08    # fallback CV per player, counting stats
 _SIM_SD_MIN_COUNT  = 0.25    # absolute per-player SD floor when the stat > 0
 _SIM_XSYS_CAP_CV   = 0.40    # xsys SD above 40% of the stat = contamination
@@ -116,6 +118,44 @@ _SIM_TEAM_IP_CV    = 0.02
 # stats correctly carry zero luck.
 _SIM_LUCK_OVERDISP = 1.1     # counting stats are slightly clumpier than Poisson
 _SIM_LUCK_ENABLED  = True
+# League-offense factor: one CORRELATED run-environment shock per draw, shared
+# by all teams. The independent noise above washes out at team scale
+# (12 lineups of independent players), which understates the one shock a roto
+# league cannot diversify away: the league-wide run environment (ball
+# composition, rule changes, weather regimes). Because roto scoring is
+# relative, a uniform surge would cancel within a category IF every team had
+# identical exposure; teams differ in (a) how much of their season is still
+# unbanked and (b) whether their remaining value is hitting- or
+# pitching-tilted, so the factor moves hitting-heavy teams UP and
+# pitching-heavy teams DOWN in the same draw (and vice versa when it sags).
+# Calibration (judgment constants, not fitted):
+#   BASE_SIGMA 0.04 -- year-to-year MLB runs/game swings run ~3-5% SD in the
+#     modern era (2019 juiced ball +11% runs vs 2018; 2022 deadened ball -7%
+#     vs 2021 are the tails). 4% is a central full-season prior.
+#   Shrinkage -- by mid-season most of the year's run environment is observed
+#     (ball batch, rule effects), so the REMAINING uncertainty shrinks
+#     roughly linearly: sigma_f = BASE_SIGMA * (1 - elapsed_fraction),
+#     floored at 0.01 (park/weather residue never fully resolves).
+#   Betas -- per-category elasticity to a run-environment shock f. HR is the
+#     most elastic stat (2019: HR +21% when runs rose +11%, roughly 2x; 1.5
+#     is a conservative multiplier). R and RBI move ~1:1 with scoring by
+#     construction. SB is roughly orthogonal. League AVG moves only a few
+#     points per environment shift (H beta 0.3). ER tracks runs ~1:1; WHIP's
+#     numerator (baserunners) moves less than scoring because HR and
+#     sequencing convert a fixed baserunner pool into more runs (0.4). K rate
+#     is uncorrelated with run environment to first order; W and SV are
+#     near-zero-sum game outcomes, so both get 0.
+_SIM_FACTOR_ENABLED     = True   # module-level kill switch (ablation)
+_SIM_FACTOR_BASE_SIGMA  = 0.04   # full-season SD of the run-environment factor
+_SIM_FACTOR_SIGMA_FLOOR = 0.01   # residual uncertainty even late in the year
+_SIM_FACTOR_BETAS = {
+    # batting counting stats
+    "hr": 1.5, "r": 1.0, "rbi": 1.0, "sb": 0.0,
+    # rate-stat numerators (denominators AB / IP are volume, not environment)
+    "h": 0.3, "er": 1.0, "whipnum": 0.4,
+    # pitching counting stats
+    "k": 0.0, "w": 0.0, "sv": 0.0,
+}
 
 
 def check_qualifying_minimums(team_stats: dict[str, dict]) -> dict:
@@ -1210,6 +1250,22 @@ def combine_actual_and_ros(
             "_whip_ip": round(act_whip_ip + ros_whip_ip, 1),
             "_act_ab_est": round(act_ab, 1), "_act_ip_est": round(act_ip, 1),
             "_n_hit": ros.get("_n_hit"), "_n_pit": ros.get("_n_pit"),
+            # ROS share of each category (banked = total - ROS). The
+            # league-offense factor in simulate_forecast_standings scales
+            # only this share; banked stats are immune, the same discipline
+            # as every other noise source.
+            "_ros_hr":      round(float(ros.get("hr",  0.0)), 1),
+            "_ros_rbi":     round(float(ros.get("rbi", 0.0)), 1),
+            "_ros_r":       round(float(ros.get("r",   0.0)), 1),
+            "_ros_sb":      round(float(ros.get("sb",  0.0)), 1),
+            "_ros_w":       round(float(ros.get("w",   0.0)), 1),
+            "_ros_k":       round(float(ros.get("k",   0.0)), 1),
+            "_ros_sv":      round(float(ros.get("sv",  0.0)), 1),
+            "_ros_h":       round(ros_h, 1),
+            "_ros_er":      round(ros_er, 1),
+            "_ros_whipnum": round(ros_whip_ip, 1),
+            # Elapsed season fraction: shrinks the factor's sigma_f.
+            "_elapsed_frac": round(f, 4),
         }
         # Simulation dispersion: only the ROS share of the season is
         # uncertain, so the ROS-line variances pass through unchanged and the
@@ -1353,6 +1409,7 @@ def simulate_forecast_standings(
     return_draws: bool = False,
     deterministic: Optional[pd.DataFrame] = None,
     injuries: bool = True,
+    factor_noise: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Monte Carlo uncertainty on the deterministic forecast: re-run the roto
@@ -1395,6 +1452,30 @@ def simulate_forecast_standings(
         p = 1 and missed fraction 1 has no healthy branch and therefore
         contributes exactly the replacement backfill in every draw.
 
+    League-offense factor (factor_noise=True and _SIM_FACTOR_ENABLED):
+      - Per draw, ONE shared shock f ~ N(0, sigma_f) is sampled for the whole
+        league, where sigma_f = _SIM_FACTOR_BASE_SIGMA * (1 - elapsed
+        fraction), floored at _SIM_FACTOR_SIGMA_FLOOR (see the constants
+        block for the calibration reasoning). The elapsed fraction is read
+        from the `_elapsed_frac` diagnostic written by combine_actual_and_ros
+        (0.0 when absent, i.e. full-season mode carries the full-season
+        sigma).
+      - Each affected component's ROS share is scaled by (1 + beta_cat * f)
+        with the per-category elasticities in _SIM_FACTOR_BETAS; the banked
+        share (total - `_ros_*`, zero banked when `_ros_*` is absent) is
+        immune, the same discipline as all other noise. The scaling is
+        applied to the noisy ROS share AFTER the independent and injury
+        draws, so it composes with them rather than replacing them.
+      - Mean anchoring is automatic: E[f] = 0 and the scaling is linear in
+        f, so expected category totals are unchanged; the factor only adds
+        CORRELATED spread that hitting-tilted and pitching-tilted teams
+        experience with opposite sign.
+      - metadata["factor_noise"] reports sigma_f, the betas, and a per-team
+        exposure table: offense_beta_pts = expected roto-point swing from a
+        +1 SD offense shock (the deterministic table rescored over a
+        quantile grid of f; least-squares slope scaled to 1 SD, see the
+        inline comment). Positive = hitting-tilted.
+
     The AYRL qualifying minimums are applied PER DRAW on that draw's league
     totals: ERA/WHIP points void in draws where simulated league IP < 900
     (AB is not perturbed, so the REHAB Rule is constant across draws).
@@ -1409,15 +1490,20 @@ def simulate_forecast_standings(
                      deterministic table except on exact total-point ties.
       injuries:      set False to disable the injury layer (the base
                      projection-noise simulation is unchanged either way).
+      factor_noise:  set False to disable the league-offense factor
+                     (ablation kill switch; the factor draw happens after
+                     every other rng consumption, so turning it off
+                     reproduces the factor-free stream exactly).
 
     Returns (summary_df, metadata):
       summary_df: team, det_rank, exp_pts, p10_pts, p90_pts,
                   p_first, p_top3, p_bottom3, mean_rank
       metadata:   n_draws, seed, noise_source ("xsys_sd" when any player
                   dispersion came from the cross-system SDs, otherwise
-                  "cv_floor_fallback"), void probabilities, timing, and
+                  "cv_floor_fallback"), void probabilities, timing,
                   injury_model {enabled, basis, mean_anchoring, avg_p_event,
-                  n_players}.
+                  n_players}, and factor_noise {enabled, sigma_f, betas,
+                  exposure}.
     """
     import time as _time
     t0 = _time.perf_counter()
@@ -1592,6 +1678,52 @@ def simulate_forecast_standings(
         er_draws = np.maximum(er_draws + _shock("er",      "pit"), 0.0)
         wn_draws = np.maximum(wn_draws + _shock("whipnum", "pit"), 0.0)
 
+    # ── League-offense factor (see docstring / constants block) ──────────
+    # ROS share per component: the `_ros_*` diagnostics from
+    # combine_actual_and_ros when present, else the full mean (full-season
+    # mode: nothing is banked). Clipped into [0, total] for safety.
+    def _ros_vec(key: str, full: np.ndarray) -> np.ndarray:
+        full_safe = np.nan_to_num(full)
+        out = np.empty(n)
+        for i, t in enumerate(teams):
+            v = _get(t, f"_ros_{key}")
+            out[i] = v if np.isfinite(v) else full_safe[i]
+        return np.clip(out, 0.0, full_safe)
+
+    season_frac = max(
+        [f for f in (_get(t, "_elapsed_frac") for t in teams)
+         if np.isfinite(f)] + [0.0]
+    )
+    sigma_f = max(_SIM_FACTOR_BASE_SIGMA * (1.0 - min(max(season_frac, 0.0), 1.0)),
+                  _SIM_FACTOR_SIGMA_FLOOR)
+    factor_on = bool(factor_noise and _SIM_FACTOR_ENABLED)
+
+    ros_share = {c: _ros_vec(c, np.nan_to_num(means[c])) for c in _SIM_COUNT_CATS}
+    ros_share["h"]       = _ros_vec("h",       np.where(h_ok,  h,       0.0))
+    ros_share["er"]      = _ros_vec("er",      np.where(er_ok, er,      0.0))
+    ros_share["whipnum"] = _ros_vec("whipnum", np.where(wn_ok, whipnum, 0.0))
+
+    if factor_on:
+        # Drawn LAST so factor_noise=False leaves the rng stream (and thus
+        # every other draw) bit-identical to the factor-free simulation.
+        f_shock = rng.standard_normal(n_draws) * sigma_f    # (n_draws,)
+
+        def _apply_factor(mat: np.ndarray, total: np.ndarray,
+                          comp: str) -> np.ndarray:
+            """Scale the noisy ROS share of `mat` by (1 + beta * f)."""
+            beta = _SIM_FACTOR_BETAS.get(comp, 0.0)
+            if beta == 0.0:
+                return mat
+            banked = (np.nan_to_num(total) - ros_share[comp])[None, :]
+            scale = 1.0 + beta * f_shock[:, None]
+            return np.maximum(banked + (mat - banked) * scale, 0.0)
+
+        for c in _SIM_COUNT_CATS:
+            vals[c] = _apply_factor(vals[c], means[c], c)
+        h_draws  = _apply_factor(h_draws,  np.where(h_ok,  h,       0.0), "h")
+        er_draws = _apply_factor(er_draws, np.where(er_ok, er,      0.0), "er")
+        wn_draws = _apply_factor(wn_draws, np.where(wn_ok, whipnum, 0.0), "whipnum")
+
     # ── Rate stats from (possibly injury-shocked) components ─────────────
     vals["avg"] = np.where(
         h_ok[None, :], h_draws / np.where(h_ok, ab, 1.0)[None, :],
@@ -1675,6 +1807,61 @@ def simulate_forecast_standings(
         det_rank = np.empty(n, dtype=int)
         det_rank[det_order] = np.arange(1, n + 1)
 
+    # ── Factor exposure report ────────────────────────────────────────────
+    # Each team's net sensitivity to a +1 SD league-offense shock, in
+    # expected roto points. Positive = hitting-tilted (gains when offense
+    # surges); negative = pitching-tilted. The naive probe (rescore the
+    # deterministic table at f = +/-sigma_f, half the difference) is too
+    # coarse: roto points move in discrete rank flips, and at mid-season
+    # sigma a 1 SD shock often crosses no flip threshold, reporting a
+    # degenerate all-zero table. So the probe is generalized: score the
+    # deterministic table on an evenly spaced quantile grid of f and take
+    # the least-squares slope of points on f, scaled to +1 SD. This equals
+    # the half-difference when the response is locally linear and correctly
+    # averages the staircase when it is not; being deterministic, it carries
+    # no Monte Carlo error.
+    exp_void_ip = np.array(
+        [bool(has_ip and float(np.where(ip_ok, ip, 0.0).sum()) < IP_MINIMUM)]
+    )
+
+    def _det_total_at(s: float) -> np.ndarray:
+        dv: dict[str, np.ndarray] = {}
+        for c in _SIM_COUNT_CATS:
+            dv[c] = (means[c]
+                     + ros_share[c] * _SIM_FACTOR_BETAS.get(c, 0.0) * s)[None, :]
+        h_s  = np.where(h_ok,  h,  0.0) + ros_share["h"]  * _SIM_FACTOR_BETAS["h"]  * s
+        er_s = np.where(er_ok, er, 0.0) + ros_share["er"] * _SIM_FACTOR_BETAS["er"] * s
+        wn_s = (np.where(wn_ok, whipnum, 0.0)
+                + ros_share["whipnum"] * _SIM_FACTOR_BETAS["whipnum"] * s)
+        dv["avg"]  = np.where(h_ok,  h_s / np.where(h_ok, ab, 1.0),
+                              means["avg"])[None, :]
+        dv["era"]  = np.where(er_ok, 9.0 * er_s / np.where(ip_ok, ip, 1e-9),
+                              means["era"])[None, :]
+        dv["whip"] = np.where(wn_ok, wn_s / np.where(ip_ok, ip, 1e-9),
+                              means["whip"])[None, :]
+        tot = np.zeros((1, n))
+        for cat in all_cats:
+            if cat in ("era", "whip"):
+                tot += _points(dv[cat], cat, void_mask=exp_void_ip)
+            elif cat == "avg":
+                tot += _points(dv[cat], cat, voided=void_avg)
+            else:
+                tot += _points(dv[cat], cat)
+        return tot[0]
+
+    from scipy.stats import norm as _norm
+    _EXPOSURE_GRID_K = 33
+    f_grid = sigma_f * _norm.ppf((np.arange(_EXPOSURE_GRID_K) + 0.5)
+                                 / _EXPOSURE_GRID_K)
+    pts_grid = np.stack([_det_total_at(g) for g in f_grid])   # (K, n_teams)
+    slope = (f_grid[:, None] * pts_grid).sum(axis=0) / float((f_grid ** 2).sum())
+    exposure_pts = slope * sigma_f            # expected pts per +1 SD shock
+    exposure = sorted(
+        ({"team": t, "offense_beta_pts": round(float(x), 2) + 0.0}
+         for t, x in zip(teams, exposure_pts)),
+        key=lambda d: -d["offense_beta_pts"],
+    )
+
     summary = pd.DataFrame({
         "team":      teams,
         "det_rank":  det_rank,
@@ -1697,6 +1884,16 @@ def simulate_forecast_standings(
         "p_void_era_whip":    round(float(void_ip_mask.mean()), 4),
         "p_void_avg":         1.0 if void_avg else 0.0,
         "injury_model":       inj_meta,
+        "factor_noise": {
+            "enabled":         factor_on,
+            "requested":       bool(factor_noise),
+            "sigma_f":         round(float(sigma_f), 4),
+            "base_sigma":      _SIM_FACTOR_BASE_SIGMA,
+            "sigma_floor":     _SIM_FACTOR_SIGMA_FLOOR,
+            "season_fraction": round(float(season_frac), 4),
+            "betas":           dict(_SIM_FACTOR_BETAS),
+            "exposure":        exposure,
+        },
         "elapsed_seconds":    round(_time.perf_counter() - t0, 3),
     }
     if return_draws:
@@ -1715,6 +1912,7 @@ def run_season_forecast(
     year: int,
     force_actuals: bool = False,
     injuries: bool = True,
+    factor_noise: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Run the full season forecast pipeline.
@@ -1843,15 +2041,18 @@ def run_season_forecast(
     try:
         sim_table, sim_meta = simulate_forecast_standings(
             team_stats, n_draws=1000, seed=42, deterministic=standings,
-            injuries=injuries,
+            injuries=injuries, factor_noise=factor_noise,
         )
         sim_meta["table"] = sim_table
         metadata["simulation"] = sim_meta
         _inj = sim_meta.get("injury_model") or {}
+        _fac = sim_meta.get("factor_noise") or {}
         print(f"[forecast] Simulated {sim_meta['n_draws']} seasons in "
               f"{sim_meta['elapsed_seconds']}s (noise: {sim_meta['noise_source']}, "
               f"injuries: {'on' if _inj.get('enabled') else 'off'}"
               + (f", avg p_event {_inj.get('avg_p_event')}" if _inj.get("enabled") else "")
+              + f", offense factor: "
+              + (f"on, sigma {_fac.get('sigma_f')}" if _fac.get("enabled") else "off")
               + ")")
     except Exception as exc:
         warnings.warn(f"[forecast] Standings simulation failed: {exc}", stacklevel=2)
@@ -1870,16 +2071,20 @@ if __name__ == "__main__":
     year = 2026
     force = False
     injuries = True
+    factor = True
     for arg in sys.argv[1:]:
         if arg == "--refresh":
             force = True
         elif arg == "--no-injuries":
             injuries = False
+        elif arg == "--no-factor":
+            factor = False
         elif arg.isdigit():
             year = int(arg)
 
     standings, meta = run_season_forecast(year=year, force_actuals=force,
-                                          injuries=injuries)
+                                          injuries=injuries,
+                                          factor_noise=factor)
 
     if standings.empty:
         print(f"[forecast] No forecast generated: {meta.get('error', 'unknown error')}")

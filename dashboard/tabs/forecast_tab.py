@@ -75,6 +75,8 @@ _FORECAST_EXPLAINER = """\
 
 • Projections already bake in average durability, so the injury draws are anchored to leave the expected totals unchanged; they only widen the bands and add downside for teams built on fragile stars.
 
+• The simulation also rolls one league-wide offense die per season: in some simulated seasons the whole league hits more and every pitching staff's ERA and WHIP suffer, in others offense sags. Teams built on hitting gain ground when offense surges; teams built on pitching gain when it sags. Only rest-of-season stats feel the shock, so the effect shrinks as more of the season is banked.
+
 • P(1st) and P(Top3) are the share of simulated seasons in which the team finishes first or in the top three. Pts band is the 10th to 90th percentile of the team's simulated total points.
 
 • In season mode only the rest-of-season share of each stat is perturbed; banked totals are never perturbed, so the bands tighten as the season progresses.
