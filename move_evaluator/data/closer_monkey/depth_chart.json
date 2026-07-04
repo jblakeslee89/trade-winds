@@ -2,9 +2,9 @@
   "depth_chart": [
     {
       "team": "BAL",
-      "closer": "Ryan Helsley",
+      "closer": "Tyler Wells",
       "first_in_line": "Andrew Kittredge",
-      "second_in_line": "Tyler Wells",
+      "second_in_line": "Yennier Cano",
       "committee": false
     },
     {
@@ -51,10 +51,10 @@
     },
     {
       "team": "DET",
-      "closer": "Kenley Jansen",
-      "first_in_line": "Kyle Finnegan",
-      "second_in_line": "Keider Montero",
-      "committee": false
+      "closer": "Keider Montero",
+      "first_in_line": "Kenley Jansen",
+      "second_in_line": "Kyle Finnegan",
+      "committee": true
     },
     {
       "team": "KCR",
@@ -185,8 +185,8 @@
     {
       "team": "COL",
       "closer": "Jimmy Herget",
-      "first_in_line": "Victor Vodnik",
-      "second_in_line": "Antonio Senzatela",
+      "first_in_line": "Brennan Bernardino",
+      "second_in_line": "Victor Vodnik",
       "committee": true
     },
     {
@@ -199,8 +199,8 @@
     {
       "team": "SDP",
       "closer": "Mason Miller",
-      "first_in_line": "Jason Adam",
-      "second_in_line": "Adrian Morejon",
+      "first_in_line": "Adrian Morejona",
+      "second_in_line": "Bradegly Rodriguez",
       "committee": false
     },
     {
@@ -214,7 +214,7 @@
   "rankings": [],
   "sleepers": [],
   "injury_stashes": [],
-  "fetched_at": "2026-07-01T22:08:55.346671",
+  "fetched_at": "2026-07-03T23:30:15.488981",
   "depth_chart_url": "http://closermonkey.com/2015/05/04/updated-closer-depth-chart/",
   "rankings_url": "https://closermonkey.com/category/rankings/"
 }
