@@ -67,7 +67,7 @@ _FORECAST_EXPLAINER = """\
 
 • AYRL qualifying minimums are modeled per the bylaws: ERA and WHIP points require the league to collectively reach 900 IP (the Midgets' Rule), and AVG requires 4,200 AB across all teams (the REHAB Rule). If the league's projected total falls short, that category's points are voided for every team. The thresholds are league-wide; an individual team below them is never penalized. A "Threshold watch" note appears on the status line when a projected total is below a minimum or within 5% above it.
 
-• Uncertainty columns come from a Monte Carlo simulation: the forecast is re-run 1,000 times, perturbing each team's projected stats by how much the projection systems disagree on its players (a calibrated floor is used where disagreement data is missing). The qualifying minimums are re-checked in every simulated season.
+• Uncertainty columns come from a Monte Carlo simulation: the forecast is re-run 1,000 times, perturbing each team's projected stats by two sources of noise. First, projection uncertainty: how much the systems disagree on a player, never less than a calibrated floor. Second, outcome luck: even a perfect projection is only the average of a random process, so counting stats carry Poisson-scale randomness (a 13-HR projection has about 3.6 HR of pure luck spread). The qualifying minimums are re-checked in every simulated season.
 
 • Each simulated season also draws injuries per player, with IL probabilities and lengths grounded in actual 2021-2026 MLB injured-list history.
 

@@ -106,6 +106,16 @@ _SIM_TEAM_AVG_SD   = 0.0015
 _SIM_TEAM_ERA_SD   = 0.05
 _SIM_TEAM_WHIP_SD  = 0.010
 _SIM_TEAM_IP_CV    = 0.02
+# Outcome-luck variance: even a perfectly correct projection is only the MEAN
+# of a random process. Counting stats over a part-season are approximately
+# Poisson (var ~= mean, inflated slightly for clumpiness); hits are binomial
+# in AB. This irreducible variance is added ON TOP of the projection-
+# uncertainty terms above, and it dominates them: a 13-HR ROS projection has
+# sqrt(13) ~= 3.6 HR of pure luck SD vs ~1 HR of system disagreement. In
+# ytd+ros mode the dispersion is computed on the ROS line only, so banked
+# stats correctly carry zero luck.
+_SIM_LUCK_OVERDISP = 1.1     # counting stats are slightly clumpier than Poisson
+_SIM_LUCK_ENABLED  = True
 
 
 def check_qualifying_minimums(team_stats: dict[str, dict]) -> dict:
@@ -701,20 +711,34 @@ def _player_dispersion(row: dict, line: dict, side: str) -> dict:
             return max(xs, floor)
         return floor
 
+    def _luck(mean: float) -> float:
+        # Poisson-scale irreducible outcome variance, slightly overdispersed.
+        if not _SIM_LUCK_ENABLED or not np.isfinite(mean) or mean <= 0:
+            return 0.0
+        return _SIM_LUCK_OVERDISP * mean
+
     if side == "batting":
         for cat in ("hr", "rbi", "r", "sb"):
-            var[cat] = _sd_count(cat, line.get(cat, 0.0)) ** 2
+            v = line.get(cat, 0.0)
+            var[cat] = _sd_count(cat, v) ** 2 + _luck(v)
         ab = line.get("ab", 0.0)
         sd_avg = _sd_rate("avg", _SIM_AVG_SD_CAP, _SIM_AVG_SD_FLOOR) if ab > 0 else 0.0
         var["h"] = (sd_avg * ab) ** 2
+        if _SIM_LUCK_ENABLED and ab > 0:
+            p = line.get("avg", 0.0)
+            if np.isfinite(p) and 0.0 < p < 1.0:
+                var["h"] += ab * p * (1.0 - p)   # binomial luck on hits
     else:
         for cat in ("w", "k", "sv"):
-            var[cat] = _sd_count(cat, line.get(cat, 0.0)) ** 2
+            v = line.get(cat, 0.0)
+            var[cat] = _sd_count(cat, v) ** 2 + _luck(v)
         ip = line.get("ip", 0.0)
         sd_era  = _sd_rate("era",  _SIM_ERA_SD_CAP,  _SIM_ERA_SD_FLOOR)  if ip > 0 else 0.0
         sd_whip = _sd_rate("whip", _SIM_WHIP_SD_CAP, _SIM_WHIP_SD_FLOOR) if ip > 0 else 0.0
-        var["er"]      = (sd_era * ip / 9.0) ** 2
-        var["whipnum"] = (sd_whip * ip) ** 2
+        er_mean   = line.get("era", 0.0) * ip / 9.0 if ip > 0 else 0.0
+        whip_mean = line.get("whip", 0.0) * ip if ip > 0 else 0.0
+        var["er"]      = (sd_era * ip / 9.0) ** 2 + _luck(er_mean)
+        var["whipnum"] = (sd_whip * ip) ** 2 + _luck(whip_mean)
         var["ip"]      = (_SIM_IP_CV * ip) ** 2
 
     return {"var": var, "used_xsys": used_xsys}
