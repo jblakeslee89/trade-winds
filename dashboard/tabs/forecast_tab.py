@@ -71,9 +71,9 @@ _FORECAST_EXPLAINER = """\
 
 • Each simulated season also draws injuries per player, with IL probabilities and lengths grounded in actual 2021-2026 MLB injured-list history.
 
-• When a simulated injury hits, the missed share of that player's stats is backfilled at the level of the best free agents available, so the slot produces waiver-wire output instead of nothing.
+• When a simulated injury hits, injury replacements now come from each team's actual bench; thin benches pay a real price and deep benches earn one. A team with no bench depth on a side falls back to waiver-wire level output for that side.
 
-• Projections already bake in average durability, so the injury draws are anchored to leave the expected totals unchanged; they only widen the bands and add downside for teams built on fragile stars.
+• Projections already bake in average durability, so the injury draws are anchored to leave the league's expected totals unchanged; a team's own expected totals move only with its bench quality relative to the league. Beyond that the draws widen the bands and add downside for teams built on fragile stars.
 
 • The simulation also rolls one league-wide offense die per season: in some simulated seasons the whole league hits more and every pitching staff's ERA and WHIP suffer, in others offense sags. Teams built on hitting gain ground when offense surges; teams built on pitching gain when it sags. Only rest-of-season stats feel the shock, so the effect shrinks as more of the season is banked.
 
@@ -215,6 +215,15 @@ class ForecastTab(ctk.CTkFrame):
             font=FONT_SMALL, text_color=GOLD, anchor="w", wraplength=920,
         )
         self._unmatched_lbl.pack(anchor="w", padx=30, pady=(0, 2))
+
+        # Bench-effect warning line (empty unless Trade Winds' bench costs
+        # material expected points in the simulation)
+        self._bench_var = ctk.StringVar(value="")
+        self._bench_lbl = ctk.CTkLabel(
+            self, textvariable=self._bench_var,
+            font=FONT_SMALL, text_color=GOLD, anchor="w", wraplength=920,
+        )
+        self._bench_lbl.pack(anchor="w", padx=30, pady=(0, 2))
 
         ctk.CTkLabel(
             self,
@@ -587,6 +596,7 @@ class ForecastTab(ctk.CTkFrame):
         self._populate_trees(standings, meta)
         self._update_freshness(meta)
         self._update_unmatched(meta)
+        self._update_bench_warning(meta)
 
         gen = meta.get("generated_at", "?")
         src = meta.get("batting_source", "?")
@@ -616,6 +626,26 @@ class ForecastTab(ctk.CTkFrame):
             f"{len(names)} roster {noun} unmatched (totals undercount): "
             f"{shown}{extra}. Add fixes to data/player_aliases.json"
         )
+
+    def _update_bench_warning(self, meta: dict):
+        """One warning line when Trade Winds' bench costs material expected
+        points in the bench-aware injury simulation."""
+        self._bench_var.set("")
+        ben = ((meta.get("simulation") or {}).get("bench_backfill")) or {}
+        if not ben.get("enabled"):
+            return
+        effect = next(
+            (r for r in (ben.get("effect") or [])
+             if str(r.get("team", "")).strip() == "Trade Winds"), None)
+        if effect is None:
+            return
+        pts = float(effect.get("bench_pts_effect") or 0.0)
+        if pts <= -0.5:   # materially negative only
+            self._bench_var.set(
+                f"Bench watch: injury replacements come from your actual "
+                f"bench, and Trade Winds' thin bench costs about "
+                f"{abs(pts):.1f} expected roto points in the simulation."
+            )
 
     def _update_freshness(self, meta: dict):
         """One-line mode + input-age readout; GOLD when stale, RED when very stale."""

@@ -1,8 +1,12 @@
 """Tests for the injury-aware layer of the Monte Carlo standings simulation.
 
 Covers:
-  a. Mean anchoring: with the injury layer on, expected team-category totals
-     across draws match the deterministic forecast within 0.5%.
+  a. Mean anchoring: with the injury layer on and UNIFORM benches (no
+     per-team bench rates, so every team backfills at the same league
+     replacement rate), expected team-category totals across draws match the
+     deterministic forecast within 0.5%. With heterogeneous benches the
+     expectation is E = C + EL*(R_team - R_bar) instead; that identity is
+     covered in test_bench_backfill.py.
   b. Shape change: the injury layer widens the p10-p90 total-points band and
      skews the distribution left for a team with high-risk stars.
   c. Certain injury: a player with p_event = 1 and missed fraction 1
@@ -93,10 +97,14 @@ def _attach_injuries(teams, inj_by_team, mf_grid=None):
 
 
 # ---------------------------------------------------------------------------
-# a. Mean anchoring
+# a. Mean anchoring (uniform benches)
 # ---------------------------------------------------------------------------
 
-def test_mean_anchoring_matches_deterministic():
+def test_mean_anchoring_matches_deterministic_when_benches_uniform():
+    # No _inj_bench on any line: every team falls back to the same league
+    # replacement rate (uniform benches), so E[category total] = C exactly.
+    # Heterogeneous benches shift the means by design; see
+    # test_bench_backfill.py for the E = C + EL*(R_team - R_bar) identity.
     teams = _synthetic_league(4, var=0.0)   # zero projection noise isolates injuries
     inj = {
         t: [_hitter(0.35), _hitter(0.20, hr=20.0, rbi=70.0, r=60.0, sb=25.0,
@@ -109,6 +117,8 @@ def test_mean_anchoring_matches_deterministic():
     _, meta = sf.simulate_forecast_standings(
         teams, n_draws=6000, seed=17, return_draws=True)
     assert meta["injury_model"]["enabled"] is True
+    assert meta["bench_backfill"]["enabled"] is False
+    assert meta["bench_backfill"]["mode"] == "uniform_replacement"
     draws = meta["category_draws"]
 
     for i, (tname, line) in enumerate(teams.items()):

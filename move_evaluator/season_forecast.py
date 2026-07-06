@@ -793,6 +793,56 @@ _REPL_DEFAULT_PIT = {"w": 0.050, "k": 0.900, "er": 0.500, "whipnum": 1.350, "sv"
 _REPL_POOL_BAT = 14
 _REPL_POOL_PIT = 9
 
+# ── Bench-aware injury backfill (simulate_forecast_standings) ────────────────
+# The agent-based simulation (abm.py) showed that WHO fills an injured slot
+# matters: it plays each team's actual bench and found the static forecast's
+# uniform league-replacement backfill flatters thin-bench teams (Trade Winds'
+# adversarial P(1st) came out far below the static number, with the gap
+# attributed almost entirely to bench-depth realism). The static forecast now
+# backfills each simulated injury from the injured team's OWN bench (its
+# rostered players outside the active lineup that build_team_stat_lines
+# selects), while anchoring the healthy branch at the league-average bench
+# rate so relative bench quality moves the means without changing the league
+# total. See simulate_forecast_standings for the exact treatment.
+_SIM_BENCH_AWARE_ENABLED = True   # module-level kill switch (bench_aware param gates per call)
+_BENCH_SHIFT_CAP_FRAC    = 0.03   # cap |EL*(R_team - R_bar)| at 3% of C per category
+_BENCH_MAX_OPTIONS_BAT   = 5      # best bench options averaged per side (by SGP)
+_BENCH_MAX_OPTIONS_PIT   = 5
+
+
+def _bench_side_rates(bench: list[dict], side: str, n_keep: int) -> Optional[dict]:
+    """
+    Per-AB / per-IP production rates of a team's best bench options on one
+    side (`bench` must already be SGP-sorted, best first; the top `n_keep`
+    with positive volume are aggregated). Rates are component sums divided by
+    the AB / IP sums, mirroring compute_replacement_rates. Saves are 0 by the
+    same convention as the FA rates: an injury replacement, bench or wire,
+    almost never inherits a closer role.
+
+    Returns None when the side has no bench volume (caller falls back to the
+    league FA replacement rates, i.e. the pre-bench-aware behavior).
+    """
+    vol_key = "ab" if side == "batting" else "ip"
+    pool = [p for p in bench[:n_keep]
+            if float(p.get(vol_key, 0.0) or 0.0) > 0.0]
+    if side == "batting":
+        ab_sum = sum(float(p.get("ab", 0.0) or 0.0) for p in pool)
+        if ab_sum <= 0:
+            return None
+        return {c: round(sum(float(p.get(c, 0.0) or 0.0) for p in pool) / ab_sum, 5)
+                for c in ("h", "hr", "rbi", "r", "sb")}
+    ip_sum = sum(float(p.get("ip", 0.0) or 0.0) for p in pool)
+    if ip_sum <= 0:
+        return None
+    return {
+        "w":       round(sum(float(p.get("w",  0.0) or 0.0) for p in pool) / ip_sum, 5),
+        "k":       round(sum(float(p.get("k",  0.0) or 0.0) for p in pool) / ip_sum, 5),
+        "er":      round(sum(float(p.get("er", 0.0) or 0.0) for p in pool) / ip_sum, 5),
+        "whipnum": round(sum(float(p.get("whip", 0.0) or 0.0)
+                             * float(p.get("ip", 0.0) or 0.0) for p in pool) / ip_sum, 5),
+        "sv":      0.0,
+    }
+
 
 def compute_replacement_rates(
     rosters:      dict[str, list[str]],
@@ -908,7 +958,9 @@ def build_team_stat_lines(
     components x `injury_comp_share` (1.0 when the input lines are already
     ROS-only; the remaining-season share when they are full-season lines) are
     stored under the team's `_inj_players` key, together with `_inj_repl`
-    (free-agent replacement rates, see compute_replacement_rates) and
+    (free-agent replacement rates, see compute_replacement_rates),
+    `_inj_bench` (the team's OWN bench backfill rates, see _bench_side_rates;
+    sides with no bench volume fall back to the FA rates) and
     `_inj_mf_q` (missed-fraction quantile grids). simulate_forecast_standings
     consumes these; the deterministic table ignores them.
 
@@ -1085,6 +1137,27 @@ def build_team_stat_lines(
             team_stats[team]["_inj_repl"]    = repl_rates
             team_stats[team]["_inj_mf_q"]    = mf_grids
             team_stats[team]["_inj_basis"]   = basis
+
+            # Per-team BENCH backfill rates: the players this roster would
+            # actually plug in when an active player goes down (rostered but
+            # outside the SGP-selected active lineup). A side with no bench
+            # volume falls back to the league FA replacement rates, which is
+            # exactly the pre-bench-aware behavior for that side. Consumed by
+            # simulate_forecast_standings when bench_aware is on.
+            fa = repl_rates or {"bat": dict(_REPL_DEFAULT_BAT),
+                                "pit": dict(_REPL_DEFAULT_PIT)}
+            bench_bat = hitters[bat_spots:]
+            bench_pit = pitchers[pit_spots:]
+            rb_team = _bench_side_rates(bench_bat, "batting", _BENCH_MAX_OPTIONS_BAT)
+            rp_team = _bench_side_rates(bench_pit, "pitching", _BENCH_MAX_OPTIONS_PIT)
+            team_stats[team]["_inj_bench"] = {
+                "bat":         rb_team if rb_team is not None else dict(fa.get("bat") or _REPL_DEFAULT_BAT),
+                "pit":         rp_team if rp_team is not None else dict(fa.get("pit") or _REPL_DEFAULT_PIT),
+                "bat_source":  "bench" if rb_team is not None else "fa_fallback",
+                "pit_source":  "bench" if rp_team is not None else "fa_fallback",
+                "n_bench_bat": len(bench_bat),
+                "n_bench_pit": len(bench_pit),
+            }
 
     if unmatched:
         warnings.warn(
@@ -1410,6 +1483,7 @@ def simulate_forecast_standings(
     deterministic: Optional[pd.DataFrame] = None,
     injuries: bool = True,
     factor_noise: bool = True,
+    bench_aware: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Monte Carlo uncertainty on the deterministic forecast: re-run the roto
@@ -1435,22 +1509,83 @@ def simulate_forecast_standings(
         the empirical missed-fraction quantile grid for the player's position
         group (real 2021-2026 IL outcomes via il_panel.py).
       - The player's ROS components are reduced by the missed fraction and
-        the missed share is backfilled at free-agent replacement level
-        (_inj_repl per-AB / per-IP rates; saves backfill at 0). IP and AB are
-        backfilled one-for-one, so playing-time volume is unchanged.
+        the missed share is backfilled at the injured TEAM'S OWN bench rates
+        when bench_aware is on (see below), otherwise at the league free-
+        agent replacement level (_inj_repl per-AB / per-IP rates; saves
+        backfill at 0 either way). IP and AB are backfilled one-for-one, so
+        playing-time volume is unchanged.
       - MEAN ANCHORING (healthy-branch upscaling): projection means already
         embed average durability, so naively subtracting sampled injury time
         would double-count it and drag the center down. Instead the healthy
         branch of each player-component is scaled by
-            k = (C - EL*R) / (C * (1 - EL)),  EL = p * E[missed_frac],
-        which makes E[(1-L)*C*k + L*R] = C exactly: expected team-category
-        totals match the deterministic forecast, and the layer only reshapes
-        the distribution (wider bands, left skew, lower P(1st) for teams
-        whose lead rides on fragile stars). The anchoring is exact except for
-        components with a zero projection or below-replacement players
-        (k clamped at 0), both negligible at team scale. A player with
-        p = 1 and missed fraction 1 has no healthy branch and therefore
-        contributes exactly the replacement backfill in every draw.
+            k = (C - EL*R_bar) / (C * (1 - EL)),  EL = p * E[missed_frac],
+        where R_bar is the LEAGUE-AVERAGE backfill rate (see the bench layer
+        below; with bench_aware off, R_bar is simply the league FA rate R and
+        the formula reduces to the original k = (C - EL*R)/(C(1-EL)), which
+        makes E[(1-L)*C*k + L*R] = C exactly). Expected team-category totals
+        match the deterministic forecast up to the bench-quality term below,
+        and the layer otherwise only reshapes the distribution (wider bands,
+        left skew, lower P(1st) for teams whose lead rides on fragile stars).
+        The anchoring is exact except for components with a zero projection
+        or below-replacement players (k clamped at 0), both negligible at
+        team scale. A player with p = 1 and missed fraction 1 has no healthy
+        branch and therefore contributes exactly the backfill in every draw.
+
+    Bench-aware backfill (bench_aware=True and _SIM_BENCH_AWARE_ENABLED, and
+    at least one stat line carries `_inj_bench` from build_team_stat_lines):
+      - MOTIVATION: the agent-based simulation (abm.py) plays each team's
+        ACTUAL bench when players go down and found this matters a lot: the
+        uniform league-replacement backfill flatters thin-bench teams, and
+        the ABM attributed nearly all of its adversarial-vs-static P(1st)
+        gap for Trade Winds (the league's thinnest bench) to bench-depth
+        realism rather than opponent behavior. This layer ports that realism
+        into the static forecast with a principled mean treatment.
+      - RATES: each team's per-AB / per-IP bench backfill rate per category
+        comes from its own rostered players outside the active lineup
+        (_inj_bench, computed by build_team_stat_lines over the best
+        _BENCH_MAX_OPTIONS_* bench options per side). A team whose bench is
+        empty or missing a side falls back to the league FA rate for that
+        side, exactly the old behavior.
+      - MEAN TREATMENT: league-level calibration is kept but RELATIVE bench
+        quality matters. Per component, the league-average backfill rate
+        R_bar is the injury-exposure-weighted mean of the team rates
+        (weights EL_p * AB_p or EL_p * IP_p per at-risk player, which is the
+        weighting that preserves the league total exactly). The healthy
+        branch anchors at R_bar:
+            k = (C - EL*R_bar) / (C * (1 - EL)),
+        while the injured share backfills at the team's own rate R_team, so
+            E[team total] = C + EL*(R_team - R_bar).
+        Thin-bench teams pay, deep-bench teams gain, the league total is
+        preserved, and a league of identical benches (or all-fallback
+        benches) reproduces the uniform behavior: R_team = R_bar for every
+        player, so E = C everywhere. When NO stat line carries bench rates
+        the code path is bit-for-bit identical to the pre-bench simulation.
+      - CAP: the expected mean shift is capped for sanity at
+        _BENCH_SHIFT_CAP_FRAC of the team's projected category total C:
+        |sum_players EL*(R_team - R_bar)| <= cap per team-category. When the
+        raw shift exceeds the cap, each player's effective backfill rate is
+        shrunk toward R_bar by the common factor that lands the team exactly
+        on the cap (recorded in metadata["bench_backfill"]["cap_events"]).
+      - KILL SWITCH: bench_aware=False (or _SIM_BENCH_AWARE_ENABLED=False)
+        restores the uniform league-replacement path bit-for-bit; the bench
+        computation consumes no rng either way.
+      - KNOWN LIMIT (empirical, July 2026): the FA fallback for an EMPTY
+        bench side is generous. The FA rates average the best unrostered
+        players, and on the 2026 rosters they beat every team's actual
+        bench, so a team with no bench pitchers at all (Trade Winds) scores
+        a small positive bench effect rather than the penalty the ABM
+        assigns it. The ABM's penalty for an empty bench is an AVAILABILITY
+        effect, weeks of zero production until a budget-constrained FAAB bid
+        wins against eleven competitors, and this layer's instant-backfill
+        assumption cannot express that regardless of the rate used. Wire
+        latency and budget competition remain ABM-only; read the two models
+        accordingly.
+      - metadata["bench_backfill"] records the mode that ran, the per-team
+        expected shift per component (raw category units), and an `effect`
+        table: bench_pts_effect = expected roto-point swing from each team's
+        bench quality (the deterministic table rescored along the shift
+        direction, least-squares slope over a grid like the factor-exposure
+        report, so rank-flip staircases average out).
 
     League-offense factor (factor_noise=True and _SIM_FACTOR_ENABLED):
       - Per draw, ONE shared shock f ~ N(0, sigma_f) is sampled for the whole
@@ -1494,6 +1629,10 @@ def simulate_forecast_standings(
                      (ablation kill switch; the factor draw happens after
                      every other rng consumption, so turning it off
                      reproduces the factor-free stream exactly).
+      bench_aware:   set False to backfill every simulated injury at the
+                     uniform league FA replacement rate (the pre-bench
+                     behavior; see the bench-aware section above). ANDed
+                     with the _SIM_BENCH_AWARE_ENABLED module switch.
 
     Returns (summary_df, metadata):
       summary_df: team, det_rank, exp_pts, p10_pts, p90_pts,
@@ -1502,8 +1641,9 @@ def simulate_forecast_standings(
                   dispersion came from the cross-system SDs, otherwise
                   "cv_floor_fallback"), void probabilities, timing,
                   injury_model {enabled, basis, mean_anchoring, avg_p_event,
-                  n_players}, and factor_noise {enabled, sigma_f, betas,
-                  exposure}.
+                  n_players}, factor_noise {enabled, sigma_f, betas,
+                  exposure}, and bench_backfill {enabled, mode, cap_frac,
+                  shift, cap_events, effect}.
     """
     import time as _time
     t0 = _time.perf_counter()
@@ -1597,6 +1737,14 @@ def simulate_forecast_standings(
     wn_draws = _draw(np.where(wn_ok, whipnum, 0.0), np.where(wn_ok, sd_wnum, 0.0))
 
     # ── Injury layer (see docstring: sampling, backfill, mean anchoring) ──
+    # Bench-aware backfill state (consumes no rng; see the docstring).
+    bench_on = bool(bench_aware and _SIM_BENCH_AWARE_ENABLED)
+    n_bench_teams = sum(1 for t in teams
+                        if isinstance(team_stats[t].get("_inj_bench"), dict))
+    use_bench = False                        # set True inside the injury block
+    bench_shift: dict[str, np.ndarray] = {}  # per-component expected mean shift
+    cap_events: list[dict] = []
+
     inj_players: list[tuple[int, dict]] = []
     if injuries:
         for i, t in enumerate(teams):
@@ -1656,19 +1804,83 @@ def simulate_forecast_standings(
         member = np.zeros((n_p, n))
         member[np.arange(n_p), tidx] = 1.0
 
+        # ── Bench-aware backfill setup (see docstring) ────────────────────
+        use_bench = bench_on and n_bench_teams > 0
+        inj_meta["bench_aware"] = use_bench
+
+        def _rate_arr(comp: str, side_key: str) -> np.ndarray:
+            """Per-at-risk-player backfill RATE (per AB / per IP): the
+            player's own team's bench rate when bench-aware, else the league
+            FA rate. Missing entries fall back to the FA rate."""
+            league = float((rb if side_key == "bat" else rp).get(comp, 0.0) or 0.0)
+            if not use_bench:
+                return np.full(n_p, league)
+            out = np.empty(n_p)
+            for j, (i, _) in enumerate(inj_players):
+                side_rates = (team_stats[teams[i]].get("_inj_bench")
+                              or {}).get(side_key) or {}
+                v = side_rates.get(comp)
+                try:
+                    fv = float(v)
+                    out[j] = fv if np.isfinite(fv) else league
+                except (TypeError, ValueError):
+                    out[j] = league
+            return out
+
+        # Team totals per component: the C the mean-shift cap is relative to.
+        comp_totals = {c: np.nan_to_num(means[c]) for c in _SIM_COUNT_CATS}
+        comp_totals["h"]       = np.where(h_ok,  h,       0.0)
+        comp_totals["er"]      = np.where(er_ok, er,      0.0)
+        comp_totals["whipnum"] = np.where(wn_ok, whipnum, 0.0)
+
         def _shock(comp: str, side_key: str) -> np.ndarray:
-            """(n_draws, n_teams) injury shock for one component."""
+            """(n_draws, n_teams) injury shock for one component.
+
+            Anchors the healthy branch at the league-average backfill rate
+            R_bar and backfills at the team's own (possibly capped) rate, so
+            E[team total] = C + EL*(R_team - R_bar); with bench-aware off,
+            R_team = R_bar = the league FA rate and E[team total] = C.
+            """
             c_arr = np.array([float(p.get(comp, 0.0) or 0.0)
                               for _, p in inj_players])
-            rate = float((rb if side_key == "bat" else rp).get(comp, 0.0) or 0.0)
-            r_arr = rate * (ab_p if side_key == "bat" else ip_p)
+            vol = ab_p if side_key == "bat" else ip_p
+            league = float((rb if side_key == "bat" else rp).get(comp, 0.0) or 0.0)
+            rate_team = _rate_arr(comp, side_key)
+            # Exposure-weighted league-average rate (preserves league total).
+            # Identical rates short-circuit exactly, so a uniform-bench (or
+            # bench-off) league reproduces the old arithmetic bit-for-bit.
+            w = el * vol
+            if not use_bench or np.all(rate_team == rate_team[0]):
+                rate_bar = float(rate_team[0]) if n_p else league
+            elif float(w.sum()) > 0.0:
+                rate_bar = float((w * rate_team).sum() / w.sum())
+            else:
+                rate_bar = league
+            r_bar  = rate_bar * vol
+            r_team = rate_team * vol
+            # Mean-shift cap: |sum_j el*(r_team - r_bar)| per team-category
+            # is capped at _BENCH_SHIFT_CAP_FRAC of the team total; shrink
+            # every team player's rate toward R_bar by a common factor.
+            shift_raw = (el * (r_team - r_bar)) @ member
+            cap = _BENCH_SHIFT_CAP_FRAC * np.abs(comp_totals[comp])
+            scale_t = np.where(np.abs(shift_raw) > cap,
+                               cap / np.maximum(np.abs(shift_raw), 1e-12), 1.0)
+            r_eff = r_bar + scale_t[tidx] * (r_team - r_bar)
+            bench_shift[comp] = (el * (r_eff - r_bar)) @ member
+            if use_bench:
+                for ti in np.where(scale_t < 1.0)[0]:
+                    cap_events.append({
+                        "team": teams[ti], "component": comp,
+                        "raw_shift":    round(float(shift_raw[ti]), 3),
+                        "capped_shift": round(float(bench_shift[comp][ti]), 3),
+                    })
             k_fac = np.where(
                 c_arr > 1e-9,
-                (c_arr - el * r_arr) / np.maximum(c_arr * (1.0 - el), 1e-12),
+                (c_arr - el * r_bar) / np.maximum(c_arr * (1.0 - el), 1e-12),
                 1.0,
             )
             k_fac = np.maximum(k_fac, 0.0)   # below-replacement clamp
-            x = (1.0 - loss) * (c_arr * k_fac)[None, :] + loss * r_arr[None, :]
+            x = (1.0 - loss) * (c_arr * k_fac)[None, :] + loss * r_eff[None, :]
             return (x - c_arr[None, :]) @ member
 
         for c in ("hr", "rbi", "r", "sb", "w", "k", "sv"):
@@ -1824,15 +2036,15 @@ def simulate_forecast_standings(
         [bool(has_ip and float(np.where(ip_ok, ip, 0.0).sum()) < IP_MINIMUM)]
     )
 
-    def _det_total_at(s: float) -> np.ndarray:
+    def _det_total_shifted(add: dict) -> np.ndarray:
+        """Deterministic total points with additive per-component shifts
+        (values are scalars or (n_teams,) arrays; missing keys shift 0)."""
         dv: dict[str, np.ndarray] = {}
         for c in _SIM_COUNT_CATS:
-            dv[c] = (means[c]
-                     + ros_share[c] * _SIM_FACTOR_BETAS.get(c, 0.0) * s)[None, :]
-        h_s  = np.where(h_ok,  h,  0.0) + ros_share["h"]  * _SIM_FACTOR_BETAS["h"]  * s
-        er_s = np.where(er_ok, er, 0.0) + ros_share["er"] * _SIM_FACTOR_BETAS["er"] * s
-        wn_s = (np.where(wn_ok, whipnum, 0.0)
-                + ros_share["whipnum"] * _SIM_FACTOR_BETAS["whipnum"] * s)
+            dv[c] = (means[c] + add.get(c, 0.0))[None, :]
+        h_s  = np.where(h_ok,  h,  0.0) + add.get("h", 0.0)
+        er_s = np.where(er_ok, er, 0.0) + add.get("er", 0.0)
+        wn_s = np.where(wn_ok, whipnum, 0.0) + add.get("whipnum", 0.0)
         dv["avg"]  = np.where(h_ok,  h_s / np.where(h_ok, ab, 1.0),
                               means["avg"])[None, :]
         dv["era"]  = np.where(er_ok, 9.0 * er_s / np.where(ip_ok, ip, 1e-9),
@@ -1849,6 +2061,12 @@ def simulate_forecast_standings(
                 tot += _points(dv[cat], cat)
         return tot[0]
 
+    def _det_total_at(s: float) -> np.ndarray:
+        return _det_total_shifted({
+            c: ros_share[c] * _SIM_FACTOR_BETAS.get(c, 0.0) * s
+            for c in list(_SIM_COUNT_CATS) + ["h", "er", "whipnum"]
+        })
+
     from scipy.stats import norm as _norm
     _EXPOSURE_GRID_K = 33
     f_grid = sigma_f * _norm.ppf((np.arange(_EXPOSURE_GRID_K) + 0.5)
@@ -1861,6 +2079,43 @@ def simulate_forecast_standings(
          for t, x in zip(teams, exposure_pts)),
         key=lambda d: -d["offense_beta_pts"],
     )
+
+    # ── Bench-effect report ───────────────────────────────────────────────
+    # Each team's expected roto-point swing from its bench quality: the
+    # deterministic table rescored along the bench mean-shift direction
+    # (means + s * shift for s on an even grid, least-squares slope scaled
+    # to s = 1, the actual shift). Same staircase-averaging trick as the
+    # factor-exposure report; deterministic, so no Monte Carlo error.
+    bench_effect_pts = np.zeros(n)
+    if use_bench and any(np.any(v != 0.0) for v in bench_shift.values()):
+        _BENCH_GRID_K = 21
+        s_grid = np.linspace(-1.0, 1.0, _BENCH_GRID_K)
+        pts_grid = np.stack([
+            _det_total_shifted({c: v * s for c, v in bench_shift.items()})
+            for s in s_grid
+        ])                                        # (K, n_teams)
+        bench_effect_pts = ((s_grid[:, None] * pts_grid).sum(axis=0)
+                            / float((s_grid ** 2).sum()))
+    bench_effect = sorted(
+        ({"team": t, "bench_pts_effect": round(float(x), 2) + 0.0}
+         for t, x in zip(teams, bench_effect_pts)),
+        key=lambda d: -d["bench_pts_effect"],
+    )
+    bench_meta = {
+        "enabled":       use_bench,
+        "requested":     bool(bench_aware),
+        "module_switch": _SIM_BENCH_AWARE_ENABLED,
+        "mode":          "bench_aware" if use_bench else "uniform_replacement",
+        "cap_frac":      _BENCH_SHIFT_CAP_FRAC,
+        "n_teams_with_bench_rates": n_bench_teams,
+        "cap_events":    cap_events,
+        # Expected mean shift per team per component, raw category units
+        # (h/er/whipnum are the AVG/ERA/WHIP numerators).
+        "shift": {t: {c: round(float(v[i]), 3) for c, v in bench_shift.items()
+                      if abs(float(v[i])) > 5e-4}
+                  for i, t in enumerate(teams)} if use_bench else {},
+        "effect": bench_effect,
+    }
 
     summary = pd.DataFrame({
         "team":      teams,
@@ -1894,6 +2149,7 @@ def simulate_forecast_standings(
             "betas":           dict(_SIM_FACTOR_BETAS),
             "exposure":        exposure,
         },
+        "bench_backfill":     bench_meta,
         "elapsed_seconds":    round(_time.perf_counter() - t0, 3),
     }
     if return_draws:
@@ -1913,6 +2169,7 @@ def run_season_forecast(
     force_actuals: bool = False,
     injuries: bool = True,
     factor_noise: bool = True,
+    bench_aware: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Run the full season forecast pipeline.
@@ -2042,17 +2299,20 @@ def run_season_forecast(
         sim_table, sim_meta = simulate_forecast_standings(
             team_stats, n_draws=1000, seed=42, deterministic=standings,
             injuries=injuries, factor_noise=factor_noise,
+            bench_aware=bench_aware,
         )
         sim_meta["table"] = sim_table
         metadata["simulation"] = sim_meta
         _inj = sim_meta.get("injury_model") or {}
         _fac = sim_meta.get("factor_noise") or {}
+        _ben = sim_meta.get("bench_backfill") or {}
         print(f"[forecast] Simulated {sim_meta['n_draws']} seasons in "
               f"{sim_meta['elapsed_seconds']}s (noise: {sim_meta['noise_source']}, "
               f"injuries: {'on' if _inj.get('enabled') else 'off'}"
               + (f", avg p_event {_inj.get('avg_p_event')}" if _inj.get("enabled") else "")
               + f", offense factor: "
               + (f"on, sigma {_fac.get('sigma_f')}" if _fac.get("enabled") else "off")
+              + f", bench backfill: {_ben.get('mode', 'uniform_replacement')}"
               + ")")
     except Exception as exc:
         warnings.warn(f"[forecast] Standings simulation failed: {exc}", stacklevel=2)
@@ -2072,6 +2332,7 @@ if __name__ == "__main__":
     force = False
     injuries = True
     factor = True
+    bench = True
     for arg in sys.argv[1:]:
         if arg == "--refresh":
             force = True
@@ -2079,12 +2340,15 @@ if __name__ == "__main__":
             injuries = False
         elif arg == "--no-factor":
             factor = False
+        elif arg == "--no-bench":
+            bench = False
         elif arg.isdigit():
             year = int(arg)
 
     standings, meta = run_season_forecast(year=year, force_actuals=force,
                                           injuries=injuries,
-                                          factor_noise=factor)
+                                          factor_noise=factor,
+                                          bench_aware=bench)
 
     if standings.empty:
         print(f"[forecast] No forecast generated: {meta.get('error', 'unknown error')}")
@@ -2113,3 +2377,12 @@ if __name__ == "__main__":
         print(f"Simulation ({sim.get('n_draws')} draws, seed {sim.get('seed')}, "
               f"noise: {sim.get('noise_source')}, {sim.get('elapsed_seconds')}s):")
         print(sim_table.to_string(index=False))
+
+    _ben = sim.get("bench_backfill") or {}
+    if _ben.get("enabled"):
+        print()
+        print(f"Bench backfill effect (mode: {_ben.get('mode')}, "
+              f"cap {int(_ben.get('cap_frac', 0) * 100)}% of category total, "
+              f"{len(_ben.get('cap_events') or [])} cap events):")
+        for row in _ben.get("effect") or []:
+            print(f"  {row['team']:<24} {row['bench_pts_effect']:+.2f} pts")

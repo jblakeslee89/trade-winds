@@ -1,0 +1,174 @@
+{
+  "_readme": {
+    "purpose": "Per-team opponent behavior for the ABM policy sweep (abm_ensemble.py). EDIT FREELY: this file wins over refitting, per the plan's preference for league knowledge over fitted parameters. It is only rewritten if deleted, or with --refit-opponents.",
+    "policy": "Bot class the team runs. One of: greedy (chases the best marginal-points add weekly), pacer (greedy but holds budget on a linear glidepath), variance (overweights boom-or-bust targets when trailing, punts dead categories), passive (bids only to replace injuries).",
+    "alt_policy": "Second-best class; the world ensemble flips the team here in a share of sampled worlds.",
+    "aggression": "Bid-size multiplier around 1.0 (0.4 to 2.2). Higher = pays more for the same player.",
+    "adds_per_week": "Fitted adds per season week (recency-weighted).",
+    "mean_bid": "Mean winning bid in units, bids of 1+ only.",
+    "max_bid": "Largest winning bid observed.",
+    "callup_share": "Share of adds that were the player's first league appearance after week 5 (call-up appetite).",
+    "early_spend_share": "Share of FAAB spent in weeks 1-13; low = saves money for the stretch run.",
+    "seasons_observed": "Seasons of history behind the fit.",
+    "note": "Free text; put your reasoning here when you override."
+  },
+  "fitted_at": "2026-07-06",
+  "fitted_from_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+  ],
+  "league_means": {
+    "adds_per_week": 1.08,
+    "mean_bid": 6.4
+  },
+  "teams": {
+    "Big Reds Roids": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 0.9,
+      "adds_per_week": 0.92,
+      "mean_bid": 6.0,
+      "max_bid": 69,
+      "callup_share": 0.262,
+      "early_spend_share": 0.587,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Bombers": {
+      "policy": "greedy",
+      "alt_policy": "pacer",
+      "aggression": 1.1,
+      "adds_per_week": 0.94,
+      "mean_bid": 8.1,
+      "max_bid": 58,
+      "callup_share": 0.157,
+      "early_spend_share": 0.671,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Boulders": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 0.89,
+      "adds_per_week": 1.03,
+      "mean_bid": 5.4,
+      "max_bid": 36,
+      "callup_share": 0.266,
+      "early_spend_share": 0.794,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Gems": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 0.82,
+      "adds_per_week": 0.92,
+      "mean_bid": 5.1,
+      "max_bid": 57,
+      "callup_share": 0.241,
+      "early_spend_share": 0.489,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Globetrotters": {
+      "policy": "variance",
+      "alt_policy": "greedy",
+      "aggression": 1.17,
+      "adds_per_week": 1.14,
+      "mean_bid": 8.0,
+      "max_bid": 90,
+      "callup_share": 0.293,
+      "early_spend_share": 0.546,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Hanover Shoes": {
+      "policy": "variance",
+      "alt_policy": "greedy",
+      "aggression": 1.09,
+      "adds_per_week": 1.33,
+      "mean_bid": 6.4,
+      "max_bid": 85,
+      "callup_share": 0.298,
+      "early_spend_share": 0.825,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Lancers": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 1.0,
+      "adds_per_week": 1.39,
+      "mean_bid": 5.2,
+      "max_bid": 81,
+      "callup_share": 0.181,
+      "early_spend_share": 0.714,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Legacy": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 0.79,
+      "adds_per_week": 0.68,
+      "mean_bid": 5.8,
+      "max_bid": 41,
+      "callup_share": 0.222,
+      "early_spend_share": 0.894,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "OGs": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 1.18,
+      "adds_per_week": 1.05,
+      "mean_bid": 8.5,
+      "max_bid": 26,
+      "callup_share": 0.255,
+      "early_spend_share": 0.77,
+      "seasons_observed": 3,
+      "note": ""
+    },
+    "Stompers": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 0.92,
+      "adds_per_week": 1.27,
+      "mean_bid": 4.8,
+      "max_bid": 30,
+      "callup_share": 0.264,
+      "early_spend_share": 0.53,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Trade Winds": {
+      "policy": "greedy",
+      "alt_policy": "variance",
+      "aggression": 1.22,
+      "adds_per_week": 2.3,
+      "mean_bid": 3.9,
+      "max_bid": 36,
+      "callup_share": 0.251,
+      "early_spend_share": 0.842,
+      "seasons_observed": 6,
+      "note": ""
+    },
+    "Yankees": {
+      "policy": "greedy",
+      "alt_policy": "pacer",
+      "aggression": 1.03,
+      "adds_per_week": 0.53,
+      "mean_bid": 8.9,
+      "max_bid": 50,
+      "callup_share": 0.131,
+      "early_spend_share": 0.948,
+      "seasons_observed": 6,
+      "note": ""
+    }
+  }
+}

@@ -98,6 +98,7 @@ N_COMP = len(COMPS)
 
 CATS = ("hr", "rbi", "r", "sb", "avg", "w", "k", "sv", "era", "whip")
 INVERSE_CATS = {"era", "whip"}
+_INV_MASK = np.array([c in INVERSE_CATS for c in CATS])
 
 BAT_COUNT = ("hr", "rbi", "r", "sb")
 PIT_COUNT = ("w", "k", "sv")
@@ -136,6 +137,21 @@ N_CAND_PIT = 12
 GREEDY_MIN_DELTA = 0.15      # minimum marginal points to bother bidding
 BID_MIN = 1                  # league units are integers; min meaningful bid
 DESPERATION_SCALE = 30.0     # points behind leader that saturates desperation
+
+# Phase 2 policy knobs (plan §3.3 Variance-Seeker, §3.4 Trade Winds menu)
+VS_SPREAD_WEIGHT = 3.0       # variance-seeker: points-equivalent bonus per unit
+                             # of relative outcome spread at pressure 1.0
+VS_DELTA_TOLERANCE = 0.25    # mean-points loss a desperate trailer will accept
+                             # for a high-spread gamble
+VMIN_SPREAD_WEIGHT = 3.0     # variance-min: penalty per unit of relative spread
+DEAD_CAT_REACH = 0.5         # a category is "mathematically dead" for a trailer
+                             # when the gap to the next team exceeds this
+                             # fraction of the league range times the remaining
+                             # season fraction (crude, per plan §3.3)
+DEFEND_MIN_DAMAGE = 0.12     # projected-points damage worth preempting
+DEFEND_N_RIVALS = 5          # nearest rivals scanned by the Defend policy
+RESERVE_FRAC = 0.35          # pace_reserve: share of the starting budget held
+RESERVE_RELEASE_WEEKS = 5    # ...until this many sim weeks remain
 
 DEFAULT_TEAM = "Trade Winds"
 CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
@@ -215,19 +231,23 @@ def roto_points_matrix(cat_vals: np.ndarray,
     return pts
 
 
-def points_vs_others(vals: np.ndarray, others: np.ndarray) -> np.ndarray:
+def points_vs_others_by_cat(vals: np.ndarray, others: np.ndarray) -> np.ndarray:
     """
-    Tie-split points for M hypothetical stat lines of ONE team against fixed
-    opponents. vals (M, 10), others (n_others, 10). Returns (M,) point totals.
-    Same rule as standings_points.points_tie_split.
+    Tie-split points BY CATEGORY for M hypothetical stat lines of ONE team
+    against fixed opponents. vals (M, 10), others (n_others, 10). Returns
+    (M, 10). Same rule as standings_points.points_tie_split.
     """
     v = vals[:, None, :]                     # (M, 1, 10)
     o = others[None, :, :]                   # (1, n_others, 10)
-    inv = np.array([c in INVERSE_CATS for c in CATS])
-    better = np.where(inv[None, None, :], o < v, o > v).sum(axis=1)  # (M, 10)
+    better = np.where(_INV_MASK[None, None, :], o < v, o > v).sum(axis=1)
     ties = (o == v).sum(axis=1)
     top = (others.shape[0] + 1) - better
-    return (top - ties / 2.0).sum(axis=1)
+    return top - ties / 2.0                  # (M, 10)
+
+
+def points_vs_others(vals: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """Tie-split point TOTALS; see points_vs_others_by_cat."""
+    return points_vs_others_by_cat(vals, others).sum(axis=1)
 
 
 def comps_to_cats(comp: np.ndarray) -> np.ndarray:
@@ -940,35 +960,108 @@ def project_finals(inputs: SimInputs, st: SimState) -> np.ndarray:
     rem = inputs.W - st.week
     if rem <= 0:
         return proj
+    # Projected active lineup per side: top SGP among ALL owned (OUT players
+    # return, so they stay lineup-eligible and count their healthy tail).
+    # Fully vectorized per side (this is the sweep's hot path).
     for t in range(len(inputs.teams)):
-        act = _active_or_bench_active(inputs, st, t, rem)
-        if act.size == 0:
+        own = np.where(st.owner == t)[0]
+        if own.size == 0:
             continue
-        idx, healthy_wk = act[:, 0].astype(int), act[:, 1]
-        contrib = (inputs.stats[idx] * inputs.k_anchor[idx]
-                   * (healthy_wk / inputs.W)[:, None])
-        proj[t] += contrib.sum(axis=0)
+        for s, spots in ((0, inputs.bat_spots), (1, inputs.pit_spots)):
+            sel = own[inputs.side[own] == s]
+            if sel.size == 0:
+                continue
+            sel = sel[np.argsort(-inputs.sgp[sel])][:spots]
+            hw = np.clip(rem - st.out_weeks[sel], 0, rem).astype(float)
+            sel = sel[hw > 0]
+            if sel.size == 0:
+                continue
+            proj[t] += ((inputs.stats[sel] * inputs.k_anchor[sel])
+                        * (hw[hw > 0] / inputs.W)[:, None]).sum(axis=0)
     return proj
 
 
-def _active_or_bench_active(inputs: SimInputs, st: SimState, team: int,
-                            rem: int) -> np.ndarray:
-    """(m, 2) [player_idx, healthy_weeks_remaining] for the team's projected
-    active lineup over the remaining weeks (OUT players count their healthy
-    tail; lineup picked by SGP among ALL owned, since OUT players return)."""
-    own = np.where(st.owner == team)[0]
-    if own.size == 0:
-        return np.zeros((0, 2))
-    healthy = np.clip(rem - st.out_weeks[own], 0, rem).astype(float)
-    rows = []
-    for s, spots in ((0, inputs.bat_spots), (1, inputs.pit_spots)):
-        sel = own[inputs.side[own] == s]
-        sel = sel[np.argsort(-inputs.sgp[sel])][:spots]
-        for i in sel:
-            hw = float(np.clip(rem - st.out_weeks[i], 0, rem))
-            if hw > 0:
-                rows.append((i, hw))
-    return np.array(rows) if rows else np.zeros((0, 2))
+# ── Phase 2 pure helpers (spread, pressure, dead categories) ────────────────
+
+def _rel_spread(stats: np.ndarray) -> np.ndarray:
+    """
+    Relative outcome spread per player under the sim's own noise model:
+    for each nonzero component, sqrt(projection-error SD^2 + season luck
+    variance) divided by the component mean, averaged across that player's
+    nonzero components. Low-volume players (call-ups, speculative closers)
+    score high because the SD floors and the Poisson-luck term dominate
+    small totals. Returns (n,) in roughly [0.05, 1.5].
+    """
+    stats = np.atleast_2d(stats)
+    n = stats.shape[0]
+    rel = np.full((n, N_COMP), np.nan)
+    for c in COUNT_COMPS:
+        v = stats[:, CI[c]]
+        sd_proj = np.maximum(_CV_FLOOR * v, _SD_MIN_COUNT)
+        tot = np.sqrt(sd_proj ** 2 + _LUCK_OVERDISP * np.maximum(v, 0.0))
+        rel[:, CI[c]] = np.where(v > 1e-9, tot / np.maximum(v, 1e-9), np.nan)
+    ab = stats[:, CI["ab"]]
+    ip = stats[:, CI["ip"]]
+    h = stats[:, CI["h"]]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        p = np.clip(np.where(ab > 0, h / np.maximum(ab, 1e-9), 0.0), 0.0, 1.0)
+        tot_h = np.sqrt((_AVG_SD_FLOOR * ab) ** 2 + ab * p * (1.0 - p))
+        rel[:, CI["h"]] = np.where(h > 1e-9, tot_h / np.maximum(h, 1e-9), np.nan)
+        er = stats[:, CI["er"]]
+        tot_er = np.sqrt((_ERA_SD_FLOOR * ip / 9.0) ** 2
+                         + _LUCK_OVERDISP * np.maximum(er, 0.0))
+        rel[:, CI["er"]] = np.where(er > 1e-9, tot_er / np.maximum(er, 1e-9),
+                                    np.nan)
+        wn = stats[:, CI["whipnum"]]
+        tot_wn = np.sqrt((_WHIP_SD_FLOOR * ip) ** 2
+                         + _LUCK_OVERDISP * np.maximum(wn, 0.0))
+        rel[:, CI["whipnum"]] = np.where(wn > 1e-9,
+                                         tot_wn / np.maximum(wn, 1e-9), np.nan)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        out = np.nanmean(rel, axis=1)
+    return np.clip(np.nan_to_num(out, nan=0.0), 0.0, 1.5)
+
+
+def _pressure(pts: np.ndarray, team: int, week: int, W: int,
+              scale: float = DESPERATION_SCALE) -> float:
+    """
+    Signed desperation for one team: positive when trailing (gap to the
+    leader), negative when leading (margin over 2nd place). Grows as weeks
+    remaining shrink (a 15-point gap in week 20 is more desperate than the
+    same gap in week 12). Clipped to [-1.5, 1.5].
+    """
+    pts = np.asarray(pts, dtype=float)
+    others = np.delete(pts, team)
+    gap = float(others.max() - pts[team])
+    rem = max(W - week, 1)
+    time_mult = float(np.sqrt(W / rem))
+    return float(np.clip(gap / scale * time_mult, -1.5, 1.5))
+
+
+def _dead_categories(proj_cats: np.ndarray, team: int, rem_frac: float,
+                     reach_mult: float = DEAD_CAT_REACH) -> np.ndarray:
+    """
+    Boolean (10,) mask of categories where `team` is mathematically dead for
+    GAINING points: the gap to the nearest team above exceeds a crude
+    reachability bound (reach_mult x remaining-season fraction x league
+    range in that category). Categories the team already leads are never
+    marked dead (they can still be defended).
+    """
+    dead = np.zeros(len(CATS), dtype=bool)
+    for j, c in enumerate(CATS):
+        v = proj_cats[:, j]
+        mine = v[team]
+        rng_ = float(v.max() - v.min())
+        if rng_ <= 0:
+            continue
+        better = (v < mine) if c in INVERSE_CATS else (v > mine)
+        better[team] = False
+        if not better.any():
+            continue
+        gap_next = float(np.abs(v[better] - mine).min())
+        dead[j] = gap_next > reach_mult * rem_frac * rng_
+    return dead
 
 
 # ── Bot policies (plan §3.3) ─────────────────────────────────────────────────
@@ -1010,6 +1103,54 @@ class PassiveBot(BotPolicy):
         return bids
 
 
+def _replacement_bid(inputs, st, team, ctx,
+                     bids: list[tuple[int, int]]) -> None:
+    """Append a passive-style injury-replacement bid (at the p25 clearing
+    price) when a rostered player is OUT and a bid slot remains. Shared by
+    the greedy family and the Defend policy; mutates `bids` in place."""
+    out_own = np.where((st.owner == team) & (st.out_weeks > 0))[0]
+    if out_own.size == 0 or len(bids) >= 2:
+        return
+    s = int(inputs.side[out_own[np.argmax(inputs.sgp[out_own])]])
+    cands = ctx["cand_bat"] if s == 0 else ctx["cand_pit"]
+    cands = [c for c in cands if all(c != b[0] for b in bids)]
+    if not cands:
+        return
+    left = st.budgets[team] - sum(a for _, a in bids)
+    if left < BID_MIN:
+        return
+    c = int(cands[0])
+    amt = int(np.clip(round(inputs.prices[c, st.week, 0]), BID_MIN, left))
+    bids.append((c, amt))
+
+
+def _candidate_deltas_by_cat(inputs, st, team, ctx, side, cands,
+                             base_by_cat, others):
+    """(len(cands), 10) marginal points by category if `team` adds each
+    candidate (candidate replaces the team's worst same-side player unless an
+    OUT player has freed a temporary IL slot). Returns None when no legal
+    drop exists. Also returns the (len(cands), N_COMP) new component rows."""
+    rem_after = inputs.W - st.week
+    rem = max(rem_after, 1)
+    if _side_count(inputs, st, team, side) < _allowed_size(inputs, st, team,
+                                                           side):
+        drop_contrib = np.zeros(N_COMP)      # free IL slot: no drop cost
+    else:
+        drop = _worst_drop(inputs, st, team, side)
+        if drop is None:
+            return None, None
+        drop_healthy = float(np.clip(rem - st.out_weeks[drop], 0, rem))
+        drop_contrib = (inputs.stats[drop] * inputs.k_anchor[drop]
+                        * min(drop_healthy, rem_after) / inputs.W)
+    cand_contrib = (inputs.stats[cands] * inputs.k_anchor[cands]
+                    * (rem_after / inputs.W))
+    new_comp = (ctx["proj_comp"][team][None, :] + cand_contrib
+                - drop_contrib[None, :])
+    d_by_cat = (points_vs_others_by_cat(comps_to_cats(new_comp), others)
+                - base_by_cat[None, :])
+    return d_by_cat, new_comp
+
+
 class GreedyPointsBot(BotPolicy):
     """
     Weekly: bid on the FA with the highest marginal standings points for this
@@ -1017,6 +1158,9 @@ class GreedyPointsBot(BotPolicy):
     clearing p50 scaled by desperation (points behind the leader) and budget
     fraction, capped by the remaining budget. Adds a small passive
     replacement bid when a rostered player is OUT. (plan §3.3 Greedy-Points)
+
+    Phase 2 subclass hooks: _score (target choice), _accept (bid gate),
+    _desperation (bid sizing), _max_spend (pacing cap on the main bid).
     """
     name = "greedy"
 
@@ -1025,73 +1169,278 @@ class GreedyPointsBot(BotPolicy):
         self.min_delta = min_delta
         self.aggression = aggression
 
+    # ── Subclass hooks ────────────────────────────────────────────────────
+    def _max_spend(self, inputs, st, team) -> int:
+        """Cap on this week's MAIN bid (pacing subclasses hold reserves).
+        The injury-replacement bid is exempt: real managers cover injuries
+        regardless of their pacing plan."""
+        return int(st.budgets[team])
+
+    def _score(self, d_by_cat, cands, inputs, st, team, ctx) -> np.ndarray:
+        """Target-choice score per candidate; the base bot scores pure mean
+        marginal points."""
+        return d_by_cat.sum(axis=1)
+
+    def _accept(self, score: float, delta: float) -> bool:
+        return delta >= self.min_delta
+
+    def _desperation(self, inputs, st, team, ctx) -> float:
+        pts = ctx["pts"]
+        return float(np.clip((pts.max() - pts[team]) / DESPERATION_SCALE,
+                             0.0, 1.0))
+
+    # ── Shared bidding logic ──────────────────────────────────────────────
     def propose_bids(self, inputs, st, team, ctx):
         if st.budgets[team] < BID_MIN:
             return []
         proj = ctx["proj_cats"]                      # (T, 10) category values
-        pts = ctx["pts"]                             # (T,) tie-split totals
         others = np.delete(proj, team, axis=0)
         rem_after = inputs.W - st.week   # pickup plays from THIS week (Monday run)
         if rem_after <= 0:
             return []
 
-        best_player, best_delta, best_gross = -1, 0.0, 0.0
-        base_pts = points_vs_others(proj[team][None, :], others)[0]
+        base_by_cat = points_vs_others_by_cat(proj[team][None, :], others)[0]
+        best_player, best_delta, best_score = -1, 0.0, -np.inf
         for s, cands in ((0, ctx["cand_bat"]), (1, ctx["cand_pit"])):
             if cands.size == 0:
                 continue
-            rem = max(inputs.W - st.week, 1)
-            if _side_count(inputs, st, team, s) < _allowed_size(inputs, st, team, s):
-                drop_contrib = np.zeros(N_COMP)   # free IL slot: no drop cost
-            else:
-                drop = _worst_drop(inputs, st, team, s)
-                if drop is None:
-                    continue
-                drop_healthy = float(np.clip(rem - st.out_weeks[drop], 0, rem))
-                drop_contrib = (inputs.stats[drop] * inputs.k_anchor[drop]
-                                * min(drop_healthy, rem_after) / inputs.W)
-            cand_contrib = (inputs.stats[cands] * inputs.k_anchor[cands]
-                            * (rem_after / inputs.W))
-            new_comp = (ctx["proj_comp"][team][None, :] + cand_contrib
-                        - drop_contrib[None, :])
-            deltas = points_vs_others(comps_to_cats(new_comp), others) - base_pts
-            j = int(np.argmax(deltas))
-            if deltas[j] > best_delta:
-                best_delta = float(deltas[j])
+            d_by_cat, _ = _candidate_deltas_by_cat(inputs, st, team, ctx, s,
+                                                   cands, base_by_cat, others)
+            if d_by_cat is None:
+                continue
+            scores = self._score(d_by_cat, cands, inputs, st, team, ctx)
+            j = int(np.argmax(scores))
+            if scores[j] > best_score:
+                best_score = float(scores[j])
+                best_delta = float(d_by_cat[j].sum())
                 best_player = int(cands[j])
 
         bids: list[tuple[int, int]] = []
-        if best_player >= 0 and best_delta >= self.min_delta:
-            leader = float(pts.max())
-            desperation = float(np.clip((leader - pts[team]) / DESPERATION_SCALE,
-                                        0.0, 1.0))
+        cap = min(int(st.budgets[team]), self._max_spend(inputs, st, team))
+        if (best_player >= 0 and cap >= BID_MIN
+                and self._accept(best_score, best_delta)):
+            desperation = self._desperation(inputs, st, team, ctx)
             budget_frac = st.budgets[team] / 100.0
             p50 = inputs.prices[best_player, st.week, 1]
             raw = p50 * (0.8 + 0.8 * desperation) * (0.6 + 0.8 * budget_frac)
             raw *= self.aggression
-            bid = int(np.clip(round(raw), BID_MIN, st.budgets[team]))
+            bid = int(np.clip(round(raw), BID_MIN, cap))
             bids.append((best_player, bid))
 
         # Injury replacement (passive-style second bid) if someone is OUT.
-        out_own = np.where((st.owner == team) & (st.out_weeks > 0))[0]
-        if out_own.size and len(bids) < 2:
-            s = int(inputs.side[out_own[np.argmax(inputs.sgp[out_own])]])
-            cands = ctx["cand_bat"] if s == 0 else ctx["cand_pit"]
-            cands = [c for c in cands if not bids or c != bids[0][0]]
-            if cands:
-                left = st.budgets[team] - sum(a for _, a in bids)
-                if left >= BID_MIN:
-                    c = int(cands[0])
-                    amt = int(np.clip(round(inputs.prices[c, st.week, 0]),
-                                      BID_MIN, left))
-                    bids.append((c, amt))
+        _replacement_bid(inputs, st, team, ctx, bids)
+        return bids
+
+
+class VarianceSeekerBot(GreedyPointsBot):
+    """
+    Trailer behavior (plan §3.3 Variance-Seeker): the deeper a team trails
+    and the fewer weeks remain, the more it overweights high-spread targets
+    (call-ups, speculative closers: high relative outcome spread under the
+    sim's own noise model) and ignores gains in categories where it is
+    mathematically dead. When leading, the same signed pressure makes it
+    prefer LOW-spread targets. Bid sizing uses the same pressure.
+    """
+    name = "variance"
+
+    def __init__(self, min_delta: float = GREEDY_MIN_DELTA,
+                 aggression: float = 1.0,
+                 spread_weight: float = VS_SPREAD_WEIGHT):
+        super().__init__(min_delta, aggression)
+        self.spread_weight = spread_weight
+
+    def _score(self, d_by_cat, cands, inputs, st, team, ctx):
+        pr = _pressure(ctx["pts"], team, st.week, inputs.W)
+        d = d_by_cat
+        if pr > 0:
+            # ctx is rebuilt every tick, so a per-tick memo is safe; several
+            # variance bots share the scan across their two sides.
+            cache = ctx.setdefault("_dead_cache", {})
+            dead = cache.get(team)
+            if dead is None:
+                rem_frac = max(inputs.W - st.week, 1) / inputs.W
+                dead = _dead_categories(ctx["proj_cats"], team, rem_frac)
+                cache[team] = dead
+            if dead.any():
+                d = d.copy()
+                # no credit for gains in dead categories (losses still count)
+                d[:, dead] = np.minimum(d[:, dead], 0.0)
+        spread = ctx.get("spread")
+        bonus = (self.spread_weight * pr * spread[cands]
+                 if spread is not None else 0.0)
+        return d.sum(axis=1) + bonus
+
+    def _accept(self, score, delta):
+        # A desperate trailer takes a small mean-points hit for a gamble;
+        # the score (spread-adjusted) still has to clear the usual bar.
+        return score >= self.min_delta and delta >= -VS_DELTA_TOLERANCE
+
+    def _desperation(self, inputs, st, team, ctx):
+        return float(np.clip(_pressure(ctx["pts"], team, st.week, inputs.W),
+                             0.0, 1.0))
+
+
+class VarianceMinBot(GreedyPointsBot):
+    """
+    Trade Winds 'VarianceMin' policy (plan §3.4): prefer low-spread,
+    high-floor targets, and spend BID_MIN on cheap bench depth at the
+    thinnest side (the Phase 1 ablation showed bench depth is what the
+    static forecast misprices, so $1 depth bids are the cheapest insurance).
+    """
+    name = "var_min"
+
+    def __init__(self, min_delta: float = GREEDY_MIN_DELTA,
+                 aggression: float = 1.0,
+                 spread_weight: float = VMIN_SPREAD_WEIGHT):
+        super().__init__(min_delta, aggression)
+        self.spread_weight = spread_weight
+
+    def _score(self, d_by_cat, cands, inputs, st, team, ctx):
+        spread = ctx.get("spread")
+        pen = (self.spread_weight * spread[cands]
+               if spread is not None else 0.0)
+        return d_by_cat.sum(axis=1) - pen
+
+    def propose_bids(self, inputs, st, team, ctx):
+        bids = super().propose_bids(inputs, st, team, ctx)
+        if len(bids) >= 2:
+            return bids
+        left = int(st.budgets[team]) - sum(a for _, a in bids)
+        if left < BID_MIN:
+            return bids
+        # Thinnest side: fewest healthy owned players beyond the active spots.
+        surplus = []
+        for s, spots in ((0, inputs.bat_spots), (1, inputs.pit_spots)):
+            healthy = int(((st.owner == team) & (inputs.side == s)
+                           & (st.out_weeks == 0)).sum())
+            surplus.append(healthy - spots)
+        s = int(np.argmin(surplus))
+        cands = ctx["cand_bat"] if s == 0 else ctx["cand_pit"]
+        cands = [int(c) for c in cands if all(c != b[0] for b in bids)]
+        if not cands:
+            return bids
+        spread = ctx.get("spread")
+        pick = (min(cands, key=lambda c: spread[c]) if spread is not None
+                else cands[0])
+        bids.append((pick, BID_MIN))
+        return bids
+
+
+class PacedGreedyBot(GreedyPointsBot):
+    """
+    Greedy targeting with a FAAB spend-down schedule (plan §3.4 pacing
+    variants; with schedule='linear' this is also the plan §3.3 Budget-Pacer
+    opponent class). The schedule caps the MAIN bid so the budget never
+    falls below a glidepath floor; injury replacements are exempt.
+
+      linear:  floor decays linearly to 0 at the season end
+      front:   floor decays quadratically (spend early while the wire is rich)
+      reserve: hold RESERVE_FRAC of the starting budget until
+               RESERVE_RELEASE_WEEKS remain, then spend freely
+    """
+
+    def __init__(self, schedule: str = "linear",
+                 min_delta: float = GREEDY_MIN_DELTA,
+                 aggression: float = 1.0):
+        super().__init__(min_delta, aggression)
+        if schedule not in ("linear", "front", "reserve"):
+            raise ValueError(f"unknown pacing schedule: {schedule!r}")
+        self.schedule = schedule
+        self.name = f"pace_{schedule}"
+
+    def _max_spend(self, inputs, st, team):
+        b0 = int(inputs.init_budgets[team])
+        rem_next = max(inputs.W - st.week - 1, 0)
+        if self.schedule == "linear":
+            floor = b0 * rem_next / inputs.W
+        elif self.schedule == "front":
+            floor = b0 * (rem_next / inputs.W) ** 2
+        else:  # reserve
+            floor = (RESERVE_FRAC * b0
+                     if (inputs.W - st.week) > RESERVE_RELEASE_WEEKS else 0.0)
+        return max(int(st.budgets[team] - np.ceil(floor)), 0)
+
+
+def _top_threat_scan(inputs, st, team, ctx,
+                     n_rivals: int = DEFEND_N_RIVALS
+                     ) -> Optional[tuple[float, int, int]]:
+    """
+    Cheap deterministic scan for the single rival wire move that hurts
+    `team` most this week: for each of the nearest rivals by projected
+    points, find that rival's best marginal-points target (the move a greedy
+    rival would actually make) and measure the damage to `team`'s projected
+    tie-split points. Returns (damage, rival_idx, player_idx) or None.
+    """
+    cats = ctx["proj_cats"]
+    pts = ctx["pts"]
+    T = len(inputs.teams)
+    others_ix = np.array([t for t in range(T) if t != team])
+    others = cats[others_ix]
+    base_my = points_vs_others(cats[team][None, :], others)[0]
+    rivals = sorted((t for t in range(T) if t != team),
+                    key=lambda t: abs(float(pts[t] - pts[team])))[:n_rivals]
+    best: Optional[tuple[float, int, int]] = None
+    for t in rivals:
+        t_others = np.delete(cats, t, axis=0)
+        t_base = points_vs_others_by_cat(cats[t][None, :], t_others)[0]
+        t_best: Optional[tuple[float, int, np.ndarray]] = None
+        for s, cands in ((0, ctx["cand_bat"]), (1, ctx["cand_pit"])):
+            if cands.size == 0:
+                continue
+            d_by_cat, new_comp = _candidate_deltas_by_cat(
+                inputs, st, t, ctx, s, cands, t_base, t_others)
+            if d_by_cat is None:
+                continue
+            gains = d_by_cat.sum(axis=1)
+            j = int(np.argmax(gains))
+            if t_best is None or gains[j] > t_best[0]:
+                t_best = (float(gains[j]), int(cands[j]), new_comp[j])
+        if t_best is None or t_best[0] < GREEDY_MIN_DELTA:
+            continue     # the rival has no move worth making
+        new_others = others.copy()
+        row = int(np.where(others_ix == t)[0][0])
+        new_others[row] = comps_to_cats(t_best[2][None, :])[0]
+        damage = float(base_my
+                       - points_vs_others(cats[team][None, :], new_others)[0])
+        if best is None or damage > best[0]:
+            best = (damage, t, t_best[1])
+    return best
+
+
+class DefendBot(BotPolicy):
+    """
+    Trade Winds 'Defend' policy (plan §3.4): each week, find the rival wire
+    move that would hurt this team most (deterministic scan of the nearest
+    rivals' best targets) and preempt it at one unit above the p90 clearing
+    price, if affordable. Preemption is allowed at negative standalone EV
+    (plan §1.4). Otherwise sits, except for injury replacement.
+    """
+    name = "defend"
+
+    def __init__(self, min_damage: float = DEFEND_MIN_DAMAGE,
+                 n_rivals: int = DEFEND_N_RIVALS):
+        self.min_damage = min_damage
+        self.n_rivals = n_rivals
+
+    def propose_bids(self, inputs, st, team, ctx):
+        if st.budgets[team] < BID_MIN or inputs.W - st.week <= 0:
+            return []
+        bids: list[tuple[int, int]] = []
+        best = _top_threat_scan(inputs, st, team, ctx, self.n_rivals)
+        if best is not None and best[0] >= self.min_damage:
+            cand = best[2]
+            bid = int(np.ceil(inputs.prices[cand, st.week, 2])) + 1
+            if BID_MIN <= bid <= st.budgets[team]:   # preempt only if affordable
+                bids.append((cand, bid))
+        _replacement_bid(inputs, st, team, ctx, bids)
         return bids
 
 
 # ── The weekly tick + rollout ────────────────────────────────────────────────
 
 def _tick(inputs: SimInputs, st: SimState, policies: Sequence[BotPolicy],
-          budget_bumps: Optional[dict] = None) -> None:
+          budget_bumps: Optional[dict] = None,
+          callup_rate: float = SYN_CALLUP_RATE) -> None:
     """One Monday tick: injuries -> wire refresh -> bidding -> accrual.
 
     Bidding precedes accrual because the real Monday waiver run resolves
@@ -1102,7 +1451,9 @@ def _tick(inputs: SimInputs, st: SimState, policies: Sequence[BotPolicy],
     RNG consumption is FIXED-SIZE each week (draws cover the whole player
     universe and a constant synthetic-slot count) so paired rollouts with
     the same seed stay aligned under forced moves / budget perturbations
-    (common random numbers)."""
+    (common random numbers). The call-up count comes from one uniform draw
+    pushed through the Poisson inverse CDF, so worlds that differ only in
+    callup_rate stay CRN-paired too (Phase 2 opponent-world ensembles)."""
     rng = st.rng
     n = len(inputs.names)
     w = st.week
@@ -1128,8 +1479,12 @@ def _tick(inputs: SimInputs, st: SimState, policies: Sequence[BotPolicy],
             st.out_weeks[sel] = np.clip(np.round(frac * inputs.W), 1,
                                         inputs.W).astype(np.int16)
 
-    # 2) Wire refresh: spawn call-ups (fixed rng consumption)
-    n_new = min(int(rng.poisson(SYN_CALLUP_RATE)), SYN_MAX_PER_WEEK)
+    # 2) Wire refresh: spawn call-ups (fixed rng consumption; inverse-CDF
+    #    Poisson keeps CRN pairing across worlds with different rates)
+    from scipy.stats import poisson as _poisson
+    u_call = rng.random()
+    n_new = (min(int(_poisson.ppf(u_call, callup_rate)), SYN_MAX_PER_WEEK)
+             if callup_rate > 0 else 0)
     tmpl = rng.integers(0, len(inputs.syn_template_pool), SYN_MAX_PER_WEEK)
     jit = rng.uniform(0.65, 1.15, SYN_MAX_PER_WEEK)
     for j in range(n_new):
@@ -1150,6 +1505,10 @@ def _tick(inputs: SimInputs, st: SimState, policies: Sequence[BotPolicy],
         "pts": pts,
         "cand_bat": _wire_candidates(inputs, st, 0, N_CAND_BAT),
         "cand_pit": _wire_candidates(inputs, st, 1, N_CAND_PIT),
+        # Relative outcome spread per player (Phase 2 variance-aware bots);
+        # recomputed per tick because synthetic call-up slots get stats
+        # written at spawn time.
+        "spread": _rel_spread(inputs.stats),
     }
     all_bids: list[tuple[int, int, int]] = []
     for t, pol in enumerate(policies):
@@ -1244,11 +1603,13 @@ def run_rollout(
     seed: int,
     forced_moves: Sequence[tuple[int, int, int]] = (),
     budget_bumps: Optional[dict] = None,
+    callup_rate: float = SYN_CALLUP_RATE,
 ) -> dict:
     """
     One full-season rollout. forced_moves: (team, player, price) executed
     before week 0 (used by the threat list). budget_bumps:
     {week_idx: {team_idx: delta_units}} applied at that week's tick start.
+    callup_rate: expected synthetic call-ups per week (Phase 2 worlds vary it).
     Returns {"points": (T,), "spent": (T,), "budgets": (T,), "adds": int}.
     """
     st = SimState(inputs, seed)
@@ -1256,7 +1617,7 @@ def run_rollout(
         price = int(min(price, st.budgets[team]))
         _execute_add(inputs, st, team, player, price)
     for _ in range(inputs.W):
-        _tick(inputs, st, policies, budget_bumps)
+        _tick(inputs, st, policies, budget_bumps, callup_rate)
     return {"points": final_points(inputs, st), "spent": st.spent.copy(),
             "budgets": st.budgets.copy(), "adds": st.adds}
 
@@ -1295,6 +1656,7 @@ def run_rollouts(
     seed: int = 42,
     forced_moves: Sequence[tuple[int, int, int]] = (),
     budget_bumps: Optional[dict] = None,
+    callup_rate: float = SYN_CALLUP_RATE,
 ) -> RolloutSummary:
     """Run N seeded rollouts (seed+i per rollout: CRN-pairable) and summarize."""
     t0 = time.perf_counter()
@@ -1305,7 +1667,8 @@ def run_rollouts(
     spend = np.zeros((n_rollouts, T))
     adds = 0
     for i in range(n_rollouts):
-        r = run_rollout(inputs, policies, seed + i, forced_moves, budget_bumps)
+        r = run_rollout(inputs, policies, seed + i, forced_moves, budget_bumps,
+                        callup_rate)
         pts[i] = r["points"]
         spend[i] = r["spent"]
         adds += r["adds"]
@@ -1616,10 +1979,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--quick", action="store_true",
                     help="small N everywhere (smoke run)")
+    ap.add_argument("--sweep", action="store_true",
+                    help="Phase 2: opponent-world ensemble sweep over the "
+                         "Trade Winds policy menu (regret table, sensitivity "
+                         "tornado, Ken Brief) instead of the Phase 1 report")
+    ap.add_argument("--fast", action="store_true",
+                    help="with --sweep: fewer worlds/rollouts for weekly use")
+    ap.add_argument("--worlds", type=int, default=None,
+                    help="with --sweep: number of opponent worlds")
+    ap.add_argument("--sweep-rollouts", type=int, default=None,
+                    help="with --sweep: rollouts per (policy, world) cell")
+    ap.add_argument("--refit-opponents", action="store_true",
+                    help="with --sweep: refit data/abm_opponents.json from "
+                         "history, overwriting manual edits")
     args = ap.parse_args(argv)
     if args.quick:
         args.rollouts, args.threat_k = 120, 40
         args.option_k, args.ablation_n = 40, 120
+
+    if args.sweep:
+        import abm_ensemble
+        return abm_ensemble.run_sweep_report(
+            n_worlds=args.worlds, n_rollouts=args.sweep_rollouts,
+            seed=args.seed, fast=args.fast, refit=args.refit_opponents)
 
     warnings.filterwarnings("ignore")
     t_all = time.perf_counter()
