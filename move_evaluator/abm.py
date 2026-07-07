@@ -1,11 +1,15 @@
 """
-abm.py — Phase 1 wire-only agent-based simulation (Trade Winds ABM).
+abm.py: Phases 1-3 agent-based simulation core (Trade Winds ABM).
 
-Implements docs/ABM_PLAN.md sections 3, 5, 6, 7 for the FAAB-wire-only phase:
-all 12 teams act weekly on the wire (no trades). Weekly Monday ticks from the
+Implements docs/ABM_PLAN.md sections 3, 5, 6, 7. Weekly Monday ticks from the
 next Monday through the end of the regular season (Sep 27): stat accrual with
-noise + injuries, wire refresh (returns + a crude call-up stream), and a blind
-first-price FAAB auction with the league tie rule (lower standings wins).
+noise + injuries, wire refresh (returns + a crude call-up stream), a blind
+first-price FAAB auction with the league tie rule (lower standings wins), and
+a Phase 3 weekly trade round (off by default; `trades=True` enables it):
+bots propose 1-for-1 / 2-for-1 offers to the counterparty whose category
+needs best complement theirs, and the counterparty accepts only if its own
+marginal standings-points gain clears a threshold. League trade deadline per
+the bylaws (General Rule 12): midnight August 31, no veto stage.
 
 Outputs
 -------
@@ -66,6 +70,7 @@ CLI
   /opt/anaconda3/bin/python3 abm.py                 # full report
   /opt/anaconda3/bin/python3 abm.py --quick         # smaller N everywhere
   /opt/anaconda3/bin/python3 abm.py --rollouts 400 --threat-k 100 --seed 7
+  /opt/anaconda3/bin/python3 abm.py --trade-map     # current-week trade market
 """
 
 from __future__ import annotations
@@ -152,6 +157,49 @@ DEFEND_MIN_DAMAGE = 0.12     # projected-points damage worth preempting
 DEFEND_N_RIVALS = 5          # nearest rivals scanned by the Defend policy
 RESERVE_FRAC = 0.35          # pace_reserve: share of the starting budget held
 RESERVE_RELEASE_WEEKS = 5    # ...until this many sim weeks remain
+
+# Phase 3 trade knobs (plan §3.2 step 4, §1.6)
+#
+# Deadline provenance: 2026 AYRL bylaws, General Rule 12 (ayrl_bylaws_2026.md
+# "Trades" section, verbatim from the scanned PDF): "Trading of players and
+# units (see Section 18) is permissible from Draft Day until midnight on
+# August 31st, at a cost of $5 per player per AYRL team." The same rule says
+# trades "are not subject to review", so there is NO veto stage to simulate,
+# and "All trades are effective on the date posted", so a traded player
+# produces for his new team in the same tick.
+TRADE_DEADLINE = (8, 31)     # last calendar day trades are legal (inclusive)
+TRADE_ACCEPT_PTS = 0.75      # marginal standings points a side must gain to
+                             # say yes (the plan §3.2 acceptance threshold)
+TRADE_CLEAR_PTS = 1.5        # "clearly positive" bar for conservative sides
+                             # (VarianceMin / Defend accept a spread-INCREASING
+                             # trade only above this)
+VS_TRADE_TOLERANCE = 1.0     # max mean-points loss a desperate trailer eats
+                             # for a spread-increasing consolidation (bounded)
+TRADE_FREED_SLOT_SPREAD = 0.5  # a 2-for-1 frees a roster slot that gets
+                             # refilled with a typical high-spread wire flyer;
+                             # this is that flyer's assumed relative spread
+                             # (upper range of _rel_spread for call-ups)
+TRADE_PROPOSE_PROB = 0.5     # weekly per-team chance of working the phones.
+                             # Calibrated to the observed league rate: the
+                             # 2021-2026 transaction logs show 161 distinct
+                             # trades over ~127 season-weeks inside the trade
+                             # window = 1.26 trades/week league-wide (2025:
+                             # 1.20/wk, 2026 to date: 0.69/wk). With the
+                             # acceptance gates, 0.5 yields ~0.97 simulated
+                             # trades/week in the fitted world (measured
+                             # 2026-07-06): between the 2026 pace and the
+                             # 5-year average, within the plan's 2x band.
+                             # The rate saturates in the propose prob (one
+                             # trade per team per week), so pushing to the
+                             # 5-year average costs ~15% more runtime for
+                             # 0.2 trades/week; not worth it.
+N_SHOP = 3                   # shoppable / complementary players per side
+SURPLUS_PTS_MARGIN = 2.5     # cat points >= T - margin  -> tradeable surplus
+NEED_PTS_FRAC = 0.5          # cat points <= frac * T    -> need
+TRADE_SCREEN_SLACK = 0.75    # screen keeps combos within this of the
+                             # acceptance bar before the exact evaluation
+TRADE_EXACT_TOP = 2          # combos per partner that get the exact eval
+TRADE_PARTNERS_SCANNED = 2   # complementary partners a proposer considers
 
 DEFAULT_TEAM = "Trade Winds"
 CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
@@ -813,9 +861,15 @@ class SimState:
 
     __slots__ = ("owner", "out_weeks", "budgets", "banked", "week", "rng",
                  "spent", "adds", "eff", "mean_w", "sd_w", "alive", "syn_next",
-                 "immune")
+                 "immune", "trade_rng", "n_trades", "trades_by_week")
 
     def __init__(self, inputs: SimInputs, seed: int):
+        # Phase 3: trade randomness lives on its OWN seeded stream so the
+        # main rng path is identical with trades on or off (CRN pairing;
+        # trades-off reproduces the Phase 1/2 rollouts bit-for-bit).
+        self.trade_rng = np.random.default_rng((seed, 0x54524144))  # "TRAD"
+        self.n_trades = 0
+        self.trades_by_week = np.zeros(inputs.W, dtype=np.int16)
         self.owner = inputs.init_owner.copy()
         self.out_weeks = np.zeros(len(inputs.names), dtype=np.int16)
         # One IL event per player per remaining season (matches the static
@@ -1068,16 +1122,38 @@ def _dead_categories(proj_cats: np.ndarray, team: int, rem_frac: float,
 
 class BotPolicy:
     name = "base"
+    # Phase 3: whether this manager works the trade phones at all. Teams
+    # with trades=False neither propose nor accept (plan §3.2 step 4 runs
+    # for "non-passive" teams only).
+    trades = True
 
     def propose_bids(self, inputs: SimInputs, st: SimState, team: int,
                      ctx: dict) -> list[tuple[int, int]]:
         """Return [(player_idx, bid_amount)] with at most 2 entries."""
         raise NotImplementedError
 
+    def trade_accept(self, delta: float, spread_gain: float,
+                     pressure: float) -> bool:
+        """Phase 3 acceptance gate: say yes iff this side's own marginal
+        standings-points gain clears the documented threshold. `spread_gain`
+        is the swap's team-outcome-spread change (see _swap_spread_gain);
+        the base manager ignores it."""
+        return delta >= TRADE_ACCEPT_PTS
+
+
+def _conservative_trade_accept(delta: float, spread_gain: float) -> bool:
+    """Shared VarianceMin / Defend (lead-protecting) gate: accept only
+    variance-reducing trades that clear the bar, or trades so clearly
+    positive that the extra spread is worth carrying."""
+    return ((delta >= TRADE_ACCEPT_PTS and spread_gain <= 0.0)
+            or delta >= TRADE_CLEAR_PTS)
+
 
 class PassiveBot(BotPolicy):
-    """Bids only to replace a rostered player who is OUT (plan §3.3)."""
+    """Bids only to replace a rostered player who is OUT (plan §3.3).
+    Passive managers do not work trades either."""
     name = "passive"
+    trades = False
 
     def propose_bids(self, inputs, st, team, ctx):
         out_own = np.where((st.owner == team) & (st.out_weeks > 0))[0]
@@ -1279,6 +1355,15 @@ class VarianceSeekerBot(GreedyPointsBot):
         return float(np.clip(_pressure(ctx["pts"], team, st.week, inputs.W),
                              0.0, 1.0))
 
+    def trade_accept(self, delta, spread_gain, pressure):
+        # A desperate trailer accepts a mean-losing but spread-increasing
+        # consolidation, scaled by its pressure term and bounded by
+        # VS_TRADE_TOLERANCE (Phase 3 spec). When leading, the base rule.
+        if pressure > 0:
+            score = delta + VS_SPREAD_WEIGHT * min(pressure, 1.0) * spread_gain
+            return score >= TRADE_ACCEPT_PTS and delta >= -VS_TRADE_TOLERANCE
+        return super().trade_accept(delta, spread_gain, pressure)
+
 
 class VarianceMinBot(GreedyPointsBot):
     """
@@ -1325,6 +1410,9 @@ class VarianceMinBot(GreedyPointsBot):
         bids.append((pick, BID_MIN))
         return bids
 
+    def trade_accept(self, delta, spread_gain, pressure):
+        return _conservative_trade_accept(delta, spread_gain)
+
 
 class PacedGreedyBot(GreedyPointsBot):
     """
@@ -1359,6 +1447,14 @@ class PacedGreedyBot(GreedyPointsBot):
             floor = (RESERVE_FRAC * b0
                      if (inputs.W - st.week) > RESERVE_RELEASE_WEEKS else 0.0)
         return max(int(st.budgets[team] - np.ceil(floor)), 0)
+
+
+class NoTradesGreedyBot(GreedyPointsBot):
+    """Trade Winds 'no_trades' variant (Phase 3): standard greedy wire
+    behavior but never proposes or accepts a trade; prices what never
+    answering the phone costs."""
+    name = "no_trades"
+    trades = False
 
 
 def _top_threat_scan(inputs, st, team, ctx,
@@ -1435,18 +1531,343 @@ class DefendBot(BotPolicy):
         _replacement_bid(inputs, st, team, ctx, bids)
         return bids
 
+    def trade_accept(self, delta, spread_gain, pressure):
+        # Defend is a lead-protecting policy: same conservative gate as
+        # VarianceMin (Phase 3 spec: "VarianceMin/lead policies accept only
+        # variance-reducing or clearly positive trades").
+        return _conservative_trade_accept(delta, spread_gain)
+
+
+# ── Phase 3: the trade round (plan §3.2 step 4, §1.6) ───────────────────────
+
+def trade_deadline_date(year: int) -> date:
+    """Last calendar day trades are legal, inclusive (bylaws General Rule
+    12: 'permissible from Draft Day until midnight on August 31st')."""
+    return date(year, *TRADE_DEADLINE)
+
+
+# Categories used for surplus/need MATCHING when constructing offers:
+# counting categories only, where 'this player carries this category' is
+# well defined by his stat line. Rate categories (avg/era/whip) still count
+# fully in the acceptance evaluation (a proposed pitcher swap shows its ERA
+# and WHIP effect in the exact marginal-points delta); they just do not
+# drive partner/player selection.
+_SHOP_CAT_IX = tuple(CATS.index(c) for c in COUNT_COMPS)
+_CAT_COMP = {c: c for c in COUNT_COMPS}
+
+
+@dataclass
+class TradeOffer:
+    proposer: int
+    partner: int
+    give: tuple[int, ...]        # player idx leaving the proposer
+    get: tuple[int, ...]         # player idx leaving the partner
+    delta_proposer: float        # exact marginal points (joint recompute)
+    delta_partner: float
+    give_cats: tuple[str, ...]   # partner needs the proposer's surplus fills
+    get_cats: tuple[str, ...]    # proposer needs the partner's surplus fills
+
+
+def _surplus_need(pts_by_cat: np.ndarray, team: int
+                  ) -> tuple[np.ndarray, np.ndarray]:
+    """(surplus_mask, need_mask) over CATS from per-category tie-split
+    points vs the field (plan machinery: roto_points_matrix rows)."""
+    T = pts_by_cat.shape[0]
+    pts = pts_by_cat[team]
+    return pts >= T - SURPLUS_PTS_MARGIN, pts <= NEED_PTS_FRAC * T
+
+
+def _tradeable(inputs: SimInputs, st: SimState, team: int) -> np.ndarray:
+    """Healthy owned players (OUT players are neither shopped nor asked
+    for; real deadline deals for IL bats exist but are out of scope)."""
+    return np.where((st.owner == team) & (st.out_weeks == 0))[0]
+
+
+def _top_contributors(inputs: SimInputs, st: SimState, team: int,
+                      cat_ix: Sequence[int], k: int = N_SHOP) -> list[int]:
+    """Up to k of the team's biggest remaining-season contributors in the
+    given (counting) categories: the shoppable / complementary shortlist."""
+    own = _tradeable(inputs, st, team)
+    if own.size == 0:
+        return []
+    vals = inputs.stats[own] * inputs.k_anchor[own]
+    picks: list[int] = []
+    for j in cat_ix:
+        col = CI[_CAT_COMP[CATS[j]]]
+        col_vals = vals[:, col]
+        for o in np.argsort(-col_vals)[:2]:
+            if col_vals[o] <= 0:
+                break
+            i = int(own[o])
+            if i not in picks:
+                picks.append(i)
+    return picks[:k]
+
+
+def _proj_comp_for_roster(inputs: SimInputs, st: SimState, team: int,
+                          own: np.ndarray) -> np.ndarray:
+    """Projected FINAL components for `team` owning exactly `own`: a full
+    lineup re-run (top SGP per side among all owned, healthy-week
+    weighting); the same rule project_finals applies per team."""
+    proj = st.banked[team].copy()
+    rem = inputs.W - st.week
+    if rem <= 0 or own.size == 0:
+        return proj
+    for s, spots in ((0, inputs.bat_spots), (1, inputs.pit_spots)):
+        sel = own[inputs.side[own] == s]
+        if sel.size == 0:
+            continue
+        sel = sel[np.argsort(-inputs.sgp[sel])][:spots]
+        hw = np.clip(rem - st.out_weeks[sel], 0, rem).astype(float)
+        sel = sel[hw > 0]
+        if sel.size == 0:
+            continue
+        proj += ((inputs.stats[sel] * inputs.k_anchor[sel])
+                 * (hw[hw > 0] / inputs.W)[:, None]).sum(axis=0)
+    return proj
+
+
+def _eval_swap(inputs: SimInputs, st: SimState, ctx: dict, a: int, b: int,
+               give: Sequence[int], get: Sequence[int]
+               ) -> tuple[float, float, np.ndarray, np.ndarray]:
+    """
+    Exact both-sides evaluation of a swap: both lineups re-run, and each
+    side's delta measured against a field that includes the OTHER side's
+    new line (strengthening your trade partner costs you points too).
+    Returns (delta_a, delta_b, cats_a, cats_b).
+    """
+    give = np.asarray(give, dtype=int)
+    get = np.asarray(get, dtype=int)
+    own_a = np.where(st.owner == a)[0]
+    own_b = np.where(st.owner == b)[0]
+    new_a = np.concatenate([own_a[~np.isin(own_a, give)], get])
+    new_b = np.concatenate([own_b[~np.isin(own_b, get)], give])
+    cats_a = comps_to_cats(_proj_comp_for_roster(inputs, st, a, new_a))[0]
+    cats_b = comps_to_cats(_proj_comp_for_roster(inputs, st, b, new_b))[0]
+    cats = ctx["proj_cats"]
+
+    oa = np.delete(cats, a, axis=0)
+    na = oa.copy()
+    na[b - (1 if b > a else 0)] = cats_b
+    delta_a = (points_vs_others(cats_a[None, :], na)[0]
+               - points_vs_others(cats[a][None, :], oa)[0])
+
+    ob = np.delete(cats, b, axis=0)
+    nb = ob.copy()
+    nb[a - (1 if a > b else 0)] = cats_a
+    delta_b = (points_vs_others(cats_b[None, :], nb)[0]
+               - points_vs_others(cats[b][None, :], ob)[0])
+    return float(delta_a), float(delta_b), cats_a, cats_b
+
+
+def _swap_spread_gain(spread: np.ndarray, out_ids: Sequence[int],
+                      in_ids: Sequence[int]) -> float:
+    """
+    Team outcome-spread change for the side shipping `out_ids` and receiving
+    `in_ids`. Per-player relative spreads (ctx['spread']) plus a freed-slot
+    term: an uneven swap that shrinks the roster frees a slot the manager
+    refills with a typical high-spread wire flyer, which is exactly how a
+    2-for-1 consolidation raises a trailer's outcome spread even when the
+    incoming star is individually steady.
+    """
+    return (float(spread[list(in_ids)].sum() - spread[list(out_ids)].sum())
+            + (len(out_ids) - len(in_ids)) * TRADE_FREED_SLOT_SPREAD)
+
+
+def _candidate_offers(inputs: SimInputs, st: SimState, pts_by_cat: np.ndarray,
+                      a: int, b: int
+                      ) -> tuple[list[tuple[tuple[int, ...], tuple[int, ...]]],
+                                 tuple[str, ...], tuple[str, ...]]:
+    """
+    Structured candidate swaps from proposer `a` to partner `b`: my
+    surplus-category player for your surplus-category player where each
+    side's need matches the other's surplus (mirrors the roster_advisor
+    shop-targets logic). Shapes: 1-for-1 over the top-N_SHOP cross-product
+    plus one 2-for-1 each way. Hard-capped by construction.
+    """
+    sa, na = _surplus_need(pts_by_cat, a)
+    sb, nb = _surplus_need(pts_by_cat, b)
+    give_cats = [j for j in _SHOP_CAT_IX if sa[j] and nb[j]]
+    get_cats = [j for j in _SHOP_CAT_IX if sb[j] and na[j]]
+    if not give_cats or not get_cats:
+        return [], (), ()
+    gives = _top_contributors(inputs, st, a, give_cats)
+    gets = _top_contributors(inputs, st, b, get_cats)
+    if not gives or not gets:
+        return [], (), ()
+    combos: list[tuple[tuple[int, ...], tuple[int, ...]]] = [
+        ((gi,), (gj,)) for gi in gives for gj in gets]
+    if len(gives) >= 2:                       # consolidation: give 2, get 1
+        combos.append(((gives[0], gives[1]), (gets[0],)))
+    if len(gets) >= 2:                        # expansion: give 1, get 2
+        combos.append(((gives[0],), (gets[0], gets[1])))
+    return (combos, tuple(CATS[j] for j in give_cats),
+            tuple(CATS[j] for j in get_cats))
+
+
+def _screen_offers(inputs: SimInputs, st: SimState, ctx: dict, a: int, b: int,
+                   combos: Sequence[tuple]) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized approximate deltas for all combos (straight contribution
+    swap, no lineup re-run, partner change not cross-applied). Used only to
+    rank; survivors get the exact _eval_swap."""
+    scale = max(inputs.W - st.week, 0) / inputs.W
+    contrib = inputs.stats * inputs.k_anchor
+    cats = ctx["proj_cats"]
+    oa = np.delete(cats, a, axis=0)
+    ob = np.delete(cats, b, axis=0)
+    base_a = points_vs_others(cats[a][None, :], oa)[0]
+    base_b = points_vs_others(cats[b][None, :], ob)[0]
+    rows_a = np.empty((len(combos), N_COMP))
+    rows_b = np.empty((len(combos), N_COMP))
+    for m, (give, get) in enumerate(combos):
+        dg = contrib[list(give)].sum(axis=0) * scale
+        dr = contrib[list(get)].sum(axis=0) * scale
+        rows_a[m] = ctx["proj_comp"][a] - dg + dr
+        rows_b[m] = ctx["proj_comp"][b] - dr + dg
+    da = points_vs_others(comps_to_cats(rows_a), oa) - base_a
+    db = points_vs_others(comps_to_cats(rows_b), ob) - base_b
+    return da, db
+
+
+def _best_offer(inputs: SimInputs, st: SimState,
+                policies: Sequence[BotPolicy], ctx: dict,
+                pts_by_cat: np.ndarray, proposer: int,
+                exclude: np.ndarray) -> Optional[TradeOffer]:
+    """
+    The proposer's best mutually-acceptable offer this week, or None.
+    Deterministic (no rng): partner choice scans the TRADE_PARTNERS_SCANNED
+    counterparties whose needs best complement the proposer's surplus (and
+    vice versa); candidates are screened vectorized and only the top
+    TRADE_EXACT_TOP get the exact both-sides evaluation and the two
+    policies' trade_accept gates.
+    """
+    T = len(inputs.teams)
+    sa, na = _surplus_need(pts_by_cat, proposer)
+    scored: list[tuple[int, int]] = []
+    for p in range(T):
+        if p == proposer or exclude[p] or not policies[p].trades:
+            continue
+        sp, np_ = _surplus_need(pts_by_cat, p)
+        fwd = sum(1 for j in _SHOP_CAT_IX if sa[j] and np_[j])
+        back = sum(1 for j in _SHOP_CAT_IX if sp[j] and na[j])
+        if fwd >= 1 and back >= 1:
+            scored.append((fwd + back, p))
+    scored.sort(key=lambda s: (-s[0], s[1]))
+    spread = ctx["spread"]
+    pr_prop = _pressure(ctx["pts"], proposer, st.week, inputs.W)
+    for _, p in scored[:TRADE_PARTNERS_SCANNED]:
+        combos, gcats, rcats = _candidate_offers(inputs, st, pts_by_cat,
+                                                 proposer, p)
+        if not combos:
+            continue
+        da, db = _screen_offers(inputs, st, ctx, proposer, p, combos)
+        order = np.argsort(-np.minimum(da, db))
+        pr_part = _pressure(ctx["pts"], p, st.week, inputs.W)
+        for m in order[:TRADE_EXACT_TOP]:
+            if min(da[m], db[m]) < TRADE_ACCEPT_PTS - TRADE_SCREEN_SLACK:
+                break
+            give, get = combos[m]
+            d_a, d_b, _, _ = _eval_swap(inputs, st, ctx, proposer, p,
+                                        give, get)
+            sg_a = _swap_spread_gain(spread, give, get)
+            sg_b = _swap_spread_gain(spread, get, give)
+            if not policies[proposer].trade_accept(d_a, sg_a, pr_prop):
+                continue
+            if not policies[p].trade_accept(d_b, sg_b, pr_part):
+                continue
+            return TradeOffer(proposer, p, tuple(int(i) for i in give),
+                              tuple(int(i) for i in get), d_a, d_b,
+                              gcats, rcats)
+    return None
+
+
+def _apply_swap(inputs: SimInputs, st: SimState, a: int, b: int,
+                give: Sequence[int], get: Sequence[int]) -> None:
+    """Move the players and restore roster legality: an uneven swap can push
+    a side over its legal size, in which case the worst same-side player is
+    dropped to the wire (the bylaws' 'internal moves' requirement, resolved
+    the same way a waiver add resolves it). A side left UNDER its base size
+    simply fields fewer players until the bidding round backfills."""
+    for i in give:
+        st.owner[i] = b
+    for i in get:
+        st.owner[i] = a
+    for t in (a, b):
+        for s in (0, 1):
+            while _side_count(inputs, st, t, s) > _allowed_size(inputs, st,
+                                                                t, s):
+                drop = _worst_drop(inputs, st, t, s)
+                if drop is None:
+                    break
+                st.owner[drop] = -1
+
+
+def _trade_round(inputs: SimInputs, st: SimState,
+                 policies: Sequence[BotPolicy], ctx: dict) -> None:
+    """
+    One weekly trade round (plan §3.2 step 4). Enforces the league deadline
+    (bylaws General Rule 12: no trades after midnight August 31; the August
+    31 Monday tick is the last legal one). Each non-passive team works the
+    phones with probability TRADE_PROPOSE_PROB (the dampener calibrated to
+    the observed ~1.26 trades/week); a team completes at most one trade per
+    week.
+
+    RNG DISCIPLINE: all randomness here comes from st.trade_rng, a separate
+    seeded stream. The main st.rng path is untouched, so trades-off runs
+    reproduce Phase 2 bit-for-bit and CRN pairing survives trades-on. The
+    per-week trade_rng consumption is fixed-size (one uniform per team plus
+    one permutation) so trades-on cells stay paired across policies too.
+    """
+    if inputs.week_dates[st.week] > trade_deadline_date(inputs.year):
+        return
+    T = len(inputs.teams)
+    rng = st.trade_rng
+    u = rng.random(T)
+    order = rng.permutation(T)
+    pts_by_cat = roto_points_matrix(ctx["proj_cats"])
+    exclude = np.zeros(T, dtype=bool)
+    for t in order:
+        t = int(t)
+        if exclude[t] or not policies[t].trades or u[t] >= TRADE_PROPOSE_PROB:
+            continue
+        offer = _best_offer(inputs, st, policies, ctx, pts_by_cat, t, exclude)
+        if offer is None:
+            continue
+        _apply_swap(inputs, st, offer.proposer, offer.partner,
+                    offer.give, offer.get)
+        exclude[offer.proposer] = exclude[offer.partner] = True
+        st.n_trades += 1
+        st.trades_by_week[st.week] += 1
+        # Patch the shared per-tick view so the bidding round (and any
+        # further proposer this week) sees the post-trade rosters.
+        for team in (offer.proposer, offer.partner):
+            own = np.where(st.owner == team)[0]
+            ctx["proj_comp"][team] = _proj_comp_for_roster(inputs, st,
+                                                           team, own)
+        ctx["proj_cats"] = comps_to_cats(ctx["proj_comp"])
+        pts_by_cat = roto_points_matrix(ctx["proj_cats"])
+        ctx["pts"] = pts_by_cat.sum(axis=1)
+        ctx.pop("_dead_cache", None)
+
 
 # ── The weekly tick + rollout ────────────────────────────────────────────────
 
 def _tick(inputs: SimInputs, st: SimState, policies: Sequence[BotPolicy],
           budget_bumps: Optional[dict] = None,
-          callup_rate: float = SYN_CALLUP_RATE) -> None:
-    """One Monday tick: injuries -> wire refresh -> bidding -> accrual.
+          callup_rate: float = SYN_CALLUP_RATE,
+          trades: bool = False) -> None:
+    """One Monday tick: injuries -> wire refresh -> trades -> bidding ->
+    accrual.
 
     Bidding precedes accrual because the real Monday waiver run resolves
     before that week's games: a replacement added Monday plays that week.
     (The plan lists accrual first; the reorder only changes WHEN within the
     tick the pickup starts producing, and matches the league cadence.)
+    The Phase 3 trade round runs just before bidding rather than after it
+    (plan §3.2 lists it fourth): both act on the same Monday decision view,
+    trades are effective on the posting date per the bylaws, and running
+    trades first lets the round reuse (and patch) the tick's projection
+    context instead of rebuilding it.
 
     RNG consumption is FIXED-SIZE each week (draws cover the whole player
     universe and a constant synthetic-slot count) so paired rollouts with
@@ -1510,6 +1931,9 @@ def _tick(inputs: SimInputs, st: SimState, policies: Sequence[BotPolicy],
         # written at spawn time.
         "spread": _rel_spread(inputs.stats),
     }
+    if trades:
+        _trade_round(inputs, st, policies, ctx)
+        pts = ctx["pts"]                 # patched if a trade executed
     all_bids: list[tuple[int, int, int]] = []
     for t, pol in enumerate(policies):
         team_bids = pol.propose_bids(inputs, st, t, ctx)[:2]
@@ -1604,22 +2028,33 @@ def run_rollout(
     forced_moves: Sequence[tuple[int, int, int]] = (),
     budget_bumps: Optional[dict] = None,
     callup_rate: float = SYN_CALLUP_RATE,
+    trades: bool = False,
+    forced_trades: Sequence[tuple[int, Sequence[int], int,
+                                  Sequence[int]]] = (),
 ) -> dict:
     """
     One full-season rollout. forced_moves: (team, player, price) executed
     before week 0 (used by the threat list). budget_bumps:
     {week_idx: {team_idx: delta_units}} applied at that week's tick start.
     callup_rate: expected synthetic call-ups per week (Phase 2 worlds vary it).
-    Returns {"points": (T,), "spent": (T,), "budgets": (T,), "adds": int}.
+    trades: run the Phase 3 weekly trade round (off by default; the main rng
+    stream is identical either way). forced_trades: (team_a, give_a_ids,
+    team_b, give_b_ids) swaps executed before week 0 (Ken Brief evaluation).
+    Returns {"points": (T,), "spent": (T,), "budgets": (T,), "adds": int,
+    "trades": int, "trades_by_week": (W,)}.
     """
     st = SimState(inputs, seed)
     for team, player, price in forced_moves:
         price = int(min(price, st.budgets[team]))
         _execute_add(inputs, st, team, player, price)
+    for a, give, b, get in forced_trades:
+        _apply_swap(inputs, st, int(a), int(b),
+                    tuple(int(i) for i in give), tuple(int(i) for i in get))
     for _ in range(inputs.W):
-        _tick(inputs, st, policies, budget_bumps, callup_rate)
+        _tick(inputs, st, policies, budget_bumps, callup_rate, trades)
     return {"points": final_points(inputs, st), "spent": st.spent.copy(),
-            "budgets": st.budgets.copy(), "adds": st.adds}
+            "budgets": st.budgets.copy(), "adds": st.adds,
+            "trades": st.n_trades, "trades_by_week": st.trades_by_week.copy()}
 
 
 # ── Rollout batches and summaries ────────────────────────────────────────────
@@ -1637,6 +2072,9 @@ class RolloutSummary:
     elapsed_seconds: float
     points: Optional[np.ndarray] = None      # (n_rollouts, T) final points
     first: Optional[np.ndarray] = None       # (n_rollouts, T) 1[finished 1st]
+    # Phase 3 (zero when trades are off)
+    mean_trades_per_week: float = 0.0        # league-wide, per ELIGIBLE week
+    trades_by_week: Optional[np.ndarray] = None  # (W,) mean per rollout
 
     def as_frame(self) -> pd.DataFrame:
         return pd.DataFrame({
@@ -1657,6 +2095,9 @@ def run_rollouts(
     forced_moves: Sequence[tuple[int, int, int]] = (),
     budget_bumps: Optional[dict] = None,
     callup_rate: float = SYN_CALLUP_RATE,
+    trades: bool = False,
+    forced_trades: Sequence[tuple[int, Sequence[int], int,
+                                  Sequence[int]]] = (),
 ) -> RolloutSummary:
     """Run N seeded rollouts (seed+i per rollout: CRN-pairable) and summarize."""
     t0 = time.perf_counter()
@@ -1666,17 +2107,23 @@ def run_rollouts(
     pts = np.zeros((n_rollouts, T))
     spend = np.zeros((n_rollouts, T))
     adds = 0
+    n_trades = 0
+    tbw = np.zeros(inputs.W)
     for i in range(n_rollouts):
         r = run_rollout(inputs, policies, seed + i, forced_moves, budget_bumps,
-                        callup_rate)
+                        callup_rate, trades, forced_trades)
         pts[i] = r["points"]
         spend[i] = r["spent"]
         adds += r["adds"]
+        n_trades += r["trades"]
+        tbw += r["trades_by_week"]
     order = np.argsort(-pts, axis=1, kind="stable")
     ranks = np.empty_like(order)
     np.put_along_axis(ranks, order,
                       np.arange(1, T + 1)[None, :].repeat(n_rollouts, 0), axis=1)
     first = (ranks == 1).astype(float)
+    deadline = trade_deadline_date(inputs.year)
+    n_eligible = sum(1 for d in inputs.week_dates if d <= deadline)
     return RolloutSummary(
         teams=list(inputs.teams), n_rollouts=n_rollouts,
         p_first=first.mean(axis=0),
@@ -1687,6 +2134,8 @@ def run_rollouts(
         mean_adds_per_week=adds / max(n_rollouts * inputs.W, 1),
         elapsed_seconds=round(time.perf_counter() - t0, 1),
         points=pts, first=first,
+        mean_trades_per_week=n_trades / max(n_rollouts * n_eligible, 1),
+        trades_by_week=tbw / max(n_rollouts, 1),
     )
 
 
@@ -1916,6 +2365,145 @@ def option_value_curve(inputs: SimInputs, k_rollouts: int = 100,
     return out
 
 
+# ── Phase 3: trade market map (plan §1.6, "which rival pairings hurt us") ──
+
+@dataclass
+class MarketOffer:
+    partner: str
+    partner_idx: int
+    we_give: tuple[str, ...]
+    we_get: tuple[str, ...]
+    give_ids: tuple[int, ...]
+    get_ids: tuple[int, ...]
+    my_gain: float               # OUR marginal points (joint recompute)
+    partner_gain: float          # the partner's gain (both numbers needed to
+                                 # know the offer is realistic)
+    their_need: tuple[str, ...]  # categories our players fill for them
+    our_need: tuple[str, ...]    # categories their players fill for us
+
+
+@dataclass
+class RivalTrade:
+    team_a: str
+    team_b: str
+    a_gives: tuple[str, ...]
+    b_gives: tuple[str, ...]
+    a_gain: float
+    b_gain: float
+    my_damage: float             # Trade Winds points delta (negative hurts)
+
+
+def _bystander_delta(ctx: dict, me: int, a: int, b: int,
+                     cats_a: np.ndarray, cats_b: np.ndarray) -> float:
+    """My tie-split points change when teams a and b swap (their two
+    category rows move; mine does not)."""
+    cats = ctx["proj_cats"]
+    new = cats.copy()
+    new[a] = cats_a
+    new[b] = cats_b
+    return float(points_vs_others(cats[me][None, :],
+                                  np.delete(new, me, axis=0))[0]
+                 - points_vs_others(cats[me][None, :],
+                                    np.delete(cats, me, axis=0))[0])
+
+
+def trade_market_map(inputs: SimInputs, policies: Sequence[BotPolicy],
+                     top_our: int = 10, top_rival: int = 5
+                     ) -> tuple[list[MarketOffer], list[RivalTrade]]:
+    """
+    Deterministic current-week trade market from the REAL rosters (week-0
+    projection view; no simulation noise). Returns:
+
+    - our offers: the top mutually-acceptable (partner, we-give, we-get)
+      swaps ranked by OUR marginal points. "Mutually acceptable" = the
+      partner's fitted policy says yes to its own gain AND our gain is
+      positive. Both shapes both directions (we consolidate or expand).
+    - rival-rival trades: for each rival pairing, the best swap BOTH rivals
+      would accept, ranked by how much it costs us (plan §1.6: which rival
+      pairings hurt us most).
+    """
+    me = inputs.my_team
+    T = len(inputs.teams)
+    st = SimState(inputs, 0)
+    proj_comp = project_finals(inputs, st)
+    proj_cats = comps_to_cats(proj_comp)
+    ctx = {"proj_comp": proj_comp, "proj_cats": proj_cats,
+           "pts": roto_points_matrix(proj_cats).sum(axis=1),
+           "spread": _rel_spread(inputs.stats)}
+    pts_by_cat = roto_points_matrix(proj_cats)
+    pressures = [_pressure(ctx["pts"], t, 0, inputs.W) for t in range(T)]
+    spread = ctx["spread"]
+
+    def _pair_evals(a: int, b: int):
+        """All candidate swaps a->b with exact both-sides deltas."""
+        combos, gcats, rcats = _candidate_offers(inputs, st, pts_by_cat, a, b)
+        for give, get in combos:
+            d_a, d_b, cats_a, cats_b = _eval_swap(inputs, st, ctx, a, b,
+                                                  give, get)
+            yield give, get, d_a, d_b, cats_a, cats_b, gcats, rcats
+
+    ours: list[MarketOffer] = []
+    seen: set = set()
+    for p in range(T):
+        if p == me or not policies[p].trades:
+            continue
+        for a, b in ((me, p), (p, me)):
+            for give, get, d_a, d_b, _, _, gcats, rcats in _pair_evals(a, b):
+                if a == me:
+                    my_give, my_get, dm, dp = give, get, d_a, d_b
+                    need_theirs, need_ours = gcats, rcats
+                else:
+                    my_give, my_get, dm, dp = get, give, d_b, d_a
+                    need_theirs, need_ours = rcats, gcats
+                key = (p, tuple(sorted(my_give)), tuple(sorted(my_get)))
+                if key in seen:
+                    continue
+                seen.add(key)
+                if dm <= 0:
+                    continue
+                sg_p = _swap_spread_gain(spread, my_get, my_give)
+                if not policies[p].trade_accept(dp, sg_p, pressures[p]):
+                    continue
+                ours.append(MarketOffer(
+                    partner=inputs.teams[p], partner_idx=p,
+                    we_give=tuple(inputs.names[i] for i in my_give),
+                    we_get=tuple(inputs.names[i] for i in my_get),
+                    give_ids=tuple(int(i) for i in my_give),
+                    get_ids=tuple(int(i) for i in my_get),
+                    my_gain=dm, partner_gain=dp,
+                    their_need=need_theirs, our_need=need_ours))
+    ours.sort(key=lambda o: -o.my_gain)
+
+    rivals: list[RivalTrade] = []
+    for a in range(T):
+        for b in range(a + 1, T):
+            if me in (a, b):
+                continue
+            if not (policies[a].trades and policies[b].trades):
+                continue
+            best: Optional[RivalTrade] = None
+            for A, B in ((a, b), (b, a)):
+                for give, get, d_a, d_b, cats_a, cats_b, _, _ in \
+                        _pair_evals(A, B):
+                    sg_a = _swap_spread_gain(spread, give, get)
+                    sg_b = _swap_spread_gain(spread, get, give)
+                    if not (policies[A].trade_accept(d_a, sg_a, pressures[A])
+                            and policies[B].trade_accept(d_b, sg_b,
+                                                         pressures[B])):
+                        continue
+                    dmg = _bystander_delta(ctx, me, A, B, cats_a, cats_b)
+                    if best is None or dmg < best.my_damage:
+                        best = RivalTrade(
+                            team_a=inputs.teams[A], team_b=inputs.teams[B],
+                            a_gives=tuple(inputs.names[i] for i in give),
+                            b_gives=tuple(inputs.names[i] for i in get),
+                            a_gain=d_a, b_gain=d_b, my_damage=dmg)
+            if best is not None:
+                rivals.append(best)
+    rivals.sort(key=lambda r: r.my_damage)
+    return ours[:top_our], rivals[:top_rival]
+
+
 # ── Ablation check (plan §6.2) ──────────────────────────────────────────────
 
 def _no_injury_inputs(inputs: SimInputs) -> SimInputs:
@@ -1971,7 +2559,9 @@ def ablation_check(inputs: SimInputs, n_rollouts: int = 300,
 # ── CLI report ──────────────────────────────────────────────────────────────
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    ap = argparse.ArgumentParser(description="Trade Winds wire-only ABM (Phase 1)")
+    ap = argparse.ArgumentParser(
+        description="Trade Winds ABM (Phase 1 report, Phase 2 --sweep, "
+                    "Phase 3 --trade-map; the sweep runs trades on)")
     ap.add_argument("--rollouts", type=int, default=400)
     ap.add_argument("--threat-k", type=int, default=100)
     ap.add_argument("--option-k", type=int, default=100)
@@ -1992,10 +2582,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--refit-opponents", action="store_true",
                     help="with --sweep: refit data/abm_opponents.json from "
                          "history, overwriting manual edits")
+    ap.add_argument("--trade-map", action="store_true",
+                    help="Phase 3: print the current-week trade market map "
+                         "(real rosters, deterministic) and exit")
     args = ap.parse_args(argv)
     if args.quick:
         args.rollouts, args.threat_k = 120, 40
         args.option_k, args.ablation_n = 40, 120
+
+    if args.trade_map:
+        import abm_ensemble
+        return abm_ensemble.trade_map_report(seed=args.seed)
 
     if args.sweep:
         import abm_ensemble

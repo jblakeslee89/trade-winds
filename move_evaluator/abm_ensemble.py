@@ -32,6 +32,16 @@ Four layers, in dependency order:
 4. KEN BRIEF. The §8.1-compliant plain-English draft: action verb + number +
    deadline, one reason in league terms, a confidence phrase from the fixed
    ladder, natural frequencies, one "Do NOT" line, no banned vocabulary.
+   Phase 3 adds an optional Trade desk paragraph ("Offer X to [team] for Y;
+   they need saves, we need steals"), emitted only when a robust offer
+   exists.
+
+5. PHASE 3 TRADES. The sweep runs with the weekly trade round ON (abm.py
+   _trade_round; deadline midnight Aug 31 per bylaws General Rule 12) and
+   the Trade Winds menu gains a "no_trades" variant. The report adds a
+   CRN-paired trades-on/off comparison per policy (fitted world), deadline
+   dynamics vs the real league's pattern, and the current-week trade market
+   map (top offers for us + the rival pairings that hurt us most).
 
 CLI
 ---
@@ -48,7 +58,7 @@ import sys
 import time
 import warnings
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -82,26 +92,36 @@ AGGR_SIGMA = 0.30            # lognormal sd of the per-team aggression jitter
 FLIP_PROB = 0.25             # chance a team runs its alternate policy class
 CALLUP_MULT_RANGE = (0.5, 1.8)   # log-uniform call-up stream multiplier
 
-# Sweep sizes. Measured 2026-07-06: ~38 ms per rollout averaged over mixed
-# worlds (variance-class opponents are the costly ones). The defaults put
-# the full 7-policy product at ~22,700 rollouts, ~14.5 minutes; --fast is
-# the weekly setting (~4.5 minutes). Rollouts per cell trade against the
+# Sweep sizes. Measured 2026-07-06 (Phase 3): ~60 ms per trades-on rollout
+# in the fitted world (~38 ms with trades off; the trade round is ~40% of
+# the tick). The defaults put the full 8-policy product at ~17,600 rollouts
+# plus the trades-off arm and the forced-offer check, ~19 minutes; --fast
+# is the weekly setting (~5.5 minutes). Rollouts per cell trade against the
 # per-cell Monte Carlo SE, printed with the regret table.
-DEFAULT_WORLDS, DEFAULT_ROLLOUTS = 24, 135
-FAST_WORLDS, FAST_ROLLOUTS = 12, 80
+DEFAULT_WORLDS, DEFAULT_ROLLOUTS = 20, 110
+FAST_WORLDS, FAST_ROLLOUTS = 10, 60
 
 NOISE_Z = 1.96               # "within noise of the best" cutoff (paired SE)
 
-# Trade Winds policy menu (plan §3.4)
+# Trade Winds policy menu (plan §3.4; Phase 3 adds the trade dimension:
+# accumulate/pace_* accept at the standard threshold, var_min and defend
+# accept only variance-reducing or clearly positive trades, hold never
+# trades (PassiveBot), and no_trades prices "we never answer the phone")
 TW_POLICY_BUILDERS = {
     "hold": lambda: abm.PassiveBot(),
     "defend": lambda: abm.DefendBot(),
     "accumulate": lambda: abm.GreedyPointsBot(),
+    "no_trades": lambda: abm.NoTradesGreedyBot(),
     "var_min": lambda: abm.VarianceMinBot(),
     "pace_linear": lambda: abm.PacedGreedyBot("linear"),
     "pace_front": lambda: abm.PacedGreedyBot("front"),
     "pace_reserve": lambda: abm.PacedGreedyBot("reserve"),
 }
+
+# Ken Brief plain-league category names (rule 8.1.2: league terms only)
+_CAT_PLAIN = {"hr": "homers", "rbi": "RBI", "r": "runs", "sb": "steals",
+              "avg": "average", "w": "wins", "k": "strikeouts",
+              "sv": "saves", "era": "ERA", "whip": "WHIP"}
 
 # Opponent policy classes (plan §3.3)
 OPPONENT_BUILDERS = {
@@ -298,6 +318,49 @@ def fit_opponents(years: Optional[list[int]] = None,
     }
 
 
+def observed_trade_stats(years: Optional[list[int]] = None) -> dict:
+    """
+    Distinct trade events per week from the saved CBS transaction logs
+    (Phase 3 calibration + face-validity target). A trade posts as one
+    transaction per side at the same timestamp, so distinct (year,
+    timestamp) pairs with a 'Trade' action are counted as one event.
+    Weeks are measured over each season's trade window (season start to
+    the bylaws' Aug 31 deadline; the current season is capped at today).
+    """
+    from bid_history import load_raw_transactions
+
+    raw = load_raw_transactions(years=years)
+    stamps: set[tuple[int, datetime]] = set()
+    for tx in raw:
+        if not any(p.get("action_type") == "Trade"
+                   for p in tx.get("players", [])):
+            continue
+        yr, dt = tx.get("year"), _parse_dt(tx.get("date_dt"))
+        if yr is not None and dt is not None:
+            stamps.add((int(yr), dt))
+    per_year: dict[int, list[datetime]] = {}
+    for yr, dt in stamps:
+        per_year.setdefault(yr, []).append(dt)
+
+    total_trades, total_weeks, late = 0, 0.0, 0
+    rates: dict[int, float] = {}
+    for yr, dts in sorted(per_year.items()):
+        start = date(yr, *abm._SEASON_START)
+        end = min(abm.trade_deadline_date(yr), date.today())
+        weeks = max((end - start).days / 7.0, 1.0)
+        rates[yr] = round(len(dts) / weeks, 2)
+        total_trades += len(dts)
+        total_weeks += weeks
+        cutoff = abm.trade_deadline_date(yr) - timedelta(days=13)
+        late += sum(1 for dt in dts if dt.date() >= cutoff)
+    return {
+        "trades_per_week": total_trades / max(total_weeks, 1.0),
+        "late_two_week_share": late / max(total_trades, 1),
+        "n_trades": total_trades,
+        "rate_by_year": rates,
+    }
+
+
 def load_or_fit_opponents(path: Optional[Path] = None,
                           teams: Optional[Sequence[str]] = None,
                           refit: bool = False,
@@ -407,33 +470,39 @@ class SweepResult:
     n_rollouts: int
     seed: int
     elapsed_seconds: float
+    trades: bool = False
+    trades_by_week: Optional[np.ndarray] = None  # (W_sim,) mean per rollout
 
 
 def run_sweep(inputs: "abm.SimInputs", worlds: Sequence[World],
               policy_names: Optional[Sequence[str]] = None,
               n_rollouts: int = DEFAULT_ROLLOUTS, seed: int = 42,
-              verbose: bool = True) -> SweepResult:
+              trades: bool = True, verbose: bool = True) -> SweepResult:
     """
     The (TW policy x world x rollout) product. Rollout i uses seed+i in
     EVERY cell (CRN pairing), so per-world policy differences and per-policy
-    world differences are paired comparisons.
+    world differences are paired comparisons. Phase 3: the weekly trade
+    round is ON by default (trade rng is a separate stream, so cells remain
+    CRN-paired with and without it).
     """
     policy_names = list(policy_names or TW_POLICY_BUILDERS)
     me = inputs.my_team
     P, Wn, R = len(policy_names), len(worlds), n_rollouts
     first = np.zeros((P, Wn, R))
     pts = np.zeros((P, Wn, R))
+    tbw = np.zeros(inputs.W)
     t0 = time.perf_counter()
     for wi, world in enumerate(worlds):
-        tw = time.perf_counter()
         for pi, pname in enumerate(policy_names):
             pols = build_policies(inputs, world, pname)
             for r in range(R):
                 res = abm.run_rollout(inputs, pols, seed + r,
-                                      callup_rate=world.callup_rate)
+                                      callup_rate=world.callup_rate,
+                                      trades=trades)
                 p = res["points"]
                 first[pi, wi, r] = 1.0 if p[me] >= p.max() - 1e-9 else 0.0
                 pts[pi, wi, r] = p[me]
+                tbw += res["trades_by_week"]
         if verbose:
             done = (wi + 1) * P * R
             total = Wn * P * R
@@ -443,7 +512,8 @@ def run_sweep(inputs: "abm.SimInputs", worlds: Sequence[World],
                   f"~{el / (wi + 1) * (Wn - wi - 1):.0f}s left)")
     return SweepResult(policy_names=policy_names, worlds=list(worlds),
                        first=first, pts=pts, n_rollouts=R, seed=seed,
-                       elapsed_seconds=round(time.perf_counter() - t0, 1))
+                       elapsed_seconds=round(time.perf_counter() - t0, 1),
+                       trades=trades, trades_by_week=tbw / max(P * Wn * R, 1))
 
 
 def regret_summary(first: np.ndarray, policy_names: Sequence[str],
@@ -540,6 +610,9 @@ _DO_LINES = {
               "now is cheaper than chasing later.",
     "accumulate": "Bid {bid} on {player} Monday; he is the best add on the "
                   "wire and our lineup has room.",
+    "no_trades": "Bid {bid} on {player} Monday and let every trade call go "
+                 "to voicemail; the wire is the better market for us right "
+                 "now.",
     "var_min": "Put 1 unit on {player} Monday for bench cover; thin spots "
                "are where injuries cost us standings places.",
     "pace_linear": "Spend at most {num} units a week from now to the finish; "
@@ -557,6 +630,8 @@ _DONT_LINES = {
               "costs more than the move it stops.",
     "accumulate": "Do NOT chase every shiny add; that pace empties the "
                   "budget before September.",
+    "no_trades": "Do NOT take the trade calls this week; every offer on "
+                 "the table costs us more points than it returns.",
     "var_min": "Do NOT spread units on bench depth this week; it buys "
                "nothing where we sit.",
     "pace_linear": "Do NOT drip the budget out evenly; the weeks that "
@@ -589,11 +664,17 @@ def _confidence_phrase(frac_within: float) -> str:
     return "long shot, cheap insurance"
 
 
+def _plain_cats(cats: Sequence[str]) -> str:
+    """Category names in league terms (rule 8.1.2), at most two."""
+    return " and ".join(_CAT_PLAIN.get(c, c) for c in list(cats)[:2])
+
+
 def ken_brief(recommended: str, table: pd.DataFrame, budget: int,
               standings_line: str, week_of: str,
               worst_policy: str, threat: Optional[dict] = None,
               tw_target: Optional[dict] = None,
-              fragile_condition: Optional[str] = None) -> str:
+              fragile_condition: Optional[str] = None,
+              trade_offer: Optional[dict] = None) -> str:
     """
     Draft the §8.1-compliant weekly brief. All inputs are plain values so
     the composer is unit-testable without simulation machinery.
@@ -603,6 +684,11 @@ def ken_brief(recommended: str, table: pd.DataFrame, budget: int,
     fragile_condition: plain-language condition when the recommendation is
     NOT robust (rule 8.1.5); None means it held up across the sampled
     opponent behaviors.
+    trade_offer: Phase 3 Trade desk paragraph, only passed when a robust
+    offer exists: {"partner": str, "give": [names], "get": [names],
+    "their_need": str, "our_need": str, "p_win": float}. Rendered per the
+    §8.1 template ("Offer X to [team] for Y; they need saves, we need
+    steals") with the worth-it share as a natural frequency (rule 8.1.4).
     """
     row = table.set_index("policy").loc[recommended]
     p1 = float(row["mean_p1"])
@@ -646,6 +732,16 @@ def ken_brief(recommended: str, table: pd.DataFrame, budget: int,
             f"Watching: {threat['rival']}. If they get {threat['player']}, "
             f"it costs us ground we cannot buy back later. Worth outbidding "
             f"up to {bid_cap}.",
+        ]
+    if trade_offer:
+        give = " and ".join(trade_offer["give"])
+        get = " and ".join(trade_offer["get"])
+        lines += [
+            "",
+            f"Trade desk: Offer {give} to {trade_offer['partner']} for "
+            f"{get}; they need {trade_offer['their_need']}, we need "
+            f"{trade_offer['our_need']}; worth it "
+            f"{_natural_frequency(trade_offer['p_win'])}.",
         ]
     hold_n = fills["num"] if recommended.startswith("pace") else budget // 2
     lines += [
@@ -725,6 +821,55 @@ def _fragile_condition(tornado_rows: list[dict]) -> Optional[str]:
             else "the league keeps playing the way it has")
 
 
+# ── Phase 3 report pieces ───────────────────────────────────────────────────
+
+def _world0_policies(inputs: "abm.SimInputs", opp_doc: dict,
+                     tw_policy: str = "accumulate") -> list["abm.BotPolicy"]:
+    """The unjittered fitted world's 12 policies (market-map counterparties)."""
+    world0 = sample_worlds(opp_doc, inputs.teams, 1, seed=0)[0]
+    return build_policies(inputs, world0, tw_policy)
+
+
+def _print_trade_map(inputs: "abm.SimInputs", ours, rivals) -> None:
+    print("\n=== TRADE MARKET MAP (current week, real rosters, "
+          "deterministic projection view) ===")
+    if ours:
+        print("Top offers for us (partner accepts per its fitted policy; "
+              "ranked by OUR projected points):")
+        for i, o in enumerate(ours, 1):
+            print(f"{i:2d}. {o.partner:15s} give {' + '.join(o.we_give):42s} "
+                  f"get {' + '.join(o.we_get):42s} "
+                  f"us {o.my_gain:+.2f} / them {o.partner_gain:+.2f} pts "
+                  f"(they need {','.join(o.their_need) or '?'}; "
+                  f"we need {','.join(o.our_need) or '?'})")
+    else:
+        print("No mutually-acceptable offer for us this week.")
+    if rivals:
+        print("\nRival-rival trades that would hurt us most "
+              "(both sides accept):")
+        for i, r in enumerate(rivals, 1):
+            print(f"{i:2d}. {r.team_a} -> {r.team_b}: "
+                  f"{' + '.join(r.a_gives)} for {' + '.join(r.b_gives)}  "
+                  f"[{r.team_a} {r.a_gain:+.2f}, {r.team_b} {r.b_gain:+.2f}, "
+                  f"us {r.my_damage:+.2f} pts]")
+    else:
+        print("\nNo mutually-acceptable rival-rival trade found this week.")
+
+
+def trade_map_report(seed: int = 42, inputs: Optional["abm.SimInputs"] = None,
+                     opp_doc: Optional[dict] = None) -> int:
+    """Standalone CLI product: the current-week trade market map."""
+    warnings.filterwarnings("ignore")
+    if inputs is None:
+        inputs = abm.build_sim_inputs()
+    if opp_doc is None:
+        opp_doc = load_or_fit_opponents(teams=inputs.teams)
+    ours, rivals = abm.trade_market_map(inputs,
+                                        _world0_policies(inputs, opp_doc))
+    _print_trade_map(inputs, ours, rivals)
+    return 0
+
+
 def run_sweep_report(n_worlds: Optional[int] = None,
                      n_rollouts: Optional[int] = None, seed: int = 42,
                      fast: bool = False, refit: bool = False,
@@ -791,6 +936,75 @@ def run_sweep_report(n_worlds: Optional[int] = None,
     else:
         print("  (too few varied worlds for a regression)")
 
+    # ── Phase 3: trades on vs off (fitted world 0, CRN-paired per policy).
+    # The sweep's world-0 cells ARE the trades-on arm; only the trades-off
+    # arm needs fresh rollouts (same seeds).
+    me = inputs.my_team
+    world0 = worlds[0]
+    print(f"\n=== TRADES ON vs OFF (fitted world, {n_rollouts} CRN-paired "
+          f"rollouts per policy) ===")
+    print(f"{'policy':13s} {'P1 on':>7s} {'P1 off':>7s} {'diff':>7s} "
+          f"{'+-se':>6s}")
+    for pi, pname in enumerate(res.policy_names):
+        pols = build_policies(inputs, world0, pname)
+        off = abm.run_rollouts(inputs, pols, n_rollouts, seed,
+                               callup_rate=world0.callup_rate, trades=False)
+        d = res.first[pi, 0] - off.first[:, me]
+        se = float(d.std(ddof=1) / np.sqrt(n_rollouts)) if n_rollouts > 1 \
+            else 0.0
+        print(f"{pname:13s} {res.first[pi, 0].mean():7.3f} "
+              f"{off.p_first[me]:7.3f} {d.mean():+7.3f} {se:6.3f}")
+
+    # ── Phase 3: deadline dynamics + rate face-validity (plan §6) ────────
+    tbw = res.trades_by_week
+    deadline = abm.trade_deadline_date(inputs.year)
+    elig = [i for i, dte in enumerate(inputs.week_dates) if dte <= deadline]
+    sim_rate = float(tbw[elig].sum() / max(len(elig), 1))
+    late_share = (float(tbw[elig[-2:]].sum() / tbw.sum())
+                  if len(elig) >= 2 and tbw.sum() > 0 else 0.0)
+    try:
+        obs = observed_trade_stats()
+    except Exception:
+        obs = None
+    print(f"\n=== DEADLINE DYNAMICS (deadline {deadline}, bylaws General "
+          f"Rule 12: trades stop at midnight Aug 31) ===")
+    print(f"  simulated: {sim_rate:.2f} trades/week league-wide; "
+          f"{100 * late_share:.0f}% of trade activity in the final two "
+          f"pre-deadline weeks; 0 after the deadline by construction")
+    if obs:
+        print(f"  observed 2021-2026: {obs['trades_per_week']:.2f} "
+              f"trades/week ({obs['n_trades']} trades; by year "
+              f"{obs['rate_by_year']}); {100 * obs['late_two_week_share']:.0f}% "
+              f"in the final two pre-deadline weeks")
+
+    # ── Phase 3: current-week trade market map + robust-offer check ─────
+    map_policies = _world0_policies(inputs, opp_doc)
+    ours, rivals = abm.trade_market_map(inputs, map_policies)
+    _print_trade_map(inputs, ours, rivals)
+
+    trade_offer = None
+    if ours:
+        top = ours[0]
+        rec_ix = res.policy_names.index(recommended)
+        pols_rec = build_policies(inputs, world0, recommended)
+        forced = abm.run_rollouts(
+            inputs, pols_rec, n_rollouts, seed,
+            callup_rate=world0.callup_rate, trades=True,
+            forced_trades=[(me, top.give_ids, top.partner_idx, top.get_ids)])
+        d = forced.points[:, me] - res.pts[rec_ix, 0]      # CRN-paired
+        p_win = float((d > 0).mean() + 0.5 * (d == 0).mean())
+        print(f"\n[ensemble] Top offer forced at week 0: Trade Winds ends "
+              f"ahead in {p_win:.0%} of paired rollouts "
+              f"(robust-offer bar: 60%).")
+        if p_win >= 0.60:
+            trade_offer = {
+                "partner": top.partner,
+                "give": list(top.we_give), "get": list(top.we_get),
+                "their_need": _plain_cats(top.their_need),
+                "our_need": _plain_cats(top.our_need),
+                "p_win": p_win,
+            }
+
     row = table.set_index("policy").loc[recommended]
     robust = float(row["frac_within_noise"]) >= 0.70
     worst_policy = str(table.sort_values(
@@ -810,6 +1024,7 @@ def run_sweep_report(n_worlds: Optional[int] = None,
         tw_target=_tw_top_target(inputs),
         fragile_condition=None if robust
         else _fragile_condition(tornado_rows),
+        trade_offer=trade_offer,
     )
     print("\n=== KEN BRIEF (draft) ===\n")
     print(brief)

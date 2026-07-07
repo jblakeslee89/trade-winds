@@ -130,6 +130,22 @@ Players on these 8 teams are **ineligible** and must not be included in the repl
 
 ---
 
+## Trades (General Rule 12)
+
+Verbatim from the PDF (General Rule 12, OCR of the scanned bylaws):
+
+> "Trading of players and units (see Section 18) is permissible from Draft Day
+> until midnight on August 31st, at a cost of $5 per player per AYRL team."
+
+- **Trade deadline: midnight, August 31** (no trades on/after September 1)
+- **No veto / no review**: "trades should be fair and justifiable, although trades are not subject to review"
+- **Effective date**: "All trades are effective on the date posted on the CBSSports.com website" (or the next day if a traded player's MLB game had already started)
+- **Uneven trades allowed**: a team "may trade less players than it receives or trade units without any player, provided such AYRL team still has the appropriate players to fill all positions at the end of the trade (e.g., by making 'internal moves')"
+- **No size limit**: "There is no limit on the number of players or units that may be traded in any one transaction"
+- **Traded units lag**: "units acquired in a trade may not be used to acquire a player until the Monday following the reporting of the trade"
+
+---
+
 ## Draft (Section 7)
 
 - **Revolving auction draft** (not snake; not salary cap draft)
