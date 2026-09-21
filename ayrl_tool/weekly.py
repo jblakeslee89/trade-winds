@@ -66,10 +66,14 @@ CONFIG_PATH              = Path.home() / ".ayrl_tool_config.json"
 PENDING_DEPOSITS_PATH    = Path.home() / ".ayrl_pending_deposits.json"
 PENDING_TRADE_UNITS_PATH = Path.home() / ".ayrl_pending_trade_units.json"
 
-FROM_EMAIL         = "jblakeslee89@gmail.com"
+# Sends from the secondary account: the primary (jblakeslee89) is enrolled
+# in Google Advanced Protection, which blocks app passwords and SMTP.
+# Replies go to the primary via the Reply-To header.
+FROM_EMAIL         = "johnpblakeslee@gmail.com"
+REPLY_TO_EMAIL     = "jblakeslee89@gmail.com"
 COMMISSIONER_EMAIL = "kraskin697@aol.com"
-KEYCHAIN_SERVICE   = "geoecon-smtp"
-KEYCHAIN_ACCOUNT   = "jblakeslee89@gmail.com"
+KEYCHAIN_SERVICE   = "ayrl-smtp"
+KEYCHAIN_ACCOUNT   = "johnpblakeslee@gmail.com"
 
 # Terminal statuses (the CLI maps these to STATUS lines + exit codes).
 STATUS_OK      = "OK"
@@ -575,6 +579,33 @@ def get_smtp_password() -> str:
             "Could not read Gmail app password from Keychain.")
 
 
+def check_smtp_login(from_email: str = FROM_EMAIL,
+                     smtp_password: str | None = None) -> tuple[bool, str]:
+    """Log into Gmail SMTP and hang up without sending anything.
+
+    Reading the Keychain entry only proves a password is stored, not that
+    Google still accepts it (the Aug 31 app password read fine for weeks
+    while every login was rejected). Returns (ok, detail); never raises.
+    """
+    try:
+        pw = smtp_password if smtp_password is not None else get_smtp_password()
+    except RuntimeError as exc:
+        return False, str(exc)
+    try:
+        ctx = ssl.create_default_context()
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ctx,
+                              timeout=30) as smtp:
+            smtp.login(from_email, pw)
+        return True, f"Gmail accepted the login for {from_email}."
+    except smtplib.SMTPAuthenticationError:
+        return False, (
+            f"Gmail rejected the app password for {from_email} (535). "
+            f"Generate a new one at myaccount.google.com/apppasswords and "
+            f"store it in Keychain service '{KEYCHAIN_SERVICE}'.")
+    except Exception as exc:
+        return False, f"Could not reach Gmail SMTP: {type(exc).__name__}: {exc}"
+
+
 def send_report_email(result: WeeklyResult,
                       from_email: str = FROM_EMAIL,
                       to_email: str = COMMISSIONER_EMAIL,
@@ -588,6 +619,7 @@ def send_report_email(result: WeeklyResult,
     msg = EmailMessage()
     msg["From"] = from_email
     msg["To"] = to_email
+    msg["Reply-To"] = REPLY_TO_EMAIL
     msg["Subject"] = f"AYRL 2026 Moves & Money - {result.week_label}"
     msg.set_content(
         f"Hi Ken,\n\nAttached is this week's Moves & Money report "

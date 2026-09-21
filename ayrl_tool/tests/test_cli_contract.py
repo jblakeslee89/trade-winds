@@ -19,6 +19,14 @@ def _mute_notify(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_sent_marker(monkeypatch, tmp_path):
+    # Never touch the real marker: a test SENT would record this week as
+    # already sent and the next live run would exit DUPLICATE.
+    monkeypatch.setattr(run_weekly_auto, "SENT_MARKER_PATH",
+                        tmp_path / "last_sent.json")
+
+
+@pytest.fixture(autouse=True)
 def _clean_argv(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["run_weekly_auto.py"])
 
@@ -89,6 +97,67 @@ def test_email_failure_is_error(monkeypatch, capsys):
                           persist_called=False)
     assert code == 1
     assert "STATUS: ERROR" in out
+
+
+def test_rejected_app_password_is_clean_error(monkeypatch, capsys):
+    import smtplib
+    res = _result(weekly.STATUS_OK, total_fees=0.0)
+    monkeypatch.setattr(weekly, "run_weekly", lambda **kw: res)
+
+    def _rejected(r):
+        raise smtplib.SMTPAuthenticationError(535, b"BadCredentials")
+    monkeypatch.setattr(weekly, "send_report_email", _rejected)
+    calls = []
+    monkeypatch.setattr(weekly, "persist_balances",
+                        lambda r, **kw: calls.append(r) or {})
+    monkeypatch.setattr(run_weekly_auto, "record_sent",
+                        lambda *a: calls.append("marker"))
+    with pytest.raises(SystemExit) as exc:
+        run_weekly_auto.main()
+    out = capsys.readouterr().out
+    assert exc.value.code == 1
+    assert "rejected the app password" in out
+    assert "Traceback" not in out
+    assert "STATUS: ERROR" in out
+    assert not calls          # no sent marker, no persisted balances
+
+
+@pytest.mark.parametrize("cbs_ok,smtp_ok,code,status", [
+    (True, True, 0, "STATUS: CHECK_OK"),
+    (True, False, 6, "STATUS: CHECK_FAIL"),
+    (False, True, 6, "STATUS: CHECK_FAIL"),
+])
+def test_check_contract(monkeypatch, capsys, cbs_ok, smtp_ok, code, status):
+    import scraper
+    monkeypatch.setattr(sys, "argv", ["run_weekly_auto.py", "--check"])
+    monkeypatch.setattr(scraper, "session_from_browser",
+                        lambda: object() if cbs_ok else None)
+    monkeypatch.setattr(scraper, "verify_session", lambda s: True)
+    monkeypatch.setattr(weekly, "check_smtp_login",
+                        lambda: (smtp_ok, "detail"))
+
+    def _never(**kw):
+        raise AssertionError("--check must not run the pipeline")
+    monkeypatch.setattr(weekly, "run_weekly", _never)
+    with pytest.raises(SystemExit) as exc:
+        run_weekly_auto.main()
+    assert exc.value.code == code
+    assert status in capsys.readouterr().out
+
+
+def test_check_smtp_login_rejects_bad_password(monkeypatch):
+    import smtplib
+
+    class _FakeSMTP:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, user, pw):
+            raise smtplib.SMTPAuthenticationError(535, b"BadCredentials")
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _FakeSMTP)
+    ok, detail = weekly.check_smtp_login(smtp_password="not-the-password")
+    assert ok is False
+    assert "rejected" in detail
 
 
 def test_reclass_flag_parsing():
