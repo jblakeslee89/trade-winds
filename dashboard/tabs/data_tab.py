@@ -506,11 +506,6 @@ class DataTab(ctk.CTkFrame):
                         f"  ✗  Transaction fetch failed: {exc}\n"
                     ))
 
-                # ── Retrain bid model ──────────────────────────────────────
-                self.after(0, lambda: self._cbs_status_var.set("Training bid model..."))
-                self.after(0, lambda: self._append_log("\nRetraining bid model...\n"))
-                self._retrain_bid_model_sync()
-
                 self.after(0, lambda: self._cbs_status_var.set(self._cbs_data_status()))
                 self.after(0, lambda: self._append_log("\nCBS data update complete.\n"))
 
@@ -522,24 +517,6 @@ class DataTab(ctk.CTkFrame):
                 self.after(0, lambda: self._btn_cbs_all.configure(state="normal"))
 
         threading.Thread(target=worker, daemon=True).start()
-
-    def _retrain_bid_model_sync(self):
-        """Retrain bid model. Call from a background thread (not the main thread)."""
-        try:
-            from bid_history import build_bid_training_frame
-            from bid_model import BidModel, invalidate_bid_model_cache
-            df = build_bid_training_frame()
-            if df.empty or len(df) < 30:
-                msg = f"  {len(df)} bid rows (need 30+). Using heuristic fallback.\n"
-                self.after(0, lambda: self._append_log(msg))
-            else:
-                BidModel.train_and_save(df)
-                invalidate_bid_model_cache()
-                msg = f"  ✓  Bid model trained on {len(df)} transactions.\n"
-                self.after(0, lambda: self._append_log(msg))
-        except Exception as exc:
-            err = str(exc)
-            self.after(0, lambda: self._append_log(f"  ✗  Bid model training failed: {err}\n"))
 
     # ══════════════════════════════════════════════════════════════════════════
     # STEP 3: Publish & Share
@@ -875,13 +852,11 @@ class DataTab(ctk.CTkFrame):
 
     @staticmethod
     def _cbs_model_status() -> str:
+        """Transaction history on disk (feeds the past-winning-bids table)."""
         try:
-            from bid_model import MODEL_PATH
-            if MODEL_PATH.exists():
-                import time as _t
-                days = int((_t.time() - MODEL_PATH.stat().st_mtime) // 86400)
-                return f"Bid model: trained ({days}d ago)"
-            return "Bid model: not trained yet"
+            from bid_history import HISTORY_DIR
+            years = sorted(p.stem.split("_")[1] for p in HISTORY_DIR.glob("transactions_*.json"))
+            return f"Transaction history: {len(years)} seasons ({years[0]}-{years[-1]})" if years else ""
         except Exception:
             return ""
 
@@ -962,10 +937,6 @@ class DataTab(ctk.CTkFrame):
                         f"\n{total_txns} total transactions across {len(missing)} years.\n"
                     ))
 
-                # Retrain
-                self.after(0, lambda: self._backfill_status_var.set("Retraining..."))
-                self.after(0, lambda: self._append_log("Retraining bid model...\n"))
-                self._retrain_bid_model_sync()
                 self.after(0, lambda: self._backfill_status_var.set(self._cbs_model_status()))
 
             except Exception as exc:

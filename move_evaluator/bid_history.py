@@ -19,7 +19,7 @@ bid, and returns a training DataFrame with:
   is_closer       - 1 if position == CL/CLOSER
   month           - calendar month (proxy for roster desperation)
 
-The model (bid_model.py) trains on this frame, one row per Add transaction.
+One row per Add transaction (used by clearing_price.py and move_value.bid_reference).
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from typing import Optional
 
 import pandas as pd
 
-# League bid range (shared with bid_model.py).
+# League bid range.
 # BID_MAX is the full 100-unit FAAB budget: real winning bids of 81, 85, and
 # 90 exist in league history, so anything <= 100 is a legitimate bid and only
 # bids above the budget are treated as data errors.
@@ -217,7 +217,7 @@ def save_transactions(transactions: list[dict], year: int) -> Path:
     Persist a list of transaction dicts (from ayrl_tool/scraper.py) to
     data/league_history/transactions_{year}.json.
 
-    Called from app_eval.py when the user refreshes CBS history.
+    Called from the dashboard Data Refresh tab and the weekly run.
     """
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     out = HISTORY_DIR / f"transactions_{year}.json"

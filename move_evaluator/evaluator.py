@@ -139,8 +139,6 @@ class EvalResult:
     ev_units:           Optional[float]     # value_in - value_out - bid_cost
     ev_verdict:         str                 # "Positive EV", "Negative EV", "Fair value", "N/A"
     opponent_impacts:   list[OpponentImpact] = field(default_factory=list)
-    standings_context:  Optional[object]    = None  # StandingsContext if available
-    faab_forecast:      Optional[object]    = None  # FAABForecast if available
     projection_mode:    str                 = "full_season"  # "full_season" or "ros"
     summary_lines:      list[str]           = field(default_factory=list)
     warnings:           list[str]           = field(default_factory=list)
@@ -191,103 +189,6 @@ def _load_nfbc_adp_cache() -> pd.DataFrame:
 
 
 # Cache: year -> {normalized name: {"pa", "ip", "age"}} or None (files missing)
-_actuals_pt_cache: dict[int, Optional[dict]] = {}
-
-
-def _load_current_actuals_pt(year: Optional[int] = None) -> Optional[dict]:
-    """
-    Current-season MLB track record from data/actuals/{batting,pitching}_{year}.csv.
-
-    Returns {normalized name: {"pa": float, "ip": float, "age": float|None}}.
-    Returns None when NEITHER actuals file is readable, so callers can fall
-    back to the ADP-only call-up heuristic. Cached per year.
-    """
-    yr = int(year) if year else _date.today().year
-    if yr in _actuals_pt_cache:
-        return _actuals_pt_cache[yr]
-
-    out: dict = {}
-    loaded_any = False
-    for fname, vol_col, key in (
-        (f"batting_{yr}.csv",  "PA", "pa"),
-        (f"pitching_{yr}.csv", "IP", "ip"),
-    ):
-        path = DATA_DIR / "actuals" / fname
-        try:
-            df = pd.read_csv(
-                path, usecols=lambda c, v=vol_col: c in ("PlayerName", v, "Age")
-            )
-            loaded_any = True
-        except Exception:
-            continue
-        for _, row in df.iterrows():
-            name = _normalize_input_name(str(row.get("PlayerName", "")))
-            if not name:
-                continue
-            rec = out.setdefault(name, {"pa": 0.0, "ip": 0.0, "age": None})
-            vol = row.get(vol_col)
-            if pd.notna(vol):
-                rec[key] = max(rec[key], float(vol))
-            age = row.get("Age")
-            if rec["age"] is None and pd.notna(age):
-                rec["age"] = float(age)
-
-    result = out if loaded_any else None
-    _actuals_pt_cache[yr] = result
-    return result
-
-
-def _is_prospect_callup(
-    player_name: str,
-    nfbc_adp: Optional[float],
-    year: Optional[int] = None,
-) -> bool:
-    """
-    Detect a prospect call-up for the FAAB forecast (faab_forecast's
-    is_call_up gates comps and confidence labels).
-
-    Rule (July 2026 fix): a call-up requires BOTH market interest AND the
-    absence of an established MLB track record:
-      1. nfbc_adp < 300 (drafted in NFBC formats but on AYRL waivers), AND
-      2. current-season PA < 60 and IP < 20 (a player with substantial YTD
-         volume is an established major-leaguer, not a call-up), AND
-      3. age <= 26 when age is cheaply available (actuals CSV, else the IL
-         panel feature index); unknown age skips this condition.
-
-    The old ADP-only rule tagged any decent-ADP player as a call-up,
-    including veterans who were just dropped and are being re-bid. When the
-    actuals files are missing entirely, fall back to that old ADP-only rule
-    rather than silently suppressing the flag.
-    """
-    if nfbc_adp is None or nfbc_adp >= 300:
-        return False
-
-    pt = _load_current_actuals_pt(year)
-    if pt is None:
-        return True  # fallback: old ADP-only heuristic (no actuals on disk)
-
-    rec = pt.get(_normalize_input_name(player_name)) or {}
-    pa = float(rec.get("pa") or 0.0)
-    ip = float(rec.get("ip") or 0.0)
-    if pa >= 60 or ip >= 20:
-        return False  # established current-season track record
-
-    age = rec.get("age")
-    if age is None:
-        try:
-            import il_panel
-            feats = il_panel.player_feature_index().get(
-                il_panel._norm_name(player_name)
-            )
-            age = feats.get("age") if feats else None
-        except Exception:
-            age = None
-    if age is not None and pd.notna(age) and float(age) > 26:
-        return False  # low-PT veteran (dropped/injured), not a prospect
-
-    return True
-
-
 def _lookup_nfbc(player_name: str, adp_df: pd.DataFrame) -> tuple[Optional[float], Optional[float]]:
     """
     Look up a player's NFBC ADP and ownership %.
@@ -920,41 +821,20 @@ def invalidate_roster_profile_cache() -> None:
 # Opponent impact
 # ---------------------------------------------------------------------------
 
-def _bid_threshold_from_clearing(clearing: Optional[dict]) -> float:
-    """
-    Likely-to-bid threshold for opponent impact: the market clearing p25,
-    falling back to the legacy 3.0-unit floor when the clearing dict is
-    missing or carries no usable p25.
-    """
-    if clearing:
-        try:
-            p25 = float(clearing.get("p25") or 0.0)
-            if p25 > 0:
-                return p25
-        except (TypeError, ValueError):
-            pass
-    return 3.0
-
-
 def assess_opponent_impact(
     player_in: PlayerEval,
     team_balances: Optional[dict] = None,
     nfbc_df: Optional[pd.DataFrame] = None,
     active_teams: Optional[list[str]] = None,
-    use_model: bool = False,
     bid_ref: Optional[dict] = None,
 ) -> list[OpponentImpact]:
     """
-    Estimate which AYRL teams would most likely have bid on player_in,
-    and how much they would bid (Phase 3: GBM bid prediction model).
+    Opponents who could outbid Trade Winds for player_in, most units first.
 
-    Logic:
-      - Run bid_model.predict_all_teams_detailed() for every opponent team
-        (per-team bids rescaled to the market clearing p50).
-      - A team is flagged likely_to_bid if predicted_bid >= clearing p25
-        (fallback: 3 units when the clearing model is unavailable), it has
-        enough units remaining, and it can afford the market median (p50).
-      - Falls back to a rule-based heuristic when the model has no data.
+    No bid model beat the historical median in the 2026 audit, and late big
+    bids came from teams that saved units (units remaining alone ranked bids
+    over 20 at AUC 0.88). A team is a likely bidder when it can cover the
+    typical paid bid for this slot (bid_ref["slot_median"], floor 3 units).
     """
     if team_balances is None:
         team_balances = _load_ayrl_team_balances()
@@ -962,114 +842,23 @@ def assess_opponent_impact(
     if active_teams is None:
         active_teams = list(team_balances.keys())
 
-    if not use_model:
-        # Default since the 2026 audit: no bid model beat the historical
-        # median, and late big bids came from teams that saved units (units
-        # remaining alone ranked bids over 20 at AUC 0.88). Rank teams by
-        # units left; a team is a likely bidder when it can cover the
-        # typical paid bid for this slot.
-        floor = max(3.0, float((bid_ref or {}).get("slot_median") or 3.0))
-        out = []
-        for team in active_teams:
-            units_left = (team_balances.get(team) or {}).get("units")
-            try:
-                units_left = int(units_left) if units_left is not None else None
-            except (TypeError, ValueError):
-                units_left = None
-            out.append(OpponentImpact(
-                team_name=team, units_remaining=units_left,
-                roster_need=_roster_need_for_team(team, player_in.side, _date.today().year),
-                likely_to_bid=units_left is None or units_left >= floor,
-                estimated_bid=None, can_afford_p50=units_left is None or units_left >= floor,
-            ))
-        out.sort(key=lambda o: -(o.units_remaining if o.units_remaining is not None else -1))
-        return out
-
-    # --- Phase 3: gather per-team context for bid model ---
-    today = _date.today()
-    month = today.month
-    from bid_history import week_of_season as _week_of_season, _position_tier as _pos_tier, _is_closer as _is_cl
-    week = _week_of_season(today.month, today.day, year=today.year)
-    pos_raw = ""
-    if player_in.raw_projection:
-        pos_raw = str(player_in.raw_projection.get("position", "") or "")
-
-    player_features = {
-        "nfbc_adp":           player_in.nfbc_adp,
-        "nfbc_ownership":     player_in.nfbc_ownership,
-        "position_tier":      _pos_tier(pos_raw),
-        "is_closer":          _is_cl(pos_raw),
-        "month":              month,
-        "week":               week,
-        "unit_value_estimate": player_in.unit_value,
-    }
-
-    # Per-team budget context
-    teams_features = []
+    floor = max(3.0, float((bid_ref or {}).get("slot_median") or 3.0))
+    out = []
     for team in active_teams:
-        bal = team_balances.get(team, {})
-        units_left = bal.get("units", None)
-        teams_features.append({
-            "team":            team,
-            "units_remaining": int(units_left) if units_left is not None else None,
-        })
-
-    # Run bid model (lazy-loaded; heuristic fallback if no training data)
-    bid_predictions: dict[str, float] = {}
-    afford_p50: dict[str, bool] = {}
-    clearing: Optional[dict] = None
-    try:
-        from bid_model import get_bid_model
-        bm = get_bid_model()
-        detailed = bm.predict_all_teams_detailed(teams_features, player_features)
-        clearing = detailed.get("clearing")
-        for team, info in detailed.get("teams", {}).items():
-            bid_predictions[team] = info["predicted_bid"]
-            afford_p50[team] = bool(info.get("can_afford_p50", True))
-    except Exception as e:
-        warnings.warn(f"[bid_model] predict_all_teams_detailed failed: {e}. Using heuristic bids.")
-        # Heuristic: 40% of unit value for anyone with enough units
-        heuristic = max(1.0, player_in.unit_value * 0.40)
-        bid_predictions = {tf["team"]: heuristic for tf in teams_features}
-
-    # Likely-to-bid threshold: the market clearing p25.  A team predicted
-    # below the bottom quartile of past winning bids is not a real threat.
-    # Falls back to the legacy 3.0-unit floor when the clearing dict is
-    # missing (heuristic path, or clearing model unavailable).
-    bid_threshold = _bid_threshold_from_clearing(clearing)
-
-    impacts = []
-    for tf in teams_features:
-        team       = tf["team"]
-        units_left = tf["units_remaining"]
-        pred_bid   = bid_predictions.get(team, 1.0)
-        can_afford = afford_p50.get(team, True)
-
-        # Likely to bid: predicted bid clears the market p25, team has a
-        # meaningful remaining budget (>= 5 units), and the budget covers
-        # the market median (p50) — a team that cannot pay the clearing
-        # price is skipped from the likely-bidders list.
-        likely = pred_bid >= bid_threshold and can_afford
-        if units_left is not None:
-            likely = likely and units_left >= 5
-
-        # Phase 4A: look up the team's real categorical weakness from
-        # the cached team profiles (built by team_profile.py from CBS rosters).
-        # Falls back to the generic position-depth string when no profile exists.
-        need = _roster_need_for_team(team, player_in.side, today.year)
-
-        impacts.append(OpponentImpact(
-            team_name        = team,
-            units_remaining  = units_left,
-            roster_need      = need,
-            likely_to_bid    = likely,
-            estimated_bid    = round(pred_bid) if pred_bid is not None else None,
-            can_afford_p50   = can_afford,
+        units_left = (team_balances.get(team) or {}).get("units")
+        try:
+            units_left = int(units_left) if units_left is not None else None
+        except (TypeError, ValueError):
+            units_left = None
+        out.append(OpponentImpact(
+            team_name=team, units_remaining=units_left,
+            roster_need=_roster_need_for_team(team, player_in.side, _date.today().year),
+            likely_to_bid=units_left is None or units_left >= floor,
+            estimated_bid=None, can_afford_p50=units_left is None or units_left >= floor,
         ))
+    out.sort(key=lambda o: -(o.units_remaining if o.units_remaining is not None else -1))
+    return out
 
-    # Sort: highest predicted bid first (most competitive threats at top)
-    impacts.sort(key=lambda x: -(x.estimated_bid or 0))
-    return impacts
 
 
 # ---------------------------------------------------------------------------
@@ -1460,64 +1249,6 @@ def evaluate_move(
             active_teams=active_teams, bid_ref=bid_ref,
         )
 
-    # Standings context
-    standings_ctx = None
-    try:
-        # MY_TEAM is aliased so this local import does not shadow the
-        # module-level MY_TEAM used by the marginal-points block above.
-        from standings_context import (
-            load_current_standings, compute_position_changes,
-            MY_TEAM as _SC_MY_TEAM,
-        )
-        snap = load_current_standings(year)
-        if snap is not None:
-            # Build stat deltas from the raw projections (not SGP)
-            stat_deltas: dict[str, float] = {}
-            active_player = p_in or p_out
-            sign = 1.0 if p_in else -1.0
-
-            if active_player:
-                cats = BATTING_CATS if active_player.side == "batting" else PITCHING_CATS
-                proj = active_player.raw_projection
-                is_drop_only = (p_in is None and p_out is not None)
-
-                for cat in cats:
-                    val = float(proj.get(cat, 0) or 0)
-                    if val == 0:
-                        continue
-                    # For a drop-only move, rate stats (avg, era, whip) are
-                    # meaningless as standings shifts: removing one hitter's
-                    # PA barely moves team AVG, and we have no replacement
-                    # player to anchor the rate. Skip them; only counting stat
-                    # losses (HR, R, RBI, SB, W, K, SV) are shown.
-                    if is_drop_only and cat in ("avg", "era", "whip"):
-                        continue
-                    stat_deltas[cat] = val * sign
-
-                # Carry PA/IP for rate stat estimation (pickup side only)
-                if not is_drop_only:
-                    if active_player.side == "batting":
-                        pa = float(proj.get("pa", 0) or 0)
-                        if pa > 0:
-                            stat_deltas["_avg_pa"] = pa  # always positive; sign already in avg delta
-                    else:
-                        ip = float(proj.get("ip", 0) or 0)
-                        if ip > 0:
-                            stat_deltas["_era_ip"]  = ip
-                            stat_deltas["_whip_ip"] = ip
-
-            if stat_deltas:
-                standings_ctx = compute_position_changes(
-                    _SC_MY_TEAM, stat_deltas, snap,
-                    projection_mode=proj_mode,
-                )
-    except Exception:
-        pass
-
-    # The FAAB bid-forecast models are retired from the move screen (2026
-    # audit: none beat the historical median); bid_reference replaces them.
-    faab_fc = None
-
     # Closer chart freshness: the 2026 chart went stale after Jul 3 unnoticed.
     try:
         import time as _time
@@ -1585,8 +1316,6 @@ def evaluate_move(
         ev_units         = ev_units,
         ev_verdict       = _ev_verdict(ev_units),
         opponent_impacts = opponent_impacts,
-        standings_context = standings_ctx,
-        faab_forecast    = faab_fc,
         projection_mode  = proj_mode,
         warnings         = warns,
         marginal_pts        = marginal_pts,
@@ -1760,7 +1489,6 @@ def evaluate_trade(
       - their_unit_value: total unit value you receive
       - unit_value_delta: net unit value change
       - verdict: "Win", "Loss", "Fair"
-      - standings_context: StandingsContext or None
     """
     use_ros      = _resolve_use_ros(use_ros, year)
     proj_mode    = "ros" if use_ros else "full_season"
@@ -1892,90 +1620,6 @@ def evaluate_trade(
         except Exception as exc:
             warns.append(f"League what-if unavailable ({exc}); verdict from SGP.")
 
-    # Standings context
-    standings_ctx = None
-    other_standings_ctx = None
-    try:
-        from standings_context import (
-            load_current_standings, summarize_trade_context,
-            MY_TEAM as _SC_MY_TEAM,
-        )
-        snap = load_current_standings(year)
-        if snap is not None:
-            # Build outgoing and incoming stat dicts from raw projections.
-            # For counting stats, sum across all players on that side.
-            # For rate stats (AVG, ERA, WHIP), compute a PA/IP-weighted average
-            # across all batters / pitchers on that side so the rate and the
-            # helper PA/IP key are consistent with each other.
-            def _proj_to_stat_deltas(evals: list) -> dict[str, float]:
-                totals: dict[str, float] = {}
-
-                # Accumulators for weighted rate stat averaging
-                total_hits   = 0.0   # for AVG
-                total_bat_pa = 0.0
-                total_era_er = 0.0   # ERA: earned-run equivalent (era * ip / 9)
-                total_pit_ip = 0.0
-                total_whip_br = 0.0  # WHIP: baserunner equivalent (whip * ip)
-
-                for p in evals:
-                    proj = p.raw_projection
-                    cats = BATTING_CATS if p.side == "batting" else PITCHING_CATS
-                    for cat in cats:
-                        val = float(proj.get(cat, 0) or 0)
-                        # Don't accumulate rate stats as raw sums; handle below
-                        if cat in ("avg", "era", "whip"):
-                            continue
-                        totals[cat] = totals.get(cat, 0.0) + val
-
-                    if p.side == "batting":
-                        pa  = float(proj.get("pa",  0) or 0)
-                        avg = float(proj.get("avg", 0) or 0)
-                        if pa > 0 and avg > 0:
-                            total_hits   += avg * pa
-                            total_bat_pa += pa
-                    else:
-                        ip   = float(proj.get("ip",   0) or 0)
-                        era  = float(proj.get("era",  0) or 0)
-                        whip = float(proj.get("whip", 0) or 0)
-                        if ip > 0:
-                            if era  > 0: total_era_er  += era  * ip
-                            if whip > 0: total_whip_br += whip * ip
-                            total_pit_ip += ip
-
-                # Resolve weighted rate stats
-                if total_bat_pa > 0 and total_hits > 0:
-                    totals["avg"]     = total_hits / total_bat_pa
-                    totals["_avg_pa"] = total_bat_pa
-                if total_pit_ip > 0:
-                    if total_era_er  > 0:
-                        totals["era"]      = total_era_er  / total_pit_ip
-                        totals["_era_ip"]  = total_pit_ip
-                    if total_whip_br > 0:
-                        totals["whip"]     = total_whip_br / total_pit_ip
-                        totals["_whip_ip"] = total_pit_ip
-
-                return totals
-
-            out_deltas = _proj_to_stat_deltas(your_evals)
-            in_deltas  = _proj_to_stat_deltas(their_evals)
-
-            standings_ctx = summarize_trade_context(
-                _SC_MY_TEAM, out_deltas, in_deltas, snap,
-                projection_mode=proj_mode,
-            )
-
-            # Other-team standings context (inverse of your deltas)
-            if other_team:
-                other_standings_ctx = summarize_trade_context(
-                    other_team,
-                    in_deltas,   # they lose what you receive
-                    out_deltas,  # they gain what you send
-                    snap,
-                    projection_mode=proj_mode,
-                )
-    except Exception:
-        pass
-
     return {
         "your_side":               your_evals,
         "their_side":              their_evals,
@@ -1996,8 +1640,6 @@ def evaluate_trade(
         "partner_replacement_fills": partner_fills,
         "cat_leverage":            cat_leverage,
         "warnings":                warns,
-        "standings_context":       standings_ctx,
-        "other_standings_context": other_standings_ctx,
         "other_team":              other_team,
         "projection_mode":         proj_mode,
     }
@@ -2055,16 +1697,6 @@ def print_trade_result(trade: dict) -> None:
         print(f"  Standings impact ({trade['other_team']}): {pm:+.1f} projected roto pts")
 
     print(f"  Verdict:         {trade['verdict']}")
-
-    ctx = trade.get("standings_context")
-    if ctx is not None:
-        try:
-            from standings_context import format_standings_context
-            ctx_lines = format_standings_context(ctx)
-            for line in ctx_lines:
-                print(line)
-        except Exception:
-            pass
 
     if trade.get("projection_mode") == "ros":
         print()

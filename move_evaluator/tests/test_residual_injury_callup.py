@@ -5,10 +5,8 @@ Tests for the July 2026 methodology fixes:
   league-average durability; pa_confidence now applies only a RESIDUAL
   discount for risk beyond the league baseline, capped at ~10%.
 
-  DEFECT 8 — Call-up misdetection. evaluator._is_prospect_callup requires
-  BOTH market interest (NFBC ADP < 300) AND the absence of an established
-  MLB track record (low YTD PA/IP, age <= 26 when known), instead of the
-  old ADP-only rule.
+(The call-up detector these tests once covered fed the FAAB bid forecast,
+retired after the 2026 audit.)
 """
 
 import sys
@@ -127,78 +125,3 @@ class TestResidualDiscountMultiStint:
         assert _injury_discount_fallback(10.0) == pytest.approx(0.91)
         # Old formula for risk 7.8 was 0.78 (22%); fallback stays single-digit
         assert _injury_discount_fallback(7.8) > 0.90
-
-
-# ---------------------------------------------------------------------------
-# DEFECT 8 — call-up detection
-# ---------------------------------------------------------------------------
-
-class TestProspectCallupDetection:
-    YEAR = 1999  # synthetic cache year; never collides with real data
-
-    def _patch(self, mapping):
-        import evaluator
-        evaluator._actuals_pt_cache[self.YEAR] = mapping
-
-    def teardown_method(self, method):
-        import evaluator
-        evaluator._actuals_pt_cache.pop(self.YEAR, None)
-
-    def test_veteran_with_ytd_pa_not_callup(self):
-        from evaluator import _is_prospect_callup, _normalize_input_name
-        self._patch({
-            _normalize_input_name("Vet Hitter"): {"pa": 300.0, "ip": 0.0, "age": 31.0},
-        })
-        assert _is_prospect_callup("Vet Hitter", 150.0, year=self.YEAR) is False
-
-    def test_young_player_with_10_pa_is_callup(self):
-        from evaluator import _is_prospect_callup, _normalize_input_name
-        self._patch({
-            _normalize_input_name("Hot Prospect"): {"pa": 10.0, "ip": 0.0, "age": 22.0},
-        })
-        assert _is_prospect_callup("Hot Prospect", 150.0, year=self.YEAR) is True
-
-    def test_unlisted_player_unknown_age_is_callup(self):
-        # A true call-up has no actuals row at all (0 PA/IP) and is often
-        # absent from the IL panel index (unknown age): still a call-up.
-        from evaluator import _is_prospect_callup
-        self._patch({})
-        assert _is_prospect_callup("Zz Nonexistent Rookieface", 120.0,
-                                   year=self.YEAR) is True
-
-    def test_old_low_pt_veteran_not_callup(self):
-        # Injured/dropped veteran: low YTD volume but age > 26.
-        from evaluator import _is_prospect_callup, _normalize_input_name
-        self._patch({
-            _normalize_input_name("Old Timer"): {"pa": 40.0, "ip": 0.0, "age": 33.0},
-        })
-        assert _is_prospect_callup("Old Timer", 150.0, year=self.YEAR) is False
-
-    def test_veteran_pitcher_with_ip_not_callup(self):
-        from evaluator import _is_prospect_callup, _normalize_input_name
-        self._patch({
-            _normalize_input_name("Vet Arm"): {"pa": 0.0, "ip": 85.0, "age": 29.0},
-        })
-        assert _is_prospect_callup("Vet Arm", 200.0, year=self.YEAR) is False
-
-    def test_high_adp_never_callup(self):
-        from evaluator import _is_prospect_callup
-        self._patch({})
-        assert _is_prospect_callup("Anyone", 450.0, year=self.YEAR) is False
-        assert _is_prospect_callup("Anyone", None, year=self.YEAR) is False
-
-    def test_missing_actuals_falls_back_to_adp_rule(self):
-        # None in the cache = neither actuals file readable -> old ADP-only rule.
-        from evaluator import _is_prospect_callup
-        self._patch(None)
-        assert _is_prospect_callup("Somebody", 150.0, year=self.YEAR) is True
-        assert _is_prospect_callup("Somebody", 350.0, year=self.YEAR) is False
-
-    def test_real_actuals_loader_reads_disk(self):
-        # Integration: the 2026 actuals exist in this repo; the loader must
-        # return a populated mapping with pa/ip/age keys.
-        from evaluator import _load_current_actuals_pt
-        pt = _load_current_actuals_pt(2026)
-        assert pt is not None and len(pt) > 100
-        sample = next(iter(pt.values()))
-        assert set(sample.keys()) == {"pa", "ip", "age"}

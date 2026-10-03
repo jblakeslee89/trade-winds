@@ -35,8 +35,8 @@ from league_config import current_year
 _MOVE_EVAL_DIR = Path(__file__).parent.parent.parent / "move_evaluator"
 
 # Plain-English key for every model number this tab shows.
-# Thresholds quoted from move_evaluator source (evaluator.py, pa_confidence.py,
-# injury_model.py, faab_forecast.py, bid_model.py); update both together.
+# Thresholds quoted from move_evaluator source (evaluator.py, move_value.py,
+# injury_model.py); update both together.
 _MOVES_EXPLAINER = """\
 • SGP (standings gain points): how much a player moves you across the 10 roto categories. About 1.0 SGP is roughly one standings point.
 
@@ -59,7 +59,7 @@ _MOVES_EXPLAINER = """\
 
 
 # ---------------------------------------------------------------------------
-# Module-level formatting helpers (mirrors app_eval.py)
+# Module-level formatting helpers
 # ---------------------------------------------------------------------------
 
 def _color_ev(verdict: str) -> str:
@@ -114,24 +114,6 @@ def _leverage_spans(text: str, cat_leverage: dict) -> list[tuple[int, int, int, 
 def _result_to_text(result) -> str:
     """Format an EvalResult as plain text for the pickup output box."""
     lines = list(result.summary_lines)
-
-    # "Bid to win" guidance from the clearing-price p90: the level that
-    # would have beaten roughly 90% of past markets for players like this.
-    fc = getattr(result, "faab_forecast", None)
-    if fc is not None and getattr(fc, "clearing_p90", 0.0):
-        guidance = f"  Bid to win (~90% of past markets): {fc.clearing_p90:.0f}u"
-        if fc.confidence == "Low":
-            import re
-            m = re.search(
-                r"elite call-up:.*?treat the range as a floor",
-                fc.reasoning or "",
-            )
-            if m:
-                guidance += f"  [{m.group(0)}]"
-        for i, ln in enumerate(lines):
-            if ln.lstrip().startswith("Market bid forecast"):
-                lines.insert(i + 1, guidance)
-                break
 
     if result.warnings:
         lines.append("")
@@ -245,30 +227,6 @@ def _trade_result_to_text(
             lines.append(f"  P(1st): {b.get('p_first')} -> {a.get('p_first')}")
     lines.extend(_marginal_lines(trade))
     lines.append(f"Verdict:         {trade['verdict']}")
-
-    # ── Your standings context ────────────────────────────────────────
-    ctx = trade.get("standings_context")
-    if ctx is not None:
-        try:
-            _ensure_move_eval_path()
-            from standings_context import format_standings_context
-            lines.extend(format_standings_context(ctx))
-        except Exception:
-            pass
-
-    # ── Other team's standings context (ripple effect) ────────────────
-    other_ctx   = trade.get("other_standings_context")
-    other_team  = trade.get("other_team")
-    if other_ctx is not None and other_team:
-        try:
-            _ensure_move_eval_path()
-            from standings_context import format_standings_context
-            lines.append("")
-            lines.append(f"  ── {other_team} standings impact ──")
-            for line in format_standings_context(other_ctx):
-                lines.append(line)
-        except Exception:
-            pass
 
     # ── Chained drops ────────────────────────────────────────────────
     if drop_results:
@@ -1330,16 +1288,6 @@ def _three_team_trade_to_text(
     lines.append(f"Net unit delta:  {sign}{result['unit_value_delta']:.1f} units")
     lines.extend(_marginal_lines(result))
     lines.append(f"Verdict:         {result['verdict']}")
-
-    # Standings context
-    ctx = result.get("standings_context")
-    if ctx is not None:
-        try:
-            _ensure_move_eval_path()
-            from standings_context import format_standings_context
-            lines.extend(format_standings_context(ctx))
-        except Exception:
-            pass
 
     if result.get("projection_mode") == "ros":
         lines.append("")

@@ -25,11 +25,12 @@ Feature set (compact and honest at n ~ 1,200):
 
 Deliberately EXCLUDED:
   - team one-hots: teams matter for WHO wins, not what it clears at
-    (bid_model.py keeps them for the per-team model)
   - nfbc_ownership: present on 0 of ~1,200 historical rows
   - is_call_up: historical rows carry no call-up label, so the flag
-    cannot be learned; call-up context is shown via comps in
-    faab_forecast.py instead
+    cannot be learned
+
+Since the 2026 audit this model is used only by the frozen ABM wire bots;
+the move screen shows move_value.bid_reference instead.
 
 Evaluation: season-grouped CV (GroupKFold by year) reporting pinball
 loss per quantile and empirical coverage (fraction of held-out winning

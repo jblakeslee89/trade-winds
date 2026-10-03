@@ -25,7 +25,7 @@ scoring API keeps working when the real-outcome artifact has not been
 trained on this machine. The synthetic-label formula is a known defect;
 prefer the real-outcome basis.
 
-Public API (consumed by evaluator.py, draft_values.py, bid_model.py):
+Public API (consumed by evaluator.py, draft_values.py, season_forecast.py):
   InjuryRiskModel.load(), .score(...) -> (risk_score 0-10, label)
   score_from_il_summary(...)          -> (risk_score, label, il_stints)
   il_probability(...)                 -> {"p_event_ros", "missed_frac_dist",

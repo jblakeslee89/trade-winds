@@ -1,9 +1,9 @@
-"""Tests for clearing_price.py and its faab_forecast/bid_model consumers.
+"""Tests for clearing_price.py (used by the frozen ABM wire bots).
 
 Covers:
   (a) quantile monotonicity (p25 <= p50 <= p90) across a feature grid
   (b) heuristic fallback engine when training data is absent
-  (c) faab_forecast range consistency with the quantile model
+
   (d) season-grouped CV coverage within sanity bands on real data
   (e) per-team bid rescale consistency with the clearing p50
 """
@@ -111,60 +111,6 @@ def test_trained_engine_reports_quantile_gbm(real_model):
 
 
 # ---------------------------------------------------------------------------
-# (c) faab_forecast range consistency with the quantile model
-# ---------------------------------------------------------------------------
-
-FORECAST_CASES = [
-    dict(player_name="Generic SP Streamer", unit_value=4.0, nfbc_adp=450.0,
-         position="SP", is_call_up=False, is_closer=False, month=7, week=14),
-    dict(player_name="Elite Closer", unit_value=12.0, nfbc_adp=120.0,
-         position="RP", is_call_up=False, is_closer=True, month=7, week=14),
-    dict(player_name="Hyped Prospect", unit_value=8.0, nfbc_adp=188.0,
-         position="SS", is_call_up=True, is_closer=False, month=7, week=14),
-    dict(player_name="No Signal Guy", unit_value=0.0, nfbc_adp=None,
-         position="", is_call_up=False, is_closer=False, month=5, week=6),
-]
-
-
-def test_faab_forecast_brackets_headline():
-    """p25/p90 (the reported range) must bracket the projected bid."""
-    from faab_forecast import faab_forecast
-    for kw in FORECAST_CASES:
-        fc = faab_forecast(**kw)
-        assert fc.bid_range_low <= fc.projected_bid <= fc.bid_range_high, (
-            f"{kw['player_name']}: range {fc.bid_range_low}-{fc.bid_range_high} "
-            f"does not bracket headline {fc.projected_bid}"
-        )
-        # Clearing quantiles are exposed and monotone
-        assert fc.clearing_p25 <= fc.clearing_p50 <= fc.clearing_p90
-        # Headline is the clearing median (rounded)
-        assert fc.projected_bid == round(fc.clearing_p50)
-        assert fc.engine in ("quantile_gbm", "heuristic")
-
-
-def test_faab_forecast_preserves_consumer_fields():
-    """evaluator.py reads these fields; they must survive the redesign."""
-    from faab_forecast import faab_forecast
-    fc = faab_forecast(**FORECAST_CASES[2])
-    for attr in ("projected_bid", "bid_range_low", "bid_range_high", "confidence",
-                 "pct_of_budget", "nfbc_adp", "unit_value", "demand_score",
-                 "value_score", "comps", "reasoning"):
-        assert hasattr(fc, attr), f"FAABForecast lost field {attr}"
-    assert fc.confidence in ("High", "Moderate", "Low")
-    for c in fc.comps:
-        assert hasattr(c, "player") and hasattr(c, "units_bid")
-
-
-def test_comps_are_context_only_for_scrubs():
-    """A no-demand streamer should not be shown 90-unit elite comps."""
-    from faab_forecast import faab_forecast
-    fc = faab_forecast(player_name="Waiver Fodder", unit_value=1.0, nfbc_adp=None,
-                       position="SP", is_call_up=False, is_closer=False,
-                       month=6, week=10)
-    assert fc.comps == []
-
-
-# ---------------------------------------------------------------------------
 # (d) CV coverage sanity bands on real data
 # ---------------------------------------------------------------------------
 
@@ -184,59 +130,3 @@ def test_cv_coverage_within_sanity_bands(real_model):
 def test_prediction_returns_coverage_dict(real_model):
     out = real_model.predict(nfbc_adp=50.0, position_tier="OF", week=12)
     assert "coverage" in out and "p90" in out["coverage"]
-
-
-# ---------------------------------------------------------------------------
-# (e) Per-team bids rescaled to the clearing price
-# ---------------------------------------------------------------------------
-
-def test_predict_all_teams_max_matches_clearing_p50(real_model):
-    from bid_model import get_bid_model
-    bm = get_bid_model()
-    if bm.model is None:
-        pytest.skip("No trained per-team bid model on disk")
-
-    teams = [{"team": t, "units_remaining": 80} for t in bm.teams[:4]]
-    pf = {"nfbc_adp": 188.0, "position_tier": "MI", "is_closer": 0,
-          "month": 7, "week": 14, "unit_value_estimate": 8.0}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        det = bm.predict_all_teams_detailed(teams, pf)
-
-    clearing = det["clearing"]
-    assert clearing is not None
-    bids = [i["predicted_bid"] for i in det["teams"].values()]
-    # Max across (uncapped-by-budget) teams should sit at the clearing p50
-    assert max(bids) == pytest.approx(min(max(clearing["p50"], 1.0), 80.0), abs=0.01)
-
-    # Flat API returns the same numbers with the legacy shape
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        flat = bm.predict_all_teams(teams, pf)
-    assert set(flat) == set(det["teams"])
-    for t in flat:
-        assert flat[t] == pytest.approx(det["teams"][t]["predicted_bid"])
-
-
-def test_predict_all_teams_flags_broke_teams(real_model):
-    from bid_model import get_bid_model
-    bm = get_bid_model()
-    if bm.model is None:
-        pytest.skip("No trained per-team bid model on disk")
-
-    teams = [
-        {"team": bm.teams[0], "units_remaining": 80},
-        {"team": bm.teams[1], "units_remaining": 1},
-    ]
-    pf = {"nfbc_adp": 50.0, "position_tier": "OF", "is_closer": 0,
-          "month": 8, "week": 20, "unit_value_estimate": 20.0}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        det = bm.predict_all_teams_detailed(teams, pf)
-    p50 = det["clearing"]["p50"]
-    rich = det["teams"][bm.teams[0]]
-    broke = det["teams"][bm.teams[1]]
-    assert rich["can_afford_p50"] == (80 >= p50)
-    assert broke["can_afford_p50"] == (1 >= p50)
-    # Budget cap still enforced after rescale
-    assert broke["predicted_bid"] <= 1.0

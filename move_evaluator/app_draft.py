@@ -31,7 +31,7 @@ from league_config import current_year, get_league_config
 DRAFT_YEAR = current_year()
 
 # ---------------------------------------------------------------------------
-# Style constants (shared with app_eval.py aesthetic)
+# Style constants
 # ---------------------------------------------------------------------------
 
 BG          = "#1e2230"

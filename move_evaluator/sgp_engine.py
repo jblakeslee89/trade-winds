@@ -678,7 +678,7 @@ def invalidate_rate_baseline_cache() -> None:
 
     Call this after refreshing projection data (e.g., after importing new
     Fangraphs CSVs) to ensure ERA/WHIP/AVG rate baselines reflect the latest
-    projections. Mirrors invalidate_bid_model_cache() in bid_model.py.
+    projections.
     """
     global _rate_baseline_cache
     _rate_baseline_cache = {}
