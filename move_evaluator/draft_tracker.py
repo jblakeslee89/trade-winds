@@ -5,18 +5,32 @@ Tracks all 12 teams' picks, budgets, roster composition, and best-available
 players during the live revolving auction. Pure data layer with no UI code.
 
 State is persisted to data/draft_log/draft_{year}.json on every pick so
-the app can be closed and reopened without losing progress.
+the app can be closed and reopened without losing progress. Saves are atomic
+(temp file then rename) and the previous state is kept as draft_{year}.json.bak.
+
+Recording the full auction (the 2026 log captured 12 of 276 picks):
+  - one non-bidding recorder enters every lot as it closes;
+  - progress() shows "X of 276 recorded"; reconcile() lists any team not at
+    23 players or over budget and any pick for a team not in this year's
+    league_config, to check against the commissioner's sheet before the room
+    breaks up;
+  - export_csv() writes data/draft_log/draft_{year}.csv (position, team,
+    price, player_name, side), the file price calibration reads.
 """
 
 from __future__ import annotations
 
+import csv
 import json
+import os
+import shutil
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
+from league_config import current_year, fantasy_teams, get_league_config
 from projections import _normalize_input_name
 
 BASE_DIR = Path(__file__).parent
@@ -24,29 +38,14 @@ DRAFT_LOG_DIR = BASE_DIR / "data" / "draft_log"
 DRAFT_LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
-# AYRL team names (2026)
+# AYRL teams and roster requirements (Section 6 of bylaws)
 # ---------------------------------------------------------------------------
+# Team names and the auction budget come from league_config for the current
+# season, so the tracker needs no edit at rollover.
 
-AYRL_TEAMS: list[str] = [
-    "Big Reds Roids",
-    "Bombers",
-    "Boulders",
-    "Gems",
-    "Globetrotters",
-    "Hanover Shoes",
-    "Lancers",
-    "Legacy",
-    "OGs",
-    "Stompers",
-    "Trade Winds",
-    "Yankees",
-]
+AYRL_TEAMS: list[str] = list(fantasy_teams(current_year()))
 
-# ---------------------------------------------------------------------------
-# AYRL roster requirements (Section 6 of bylaws)
-# ---------------------------------------------------------------------------
-
-DRAFT_BUDGET = 260
+DRAFT_BUDGET = get_league_config(current_year()).draft_budget
 ROSTER_SIZE = 23
 MIN_BID = 1
 
@@ -219,7 +218,7 @@ class DraftTracker:
     Live auction state manager.
 
     Usage:
-        tracker = DraftTracker(year=2026, values_df=compute_draft_values())
+        tracker = DraftTracker(values_df=compute_draft_values())
         tracker.draft_player("Aaron Judge", "Trade Winds", 38)
         best = tracker.get_best_available(position="OF", limit=10)
         tracker.save_state()
@@ -227,16 +226,18 @@ class DraftTracker:
 
     def __init__(
         self,
-        year: int = 2026,
+        year: Optional[int] = None,
         values_df: Optional[pd.DataFrame] = None,
         teams: Optional[list[str]] = None,
+        log_dir: Optional[Path] = None,
     ):
-        self.year = year
+        self.year = year or current_year()
+        self.log_dir = Path(log_dir) if log_dir else DRAFT_LOG_DIR
         self.teams: dict[str, TeamState] = {}
         self.picks: list[DraftPick] = []
 
         # Initialize teams
-        team_names = teams or AYRL_TEAMS
+        team_names = teams or list(fantasy_teams(self.year))
         for name in team_names:
             self.teams[name] = TeamState(name=name)
 
@@ -519,16 +520,68 @@ class DraftTracker:
     # Persistence
     # ------------------------------------------------------------------
 
+    @property
+    def state_path(self) -> Path:
+        return self.log_dir / f"draft_{self.year}.json"
+
     def save_state(self) -> Path:
-        """Save current state to JSON."""
-        path = DRAFT_LOG_DIR / f"draft_{self.year}.json"
+        """Save current state to JSON atomically, keeping one backup."""
+        path = self.state_path
+        path.parent.mkdir(parents=True, exist_ok=True)
         data = {
             "year": self.year,
             "picks": [p.to_dict() for p in self.picks],
             "teams": {name: ts.to_dict() for name, ts in self.teams.items()},
         }
-        with open(path, "w") as f:
+        tmp = path.with_suffix(".json.tmp")
+        with open(tmp, "w") as f:
             json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists():
+            shutil.copy2(path, path.with_suffix(".json.bak"))
+        os.replace(tmp, path)
+        return path
+
+    # ------------------------------------------------------------------
+    # Recording completeness
+    # ------------------------------------------------------------------
+
+    @property
+    def total_slots(self) -> int:
+        return ROSTER_SIZE * len(self.teams)
+
+    def progress(self) -> str:
+        """Short progress line, e.g. '137 of 276 recorded'."""
+        return f"{self.pick_count} of {self.total_slots} recorded"
+
+    def reconcile(self) -> list[str]:
+        """Problems to resolve against the commissioner's sheet (empty = clean)."""
+        problems: list[str] = []
+        for name, ts in self.teams.items():
+            spent = DRAFT_BUDGET - ts.budget_remaining
+            if ts.spots_filled != ROSTER_SIZE:
+                problems.append(f"{name}: {ts.spots_filled} of {ROSTER_SIZE} players recorded")
+            if spent > DRAFT_BUDGET:
+                problems.append(f"{name}: spent ${spent}, over the ${DRAFT_BUDGET} budget")
+        unknown = sorted({p.team for p in self.picks if p.team not in self.teams})
+        for team in unknown:
+            problems.append(f"Picks recorded for '{team}', which is not a {self.year} team")
+        unvalued = [p.player_name for p in self.picks if not p.position]
+        if unvalued:
+            problems.append(f"{len(unvalued)} picks not matched to the value list "
+                            f"(check spelling): {', '.join(unvalued[:8])}")
+        return problems
+
+    def export_csv(self, path: Optional[Path] = None) -> Path:
+        """Write draft_{year}.csv: position, team, price, player_name, side."""
+        path = Path(path) if path else self.log_dir / f"draft_{self.year}.csv"
+        with open(path, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["position", "team", "price", "player_name", "side"])
+            for p in self.picks:
+                pos = "P" if p.side == "pitching" else _primary_pos(p.position) or p.position
+                w.writerow([pos, p.team, p.price, p.player_name, p.side])
         return path
 
     def load_state(self) -> bool:
@@ -537,7 +590,7 @@ class DraftTracker:
 
         Replays picks from the saved data to reconstruct full state.
         """
-        path = DRAFT_LOG_DIR / f"draft_{self.year}.json"
+        path = self.state_path
         if not path.exists():
             return False
 
@@ -869,7 +922,11 @@ def _assign_roto_points(
 if __name__ == "__main__":
     print("=== Draft Tracker Smoke Test ===\n")
 
-    tracker = DraftTracker(year=2026)
+    # Use a throwaway folder: an earlier version of this smoke test wrote to
+    # and then reset the real draft_2026.json.
+    import tempfile
+    _tmp = Path(tempfile.mkdtemp())
+    tracker = DraftTracker(log_dir=_tmp)
 
     # Simulate a few picks
     tracker.draft_player("Aaron Judge", "Trade Winds", 38)
@@ -891,10 +948,10 @@ if __name__ == "__main__":
 
     # Test load/save cycle
     tracker.save_state()
-    tracker2 = DraftTracker(year=2026)
+    tracker2 = DraftTracker(log_dir=_tmp)
     loaded = tracker2.load_state()
     print(f"\nLoaded from disk: {loaded}, picks: {tracker2.pick_count}")
 
     # Reset for clean state
     tracker.reset()
-    print(f"After reset: {tracker.pick_count} picks")
+    print(f"After reset: {tracker.pick_count} picks  ({tracker.progress()})")

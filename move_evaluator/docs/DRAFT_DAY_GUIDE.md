@@ -6,33 +6,40 @@ A quick-reference guide for the Trade Winds draft tool. Covers every button, col
 
 ## 1. Quick Start
 
-Double-click the **Trade Winds Dashboard** icon on your desktop (or the **AYRL Draft Tracker** shortcut if you set one up). The app loads projections in the background (takes a few seconds). Navigate to the **Draft Tool** tab in the left sidebar. When the status bar says "Ready," you're set.
-
-If you have a GitHub connection, the app automatically pulls the latest updates on launch. No manual steps needed.
+Double-click the **AYRL Draft Tracker** icon on your desktop (created by `setup_shortcut.py`; it runs `move_evaluator/app_draft.py`). The app loads projections in the background, which takes a few seconds. When the status bar says "Ready," you're set.
 
 If launching from the command line instead:
 
 ```bash
-cd "Trade Winds"
-python3 dashboard/main.py
+cd "Trade Winds/move_evaluator"
+python3 app_draft.py
 ```
 
-The app auto-saves every pick to a JSON file (`data/draft_log/draft_2026.json`). If the app crashes or you close it, reopen it and your picks will reload automatically.
+The app saves every pick to `data/draft_log/draft_<year>.json` the moment you record it, and keeps the previous version as `draft_<year>.json.bak`. If the app crashes or you close it, reopen it and your picks reload automatically. The year comes from the season settings, so in 2027 it is `draft_2027.json`.
 
 ---
 
-## 2. The Three Tabs
+## 2. The Layout
 
-The Draft Tool lives inside the Trade Winds Dashboard. The dashboard sidebar has six tabs; the Draft Tool is one of them. Within the Draft Tool tab:
+The window has a top bar and three tabs.
 
-| Section | Purpose |
+| Area | Purpose |
 |---------|---------|
-| **Best Available** (main area) | The ranked player list with all columns, position filters, search, and sort controls. |
-| **Bid Recorder** (bottom left) | Draft input form: select a player, enter the winning team and price, click Draft. |
-| **Budget Tracker** (bottom center) | 13-team grid showing each team's spent/remaining dollars and pick count. |
-| **Draft Log** (right panel) | Running list of all picks with pick number, player, team, bid, unit value, and +/- diff. |
+| **Top bar** | The pick counter ("137 of 276 recorded"), inflation, status, and the Refresh Projections, Export Cheat Sheet, Check & Export Log and Reset Draft buttons. |
+| **Draft Board tab** | The ranked Best Available list on the left; the draft input form, team budgets and the running draft log on the right. |
+| **My Team tab** | The Trade Winds roster, what you paid against value, and projected team totals. |
+| **Standings Forecast tab** | Projected roto standings for all 12 teams from who has drafted whom so far. |
 
-The **Standings Forecast** tab is a separate tab in the dashboard sidebar. It shows projected roto standings for all 12 teams based on who has drafted whom so far.
+---
+
+## 2a. Record Every Pick
+
+In 2026 only 12 of the 276 auction picks were recorded, and five of those carried the wrong team. Without the full price list there is no way to tune the tool to how this room bids. So:
+
+1. **Assign one recorder who is not bidding.** They enter every lot, for every team, as it closes. The commissioner's sheet is the paper backup.
+2. **Watch the counter.** The top bar shows "X of 276 recorded." It should climb with every lot.
+3. **The app blocks impossible entries.** It refuses a price that would leave a team unable to fill its roster at $1 a slot, and a 24th player.
+4. **Before the room breaks up, click Check & Export Log.** It lists any team that isn't at 23 players or is over $260, any pick for a team that isn't in this year's league, and any name that didn't match the value list. Fix those against the commissioner's sheet. It also writes `draft_<year>.csv`, the file next year's price calibration reads.
 
 ---
 
@@ -42,13 +49,13 @@ Each row in the Best Available list represents one undrafted player. Here is wha
 
 | Column | What It Shows |
 |--------|---------------|
-| **Player** | Name, preceded by a consensus grade in brackets (e.g., `[A] Juan Soto`, `[C+] Corbin Carroll`). |
+| **Player** | Name, preceded by a consensus grade in brackets (e.g., `[A] Juan Soto`, `[C+] Corbin Carroll`). The grade shows how much the projection systems agree; it does not change any dollar figure. |
 | **Role** | Special status flags. `IL` = currently on the injured list. `CL` = team's closer. `CL2` = first in line if the closer loses the job. `CL3` = second in line. `SLP` = closer sleeper. `ILS` = IL stash closer. An asterisk (`CL*`) means a committee situation. Multiple flags can appear together (e.g., `IL CL`). |
 | **Pos** | Fielding position (C, 1B, 2B, SS, 3B, OF, DH, SP, RP). |
 | **Team** | MLB team abbreviation. |
-| **$Val** | What the player is worth to your team in auction dollars. This is the fair-value price in a perfectly rational auction, based on SGP, scarcity, and the volatility discount. Calibrated to AYRL's specific category tightness and eligible-team universe. |
-| **Mkt $** | What the player would cost in a generic 12-team roto league using consensus SGP denominators (not AYRL-specific). Useful as a comparison point: if $Val is higher than Mkt $, AYRL's category weights or scarcity make this player more valuable here than elsewhere. If lower, the player's value is being discounted by AYRL-specific volatility or position depth. |
-| **$Fcst** | What the player is likely to cost at the AYRL auction, calibrated from past AYRL draft prices. This adjusts in real time for inflation as the draft progresses. |
+| **$Val** | Your bid ceiling: what the player is worth in auction dollars, from SGP calibrated to AYRL's standings and eligible teams. Two adjustments from the 2026 audit are built in. Values are pulled 25% of the way toward the average, because in 2026 stars returned about half their value and cheap players more than theirs. Projected saves count at two-thirds, because closers lose the job so often. |
+| **Mkt $** | The national market's view: NFBC average draft position turned into AYRL dollars. If $Val is well above Mkt $, AYRL's categories value this player more than a typical league does. In 2026 the tool and the market never differed by more than about $4, and neither predicted results better than the other. |
+| **$Fcst** | What the room will probably pay. In the 2025 auction the top 30 hitters went for about 23% over value, hitters ranked 31-60 about 6% over, hitters ranked 61-100 about 17% under, and pitchers at value. $Fcst applies those patterns, and adjusts during the draft for inflation and, after 15 picks, for this room's actual prices. |
 | **Stat columns** | The five projected roto stats for that player. For hitters: HR, R, RBI, SB, AVG. For pitchers: W, K, SV, ERA, WHIP. Column headers update automatically based on what you're viewing. |
 | **SGP** | Total Standings Gain Points across all 10 categories. Higher is better. |
 
@@ -177,7 +184,7 @@ Refreshing does not lose any draft picks. Your recorded picks stay intact.
 
 ## 10. Exporting the Cheat Sheet
 
-Click **Export Cheat Sheet** (top right). This creates an Excel file (`cheat_sheet_2026.xlsx`) in the `data/draft_log/` folder and opens Finder to show you the file.
+Click **Export Cheat Sheet** (top right). This creates an Excel file (`cheat_sheet_<year>.xlsx`) in the `data/draft_log/` folder and opens Finder to show you the file. The "IL risk" column is each player's chance of an injured-list stint this season (Low under 35%, Moderate 35-50%, High over 50%), from real MLB injury history.
 
 The cheat sheet contains the full Best Available list with all columns, sorted by dollar value. Print it or keep it open on a second screen as a reference during the draft.
 
@@ -195,9 +202,14 @@ Use this for practice drafts before the real thing. The JSON save file is also c
 
 ### $Val vs. $Fcst: when to use which
 
-- **$Val** answers: "Is this player worth bidding on?" If the current bid is below $Val, the player is still a good deal for you.
-- **$Fcst** answers: "What will the room probably pay?" Use this to anticipate when to stop bidding if you're in a bidding war.
-- The gap between them is where edges live. A player with $Val $28 and $Fcst $22 is someone the league tends to underprice. You can bid confidently up to $28 knowing competitors will likely drop out around $22.
+- **$Val** answers: "What is the most I should pay?" Stop at $Val.
+- **$Fcst** answers: "What will the room probably pay?"
+- **When $Fcst is above $Val, let someone else pay.** This is most of the top 30 hitters. In 2026 the six $40+ buys (Ohtani, Witt, Judge, Soto, J. Rodriguez, Tucker) returned between $3 and $28 of value. That is the winner's curse: in a twelve-team room the winning bid usually belongs to whoever overestimated the player.
+- **When $Fcst is below $Val, that's your edge.** Hitters ranked roughly 61 to 100 sold for about 83% of value in 2025. Bid confidently up to $Val.
+
+### Pitching
+
+Keep pitching spending modest. In 2026 the tool's pitcher rankings barely predicted who finished well, and a third of all pitcher value came from players nobody drafted. Saves were the cheapest category to buy in season: only 37% of MLB saves went to Opening Day closers.
 
 ### How to use the grades
 
@@ -225,11 +237,11 @@ Watch the inflation number. If the room has been overpaying all day, $1-5 player
 | Problem | Fix |
 |---------|-----|
 | **No players showing in Best Available** | Projections failed to load. Check the status bar for an error message. You likely need to import Fangraphs CSVs first (use the Data Refresh tab in the main dashboard). |
-| **App won't start** | Make sure Python 3.11+ is installed. Run `python3 dashboard/main.py` from the Trade Winds directory to see the error message. |
+| **App won't start** | Make sure Python 3.11+ is installed. Run `python3 app_draft.py` from the `move_evaluator` folder to see the error message. |
 | **Player name not found when drafting** | The name must match projections. Try the search bar to find the exact spelling. Double-clicking from the list avoids typos entirely. |
 | **Wrong pick recorded** | Click Undo immediately. Re-enter the correct information. |
 | **Inflation seems wrong** | Inflation is based on all recorded picks. If you missed recording a few picks, the calculation will be off. Record every pick for accurate tracking. |
-| **$Fcst column shows same values as $Val** | No historical draft data is available for calibration. The app falls back to $Val when it cannot find past draft CSVs in `data/draft_log/`. |
+| **$Fcst looks high for stars** | That is intended: it is the room's likely price, which runs above value for the top 30 hitters. |
 | **Closer roles not showing** | Closer Monkey data requires an internet connection. If the Role column is empty for relievers, the fetch may have failed silently. Click Refresh Projections to retry. |
 | **App froze during loading** | The background thread is still fetching data (projections, IL list, closer roles). Wait 10-15 seconds. If it stays frozen, force-quit and relaunch. |
 
@@ -270,11 +282,11 @@ In Terminal, paste this:
 ```
 python3 ~/Desktop/trade-winds/move_evaluator/setup_shortcut.py
 ```
-This creates a **Trade Winds Dashboard** icon on your Desktop. Double-click it to launch the app. Every time you open it, it automatically pulls the latest updates from John. Navigate to the Draft Tool tab in the left sidebar to access the draft rankings.
+This creates an **AYRL Draft Tracker** icon on your Desktop. Double-click it to launch the draft app.
 
 ### Step 5: Verify it works
 
-Double-click the new icon. Wait a few seconds for the dashboard to load. Click "Draft Tool" in the sidebar. When the status bar says "Ready" and you see players in the table, you're done.
+Double-click the new icon. When the status bar says "Ready" and you see players in the table, you're done.
 
 ### If projections are missing
 
@@ -292,3 +304,5 @@ Before the draft starts:
 2. Double-click the AYRL Draft Tracker icon. Wait for "Ready."
 3. Click "Refresh Projections" to pull the latest IL status and closer data.
 4. Optional: click "Export Cheat Sheet" and print it as a backup in case the laptop dies.
+5. Confirm who is recording, and that the counter reads "0 of 276 recorded" (or click Reset Draft if a practice draft is still loaded).
+6. When the auction ends, click "Check & Export Log" and resolve anything it lists before people leave.

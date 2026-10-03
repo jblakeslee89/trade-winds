@@ -26,6 +26,9 @@ from draft_tracker import (
     ROSTER_SIZE,
 )
 from projections import _normalize_input_name
+from league_config import current_year, get_league_config
+
+DRAFT_YEAR = current_year()
 
 # ---------------------------------------------------------------------------
 # Style constants (shared with app_eval.py aesthetic)
@@ -60,7 +63,7 @@ class DraftApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
 
-        self.title("AYRL 2026 Draft Tracker")
+        self.title(f"AYRL {DRAFT_YEAR} Draft Tracker")
         self.configure(bg=BG)
         self.geometry("1280x820")
         self.minsize(1100, 700)
@@ -92,7 +95,7 @@ class DraftApp(tk.Tk):
         def worker():
             try:
                 from draft_values import compute_draft_values
-                values_df = compute_draft_values(year=2026)
+                values_df = compute_draft_values(year=DRAFT_YEAR)
             except Exception as e:
                 import traceback
                 traceback.print_exc()
@@ -106,7 +109,7 @@ class DraftApp(tk.Tk):
             il_names: set[str] = set()
             try:
                 from data_fetcher import fetch_current_il_list
-                il_names = fetch_current_il_list(year=2026)
+                il_names = fetch_current_il_list(year=DRAFT_YEAR)
             except Exception:
                 pass
 
@@ -115,12 +118,12 @@ class DraftApp(tk.Tk):
             try:
                 from closer_monkey import get_all_closer_roles
                 from league_config import get_league_config
-                eligible = get_league_config(2026).eligible_mlb_teams
+                eligible = get_league_config(DRAFT_YEAR).eligible_mlb_teams
                 closer_roles = get_all_closer_roles(eligible_teams=eligible)
             except Exception:
                 pass
 
-            tracker = DraftTracker(year=2026, values_df=values_df)
+            tracker = DraftTracker(year=DRAFT_YEAR, values_df=values_df)
             tracker.load_state()  # load any saved picks
 
             # Pass everything to the main thread for assignment
@@ -161,8 +164,12 @@ class DraftApp(tk.Tk):
         top.pack(fill="x", padx=12, pady=(10, 4))
 
         tk.Label(
-            top, text="AYRL 2026 Draft", font=FONT_TITLE, bg=BG, fg=ACCENT,
+            top, text=f"AYRL {DRAFT_YEAR} Draft", font=FONT_TITLE, bg=BG, fg=ACCENT,
         ).pack(side="left")
+
+        # Recording progress: every lot must be entered (the 2026 log caught 12 of 276).
+        self._progress_lbl = tk.Label(top, text="", font=FONT_BODY, bg=BG, fg=FG)
+        self._progress_lbl.pack(side="left", padx=(16, 0))
 
         btn_frame = tk.Frame(top, bg=BG)
         btn_frame.pack(side="right")
@@ -183,6 +190,12 @@ class DraftApp(tk.Tk):
             btn_frame, text="Export Cheat Sheet",
             style="Export.TButton",
             command=self._export_cheat_sheet,
+        ).pack(side="left", padx=4)
+
+        ttk.Button(
+            btn_frame, text="Check & Export Log",
+            style="Export.TButton",
+            command=self._check_and_export,
         ).pack(side="left", padx=4)
 
         ttk.Button(
@@ -640,6 +653,8 @@ class DraftApp(tk.Tk):
     # ------------------------------------------------------------------
 
     def _refresh_all(self) -> None:
+        if self._tracker:
+            self._progress_lbl.config(text=self._tracker.progress())
         self._refresh_available()
         self._refresh_budgets()
         self._refresh_log()
@@ -1191,7 +1206,7 @@ class DraftApp(tk.Tk):
 
             try:
                 from draft_values import compute_draft_values
-                new_values = compute_draft_values(year=2026)
+                new_values = compute_draft_values(year=DRAFT_YEAR)
             except Exception as e:
                 self.after(0, lambda: self._set_status(f"Refresh failed: {e}"))
                 return
@@ -1201,14 +1216,14 @@ class DraftApp(tk.Tk):
             closer_roles = self._closer_roles
             try:
                 from data_fetcher import fetch_current_il_list
-                il_names = fetch_current_il_list(year=2026)
+                il_names = fetch_current_il_list(year=DRAFT_YEAR)
             except Exception:
                 pass
             try:
                 from closer_monkey import get_all_closer_roles, invalidate_closer_cache
                 from league_config import get_league_config
                 invalidate_closer_cache()
-                eligible = get_league_config(2026).eligible_mlb_teams
+                eligible = get_league_config(DRAFT_YEAR).eligible_mlb_teams
                 closer_roles = get_all_closer_roles(eligible_teams=eligible)
             except Exception:
                 pass
@@ -1244,10 +1259,32 @@ class DraftApp(tk.Tk):
             traceback.print_exc()
             self._set_status(f"Export failed: {e}")
 
+    def _check_and_export(self) -> None:
+        """Reconcile the log (23 players and <= budget per team) and write the CSV."""
+        if not self._tracker:
+            return
+        problems = self._tracker.reconcile()
+        path = self._tracker.export_csv()
+        if problems:
+            messagebox.showwarning(
+                "Draft log needs attention",
+                f"{self._tracker.progress()}. Saved {path.name} anyway.\n\n"
+                "Resolve these against the commissioner's sheet:\n\n"
+                + "\n".join(f"- {p}" for p in problems[:20]),
+            )
+        else:
+            messagebox.showinfo(
+                "Draft log complete",
+                f"All {self._tracker.total_slots} picks recorded and every team "
+                f"is within budget.\n\nSaved {path.name}.",
+            )
+        self._set_status(f"Draft log exported: {path.name}")
+
     def _reset_draft(self) -> None:
         if not self._tracker:
             return
-        if messagebox.askyesno("Reset Draft", "Clear ALL picks and reset to $260 per team?"):
+        budget = get_league_config(DRAFT_YEAR).draft_budget
+        if messagebox.askyesno("Reset Draft", f"Clear ALL picks and reset to ${budget} per team?"):
             self._tracker.reset()
             self._set_status("Draft reset.")
             self._refresh_all()

@@ -89,6 +89,7 @@ from typing import Callable, Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from league_config import current_year
 
 _ME_DIR = Path(__file__).resolve().parent
 if str(_ME_DIR) not in sys.path:
@@ -125,10 +126,6 @@ _WHIP_SD_FLOOR = 0.025  # per-player SD of WHIP
 _IP_CV = 0.06           # playing-time noise on IP
 _LUCK_OVERDISP = 1.1    # counting stats slightly clumpier than Poisson
 
-# Approximate MLB regular-season window (provenance: season_forecast.
-# _SEASON_START/_SEASON_END).
-_SEASON_START = (3, 26)
-_SEASON_END = (9, 27)
 
 # Call-up stream: ~20% of the observed 2021-2026 league-wide add rate
 # (15.2 adds/week across data/league_history/transactions_*.json) is treated
@@ -231,19 +228,15 @@ def _strip_qualifiers(name: str) -> str:
 def _season_elapsed_fraction(year: int, today: Optional[date] = None) -> float:
     """Calendar fraction of the season already played (provenance:
     season_forecast._season_elapsed_fraction; copied — private there)."""
-    today = today or date.today()
-    start = date(year, *_SEASON_START)
-    end = date(year, *_SEASON_END)
-    total = (end - start).days
-    if total <= 0:
-        return 0.0
-    return min(max((today - start).days / total, 0.0), 1.0)
+    from league_config import season_fraction_elapsed
+    return season_fraction_elapsed(year, today)
 
 
-def sim_week_dates(today: Optional[date] = None, year: int = 2026) -> list[date]:
+def sim_week_dates(today: Optional[date] = None, year: int = current_year()) -> list[date]:
     """Monday tick dates strictly after `today` through the season end."""
+    from league_config import season_dates
     today = today or date.today()
-    end = date(year, *_SEASON_END)
+    end = season_dates(year)[1]
     d = today + timedelta(days=(7 - today.weekday()) % 7 or 7)  # next Monday
     out = []
     while d <= end:
@@ -254,7 +247,8 @@ def sim_week_dates(today: Optional[date] = None, year: int = 2026) -> list[date]
 
 def _calendar_week_of_season(d: date, year: int) -> int:
     """1-based MLB season week of a date (for the clearing-price model)."""
-    start = date(year, *_SEASON_START)
+    from league_config import season_dates
+    start = season_dates(year)[0]
     return int(np.clip((d - start).days // 7 + 1, 1, 26))
 
 
@@ -521,7 +515,7 @@ def _load_budgets(teams: list[str]) -> np.ndarray:
 
 
 def build_sim_inputs(
-    year: int = 2026,
+    year: int = current_year(),
     today: Optional[date] = None,
     n_wire: int = 150,
     syn_capacity: int = 48,

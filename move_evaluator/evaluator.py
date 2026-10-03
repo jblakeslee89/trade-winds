@@ -48,6 +48,7 @@ from sgp_engine import (
     BATTING_CATS,
     PITCHING_CATS,
 )
+from league_config import current_year
 
 # Phase 2 models (lazy-loaded on first use)
 _injury_model_cache: Optional[object] = None
@@ -308,16 +309,18 @@ def _lookup_nfbc(player_name: str, adp_df: pd.DataFrame) -> tuple[Optional[float
     return adp, own
 
 
-def _load_batting_order_data(year: int = 2025) -> pd.DataFrame:
-    """Load cached batting order history."""
+def _load_batting_order_data(year: Optional[int] = None) -> pd.DataFrame:
+    """Load cached batting order history (default: last completed season)."""
+    year = year or current_year() - 1
     path = STATCAST_DIR / f"batting_order_{year}.csv"
     if path.exists():
         return pd.read_csv(path)
     return pd.DataFrame()
 
 
-def _load_il_summary(year: int = 2025) -> pd.DataFrame:
-    """Load cached IL history and return per-player summary."""
+def _load_il_summary(year: Optional[int] = None) -> pd.DataFrame:
+    """Load cached IL history and return per-player summary (default: last completed season)."""
+    year = year or current_year() - 1
     from data_fetcher import compute_il_summary
     path = IL_DIR / f"il_{year}.csv"
     if not path.exists():
@@ -550,17 +553,14 @@ def _season_fraction_remaining(
     """
     Approximate fraction of the MLB regular season remaining, in [0.05, 1.0].
 
-    Uses the typical regular-season window (~Mar 26 to Sep 27). Used to scale
-    the absolute PA/IP thresholds in pa_confidence.py when evaluating with
-    rest-of-season projections.
+    Uses the season window from league_config. Used to scale the absolute
+    PA/IP thresholds in pa_confidence.py when evaluating with rest-of-season
+    projections.
     """
+    from league_config import season_fraction_remaining
     today = today or _date.today()
     yr = year or today.year
-    start = _date(yr, 3, 26)
-    end   = _date(yr, 9, 27)
-    total = (end - start).days
-    frac  = (end - today).days / total
-    return max(0.05, min(1.0, frac))
+    return max(0.05, min(1.0, season_fraction_remaining(yr, today)))
 
 
 def evaluate_player(
@@ -1129,7 +1129,7 @@ def evaluate_move(
     bid_cost:        Optional[int] = None,
     move_type:       str = "pickup",
     active_teams:    Optional[list[str]] = None,
-    year:            int = 2026,
+    year:            int = current_year(),
     use_ros:         bool = False,
 ) -> EvalResult:
     """
@@ -1474,7 +1474,7 @@ def evaluate_move(
     return result
 
 
-def get_roster_snapshot(year: int = 2026) -> dict:
+def get_roster_snapshot(year: int = current_year()) -> dict:
     """
     Return an up-to-date roster snapshot for Trade Winds with IL flags
     synced from the MLB Stats API.
@@ -1557,7 +1557,7 @@ def _log_faab_sgp(result: EvalResult, year: int) -> None:
 def evaluate_trade(
     your_players_out: list[str],
     their_players_in:  list[str],
-    year: int = 2026,
+    year: int = current_year(),
     use_ros: bool = False,
     other_team: Optional[str] = None,
 ) -> dict:

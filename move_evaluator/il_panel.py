@@ -63,6 +63,7 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
+from league_config import current_year
 
 _ME_DIR  = Path(__file__).parent
 IL_DIR   = _ME_DIR / "data" / "il_history"
@@ -81,7 +82,7 @@ _SEASON_END_MD   = (9, 28)
 
 # Panel / training configuration.
 TRAIN_YEARS   = [2023, 2024, 2025]   # full 2-year feature lookback available
-FETCH_YEARS   = [2021, 2022, 2023, 2024, 2025, 2026]
+FETCH_YEARS   = list(range(2021, current_year() + 1))
 
 # Inference probability clamp (full or partial window).
 P_CLAMP_LO = 0.02

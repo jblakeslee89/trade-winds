@@ -95,8 +95,10 @@ def test_avg_marginal_pa_fallback_when_ab_missing(pinned_baselines):
 
 def test_team_totals_are_sane():
     ab, ip = sgp_engine._get_team_totals()
-    assert 4500 < ab < 6500
-    assert 1100 < ip < 1700
+    # Plausible range: per-team AB and IP backed out of AYRL category totals
+    # (2026 audit, audit/2026/valuation T1_6): AB 6,455-7,975, IP 966-1,473.
+    assert 6400 < ab < 8000
+    assert 950 < ip < 1500
     # Deadband: rounded to the nearest 10
     assert ab % 10 == 0
     assert ip % 10 == 0

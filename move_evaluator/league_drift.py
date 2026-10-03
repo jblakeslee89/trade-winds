@@ -68,6 +68,7 @@ if str(_ME_DIR) not in sys.path:
 
 from forecast_quality import _gap_days, clean_snapshots  # noqa: E402
 from forecast_snapshot import ALL_CATS  # noqa: E402
+from league_config import current_year
 
 COUNTING_CATS = ["hr", "rbi", "r", "sb", "w", "k", "sv"]
 RATE_CATS     = ["avg", "era", "whip"]
@@ -124,7 +125,7 @@ def _pair_medians(year: int, min_gap_days: int) -> list[dict]:
     return rows
 
 
-def estimate_drift(year: int = 2026,
+def estimate_drift(year: int = current_year(),
                    min_gap_days: int = _MIN_GAP_DAYS,
                    window: Optional[int] = _DEFAULT_WINDOW) -> dict:
     """
@@ -174,12 +175,12 @@ def estimate_drift(year: int = 2026,
     return out
 
 
-def weeks_remaining(year: int = 2026, today=None) -> float:
+def weeks_remaining(year: int = current_year(), today=None) -> float:
     """Whole-ish weeks left in the regular season, floored at zero."""
     from datetime import date
-    from season_forecast import _SEASON_END
     today = today or date.today()
-    end = date(year, *_SEASON_END)
+    from league_config import season_dates
+    end = season_dates(year)[1]
     return max((end - today).days, 0) / 7.0
 
 
@@ -191,7 +192,7 @@ def apply_drift(ros_team_stats: dict[str, dict],
                 weeks: float,
                 teams: Optional[Iterable[str]] = None,
                 drift: Optional[dict] = None,
-                year: int = 2026) -> tuple[dict[str, dict], dict]:
+                year: int = current_year()) -> tuple[dict[str, dict], dict]:
     """
     Move the named teams' rest-of-season lines forward by the measured league
     drift, so a scenario is scored against a league that also keeps shopping.
@@ -278,7 +279,7 @@ def apply_drift(ros_team_stats: dict[str, dict],
     }
 
 
-def drift_headline(drift: Optional[dict] = None, year: int = 2026) -> str:
+def drift_headline(drift: Optional[dict] = None, year: int = current_year()) -> str:
     """One line for a brief: which categories the league is actually moving in."""
     d = drift or estimate_drift(year)
     movers = [(c, v["per_week"]) for c, v in d.items()
@@ -300,7 +301,7 @@ def drift_headline(drift: Optional[dict] = None, year: int = 2026) -> str:
 if __name__ == "__main__":
     import warnings
     warnings.filterwarnings("ignore")
-    yr = next((int(a) for a in sys.argv[1:] if a.isdigit()), 2026)
+    yr = next((int(a) for a in sys.argv[1:] if a.isdigit()), current_year())
     wk = weeks_remaining(yr)
     if "--weeks" in sys.argv:
         wk = float(sys.argv[sys.argv.index("--weeks") + 1])

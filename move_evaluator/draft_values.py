@@ -5,13 +5,26 @@ Converts blended projections into draft auction dollar values using the
 existing SGP infrastructure. The draft uses a $260 budget per team (distinct
 from the 100-unit FAAB budget for in-season pickups).
 
-Methodology (standard roto auction valuation):
-  1. Load blended projections and compute per-player SGP.
-  2. Determine replacement level per pool (hitters / pitchers).
+Methodology (standard roto auction valuation, tuned by the 2026 audit in
+audit/2026/valuation):
+  1. Load blended projections (ATC/Steamer playing time) and compute SGP.
+     Projected saves count at SAVES_REALIZATION of face value.
+  2. Determine replacement level per pool (168 hitters / 108 pitchers).
   3. Compute above-replacement SGP for each player.
-  4. Allocate dollars proportionally within each pool.
-  5. Apply positional scarcity adjustment for thin positions (C).
-  6. Incorporate Phase 2 injury risk discount.
+  4. Allocate dollars proportionally within each pool (raw_dollar).
+  5. Shrink the spread toward the pool mean by VALUE_SHRINK and renormalize
+     to the pool budget (dollar_value). In 2026, realized value ran about
+     0.5 to 0.75 x preseason value: stars were overvalued, cheap players
+     undervalued.
+  6. Forecast what the AYRL room will pay (forecast_value) from the price
+     bands observed in the 2025 auction (top 30 hitters go 20-25% over value).
+  7. Attach real-outcome IL probability (injury_model.il_probability) as
+     information; dollar values are not discounted for it.
+
+Removed after the audit: the volatility discount (averaged $0.2-0.5 and did
+not predict outcomes, r = 0.01) and the positional scarcity multipliers
+(catchers returned less after the premium; they also broke the budget
+total). The consensus grade is kept as information only.
 
 The cheat sheet can be exported to .xlsx for printing on draft day.
 """
@@ -25,7 +38,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from league_config import get_league_config
+from league_config import current_year, get_league_config
 from projections import get_blended_batting, get_blended_pitching, _normalize_input_name
 from sgp_engine import (
     BATTING_CATS,
@@ -42,8 +55,25 @@ DRAFT_LOG_DIR = BASE_DIR / "data" / "draft_log"
 # Draft-specific constants
 # ---------------------------------------------------------------------------
 
-DRAFT_BUDGET_PER_TEAM = 260   # $260 per team at the auction
+DRAFT_BUDGET_PER_TEAM = 260   # default; the per-year value is LeagueConfig.draft_budget
 MIN_BID = 1                   # $1 minimum bid per player
+
+# Shrink each pool's dollar spread toward its mean: value' = mean + k*(value - mean),
+# then renormalize to the pool budget. 2026 OLS slope of realized on preseason
+# value was 0.47-0.74; k = 0.75 is the conservative end. Re-estimate each
+# October with audit/<year>/valuation.
+VALUE_SHRINK = 0.75
+
+# Projected saves count at this share of face value. 2026: projected closers
+# (15+ SV) realized a median 68% of projected saves (mean 17.5 of 27.1), and
+# 52% of MLB saves went to pitchers projected under 5.
+SAVES_REALIZATION = 0.67
+
+# What the AYRL room pays relative to tool value, by hitter rank band
+# (2025 auction, audit/2026/valuation T3_3; pitchers sold at 0.97-1.05x).
+# Refit once a full auction log exists (data/draft_log/draft_<year>.csv).
+MARKET_PRICE_BANDS_HIT = [(30, 1.23), (60, 1.06), (100, 0.83)]   # (max rank, multiplier)
+MARKET_PRICE_PIT = 1.00
 
 # Budget split between batting and pitching pools (standard roto convention)
 DEFAULT_HITTING_PCT = 0.67
@@ -53,37 +83,15 @@ DEFAULT_PITCHING_PCT = 0.33
 HITTER_SPOTS_PER_TEAM = 14    # C,1B,2B,3B,SS,5xOF,Corner,Middle,2xDH
 PITCHER_SPOTS_PER_TEAM = 9    # 9 pitchers
 
-# Positional scarcity multipliers. Thin positions get a premium because
-# demand outstrips supply at the top. Catchers are the classic example:
-# 12 teams need a catcher but only ~8 have above-average projected value.
-POSITION_SCARCITY = {
-    "C":  1.15,   # +15% -- thinnest position
-    "SS": 1.05,   # +5%  -- thin historically, improving recently
-    "2B": 1.02,
-    "3B": 1.00,
-    "1B": 0.98,   # deepest infield spot
-    "OF": 1.00,
-    "DH": 0.95,   # anyone can DH; cheapest to fill
-}
-
-# Map Fangraphs position strings to scarcity keys
-_POS_MAP = {
-    "C": "C", "1B": "1B", "2B": "2B", "3B": "3B", "SS": "SS",
-    "LF": "OF", "CF": "OF", "RF": "OF", "OF": "OF",
-    "DH": "DH", "UT": "DH",
-    # Pitchers don't get scarcity adjustment
-    "SP": None, "RP": None, "CL": None, "P": None,
-}
-
 
 # ---------------------------------------------------------------------------
 # Core valuation
 # ---------------------------------------------------------------------------
 
 def compute_draft_values(
-    year: int = 2026,
+    year: int = current_year(),
     hitting_pct: float = DEFAULT_HITTING_PCT,
-    apply_scarcity: bool = True,
+    value_shrink: float = VALUE_SHRINK,
 ) -> pd.DataFrame:
     """
     Compute auction dollar values for all projected players.
@@ -91,8 +99,9 @@ def compute_draft_values(
     Returns a DataFrame with columns:
         player_name, player_id, team, position, side,
         pa (or ip), key stat columns, total_sgp, sgp_* columns,
-        raw_dollar, dollar_value, injury_risk_score, injury_risk_label,
-        pa_confidence_score, pa_confidence_tier
+        raw_dollar (unshrunk), dollar_value (bid value), market_value,
+        forecast_value (expected AYRL price), il_prob, injury_risk_label,
+        consensus_grade
     """
     cfg = get_league_config(year)
     n_teams = cfg.n_teams
@@ -125,7 +134,7 @@ def compute_draft_values(
     pit_rows = _compute_sgp_rows(pitching_df, denoms, "pitching")
 
     # Budget pools
-    total_pool = DRAFT_BUDGET_PER_TEAM * n_teams
+    total_pool = cfg.draft_budget * n_teams
     hit_pool = total_pool * hitting_pct
     pit_pool = total_pool * (1.0 - hitting_pct)
 
@@ -136,26 +145,27 @@ def compute_draft_values(
     bat_df = _assign_dollars(bat_rows, hit_pool, hitter_spots)
     pit_df = _assign_dollars(pit_rows, pit_pool, pitcher_spots)
 
-    # Positional scarcity adjustment (hitters only)
-    if apply_scarcity:
-        bat_df["dollar_value"] = bat_df.apply(_apply_scarcity, axis=1)
+    # Shrink the spread toward the pool mean (bid values); raw_dollar keeps
+    # the unshrunk SGP-proportional figure.
+    bat_df = _shrink_dollars(bat_df, hit_pool, value_shrink)
+    pit_df = _shrink_dollars(pit_df, pit_pool, value_shrink)
 
-    # Volatility adjustment (per-pool, before combining)
+    # Consensus grade (information only; no dollar discount)
     bat_df = _compute_volatility_adjustment(bat_df, denoms)
     pit_df = _compute_volatility_adjustment(pit_df, denoms)
 
     # Combine
     df = pd.concat([bat_df, pit_df], ignore_index=True)
 
-    # Phase 2: injury risk + PA/IP confidence (informational columns)
+    # Real-outcome IL probability (informational column)
     df = _add_injury_info(df)
 
     # Market values: same pipeline with generic denominators (reveals AYRL edges)
     df = _add_market_values(df, batting_df, pitching_df, hit_pool, pit_pool,
                             hitter_spots, pitcher_spots)
 
-    # Forecast value: calibrated to historical AYRL draft prices
-    df = _add_forecast_values(df)
+    # Forecast value: what the AYRL room is likely to pay
+    df = _add_forecast_values(df, hit_pool, pit_pool)
 
     # Round dollar values
     df["dollar_value"] = df["dollar_value"].round(0).astype(int)
@@ -181,7 +191,13 @@ def _compute_sgp_rows(
     rows = []
 
     for _, row in proj_df.iterrows():
-        sgp = compute_player_sgp(row.to_dict(), denoms, side=side)
+        rec = row.to_dict()
+        if side == "pitching" and rec.get("sv") is not None:
+            try:
+                rec["sv"] = float(rec["sv"]) * SAVES_REALIZATION
+            except (TypeError, ValueError):
+                pass
+        sgp = compute_player_sgp(rec, denoms, side=side)
 
         # Derive position
         pos = str(row.get("position", "") or "")
@@ -279,19 +295,26 @@ def _assign_dollars(
     return df
 
 
-def _apply_scarcity(row: pd.Series) -> float:
-    """Apply positional scarcity multiplier to a hitter's dollar value."""
-    if row.get("side") != "batting":
-        return row["dollar_value"]
+def _shrink_dollars(df: pd.DataFrame, pool_dollars: float, k: float) -> pd.DataFrame:
+    """Shrink valued players' dollars toward the pool mean and renormalize.
 
-    pos = str(row.get("position", "")).strip()
-    # Take primary position (first listed if multi-eligible)
-    primary = pos.split("/")[0].split(",")[0].strip()
-    scarcity_key = _POS_MAP.get(primary)
-
-    if scarcity_key and scarcity_key in POSITION_SCARCITY:
-        return row["dollar_value"] * POSITION_SCARCITY[scarcity_key]
-    return row["dollar_value"]
+    Works on the discretionary part (dollars above the $1 minimum) of
+    players with raw_dollar > 0: d' = mean(d) + k * (d - mean(d)), floored
+    at 0, rescaled so the pool total is unchanged. k = 1 is a no-op.
+    """
+    if df.empty or "raw_dollar" not in df.columns or k >= 1.0:
+        df["dollar_value"] = df.get("raw_dollar", df.get("dollar_value"))
+        return df
+    valued = df["raw_dollar"] > 0
+    d = (df.loc[valued, "raw_dollar"] - MIN_BID).clip(lower=0.0)
+    if d.sum() <= 0:
+        df["dollar_value"] = df["raw_dollar"]
+        return df
+    shrunk = (d.mean() + k * (d - d.mean())).clip(lower=0.0)
+    shrunk = shrunk * (d.sum() / shrunk.sum())
+    df["dollar_value"] = 0.0
+    df.loc[valued, "dollar_value"] = MIN_BID + shrunk
+    return df
 
 
 def _compute_volatility_adjustment(
@@ -299,7 +322,7 @@ def _compute_volatility_adjustment(
     denoms: dict[str, float],
 ) -> pd.DataFrame:
     """
-    Apply volatility-adjusted dollar value discount and add consensus grade.
+    Add the consensus grade (projection-system agreement).
 
     Three signals combined:
       1. Cross-system SD (inter-system disagreement, normalized to SGP units)
@@ -310,7 +333,7 @@ def _compute_volatility_adjustment(
       - consensus_grade: A/B/C/D letter (A = high consensus, low disagreement)
       - _positive_skew_flag: True if one system is much more optimistic
 
-    Modifies: dollar_value (applies modest discount for volatile expensive players)
+    Dollar values are not modified (information only).
     """
     if df.empty or "dollar_value" not in df.columns:
         df["consensus_grade"] = ""
@@ -377,22 +400,8 @@ def _compute_volatility_adjustment(
     else:
         df["_positive_skew_flag"] = False
 
-    # --- Tier-dependent discount ---
-    raw_val = df["dollar_value"].copy()
-
-    def _tier_mult(val: float) -> float:
-        if val >= 25.0:
-            return 1.0
-        elif val >= 15.0:
-            return 0.5 + 0.5 * (val - 15.0) / 10.0
-        elif val >= 5.0:
-            return 0.5 * (val - 5.0) / 10.0
-        return 0.0
-
-    MAX_DISCOUNT_RATE = 0.12
-    tier_mult = raw_val.apply(_tier_mult)
-    discount = tier_mult * composite * MAX_DISCOUNT_RATE * raw_val
-    df["dollar_value"] = (raw_val - discount).clip(lower=0)
+    # No dollar discount: the 2026 audit found the old tier-weighted discount
+    # (up to 12%) averaged $0.2-0.5 and did not predict outcomes (r = 0.01).
 
     # --- Clean up internal volatility columns ---
     drop_cols = [c for c in df.columns if c.startswith("_xsys_sd_")]
@@ -666,57 +675,42 @@ def _market_values_from_generic_sgp(
 
 def _add_injury_info(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Add Phase 2 injury risk and PA/IP confidence as informational columns.
+    Add each player's real-outcome IL probability for the coming season.
 
-    Dollar values are NOT reduced; the projections already account for
-    expected playing time. Injury info helps the drafter make judgment calls.
+    Uses injury_model.il_probability (fitted on actual MLB IL history with
+    prior-year stints, position group and age; 2026 out-of-sample AUC 0.586,
+    well calibrated). Dollar values are NOT reduced: projections already
+    embed expected missed time. The old synthetic-label score and the PA
+    confidence tier were dropped after the 2026 audit (AUC 0.51 and 0.52-0.56).
+
+    Columns: il_prob (0-1), injury_risk_label ("Low" / "Moderate" / "High"
+    by tercile of the league distribution: under 35%, 35-50%, over 50%).
     """
     try:
-        from injury_model import InjuryRiskModel
-        from pa_confidence import assess_playing_time
+        from injury_model import il_probability
     except ImportError:
-        df["injury_risk_score"] = np.nan
+        df["il_prob"] = np.nan
         df["injury_risk_label"] = ""
-        df["pa_confidence_score"] = np.nan
-        df["pa_confidence_tier"] = ""
         return df
 
-    model = InjuryRiskModel.load()
-    scores = []
-    labels = []
-    conf_scores = []
-    conf_tiers = []
-
+    probs = []
     for _, row in df.iterrows():
-        side = row["side"]
-        pos = str(row.get("position", ""))
+        try:
+            res = il_probability(str(row.get("player_name", "")),
+                                 side=row.get("side"),
+                                 window_fraction=1.0,
+                                 position=str(row.get("position", "")))
+            probs.append(float(res["p_event_season"]))
+        except Exception:
+            probs.append(np.nan)
+    df["il_prob"] = probs
 
-        risk_score, risk_label = model.score(
-            il_stints=0,
-            position=pos,
-            projected_pa=int(row.get("pa", 0) or 0) if side == "batting" else None,
-            projected_ip=float(row.get("ip", 0) or 0) if side == "pitching" else None,
-        )
-        scores.append(risk_score)
-        labels.append(risk_label)
+    def _label(p: float) -> str:
+        if not np.isfinite(p):
+            return ""
+        return "High" if p > 0.50 else ("Moderate" if p >= 0.35 else "Low")
 
-        conf = assess_playing_time(
-            side=side,
-            projected_pa=int(row.get("pa", 0) or 0) if side == "batting" else None,
-            projected_ip=float(row.get("ip", 0) or 0) if side == "pitching" else None,
-            gs=int(row.get("gs", 0) or 0) if side == "pitching" else None,
-            g=int(row.get("g", 0) or 0) if side == "pitching" else None,
-            injury_risk_score=risk_score,
-            position=pos,
-        )
-        conf_scores.append(conf.confidence_score)
-        conf_tiers.append(conf.confidence_tier)
-
-    df["injury_risk_score"] = scores
-    df["injury_risk_label"] = labels
-    df["pa_confidence_score"] = conf_scores
-    df["pa_confidence_tier"] = conf_tiers
-
+    df["injury_risk_label"] = df["il_prob"].apply(_label)
     return df
 
 
@@ -724,107 +718,38 @@ def _add_injury_info(df: pd.DataFrame) -> pd.DataFrame:
 # Forecast value: calibrated to historical AYRL auction prices
 # ---------------------------------------------------------------------------
 
-def _load_draft_history() -> pd.DataFrame:
+def _add_forecast_values(df: pd.DataFrame, hit_pool: float,
+                         pit_pool: float) -> pd.DataFrame:
     """
-    Load all historical draft CSVs from data/draft_log/draft_YYYY.csv.
+    Add 'forecast_value': what each player is likely to cost at the AYRL
+    auction (the room's price, which is not the same as his value).
 
-    Returns a DataFrame with columns: position, team, price, player_name, side.
-    Empty DataFrame if no history exists.
+    Starts from the unshrunk raw_dollar, the scale the 2025 price bands were
+    measured on, applies MARKET_PRICE_BANDS_HIT by hitter rank (pitchers
+    MARKET_PRICE_PIT), floors valued players at $1, and renormalizes each
+    pool to its budget so the room's forecasts sum to the league's money.
+
+    Bid rule this supports: when forecast_value is above dollar_value, let
+    another team pay the premium.
     """
-    csvs = sorted(DRAFT_LOG_DIR.glob("draft_*.csv"))
-    if not csvs:
-        return pd.DataFrame()
-
-    frames = []
-    for path in csvs:
-        try:
-            df = pd.read_csv(path)
-            if {"position", "team", "price", "player_name"}.issubset(df.columns):
-                df["side"] = df["position"].apply(
-                    lambda p: "pitching" if p == "P" else "batting"
-                )
-                year_str = path.stem.replace("draft_", "")
-                df["draft_year"] = int(year_str) if year_str.isdigit() else 0
-                frames.append(df)
-        except Exception:
+    df["forecast_value"] = 0.0
+    for side, pool in (("batting", hit_pool), ("pitching", pit_pool)):
+        mask = (df["side"] == side) & (df["raw_dollar"] > 0)
+        if not mask.any():
             continue
-
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-
-
-def _fit_calibration(
-    history: pd.DataFrame,
-    model_df: pd.DataFrame,
-) -> dict:
-    """
-    Fit linear calibration curves (per side) mapping model dollar_value
-    to actual AYRL draft prices.
-
-    Returns dict with keys 'batting' and 'pitching', each containing
-    (slope, intercept) tuples. Falls back to (1.0, 0.0) if insufficient data.
-    """
-    model_df = model_df.copy()
-    model_df["_name_lower"] = model_df["player_name"].str.lower().str.strip()
-    history = history.copy()
-    history["_name_lower"] = history["player_name"].str.lower().str.strip()
-
-    merged = history.merge(
-        model_df[["_name_lower", "side", "dollar_value"]],
-        on=["_name_lower", "side"],
-        how="inner",
-    )
-
-    # Only use players the model values above $0 (model-$0 players are
-    # below replacement and their draft prices reflect factors the model
-    # can't capture, like keeper league dynamics or name recognition).
-    merged = merged[merged["dollar_value"] > 0]
-
-    result = {}
-    for side in ("batting", "pitching"):
-        sub = merged[merged["side"] == side]
-        if len(sub) >= 15:
-            x = sub["dollar_value"].values
-            y = sub["price"].values
-            coeffs = np.polyfit(x, y, 1)
-            result[side] = (float(coeffs[0]), float(coeffs[1]))
-        else:
-            result[side] = (1.0, 0.0)
-
-    return result
-
-
-def _add_forecast_values(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Add 'forecast_value' column: what each player is likely to cost at the
-    AYRL auction, calibrated from historical draft prices.
-
-    The forecast uses a per-side linear calibration fitted on all available
-    draft_YYYY.csv files matched against the current model values. If no
-    historical data exists, forecast_value equals dollar_value.
-    """
-    history = _load_draft_history()
-
-    if history.empty:
-        df["forecast_value"] = df["dollar_value"].copy()
-        return df
-
-    calibration = _fit_calibration(history, df)
-
-    forecasts = []
-    for _, row in df.iterrows():
-        side = row.get("side", "batting")
-        slope, intercept = calibration.get(side, (1.0, 0.0))
-        model_val = float(row.get("dollar_value", 0))
-
-        if model_val <= 0:
-            # Sub-replacement: forecast at $1 floor (min bid)
-            forecasts.append(1.0)
-        else:
-            forecast = slope * model_val + intercept
-            # Floor at $1, cap at budget
-            forecasts.append(max(1.0, min(forecast, DRAFT_BUDGET_PER_TEAM)))
-
-    df["forecast_value"] = forecasts
+        sub = df.loc[mask].sort_values("raw_dollar", ascending=False)
+        mult = np.full(len(sub), MARKET_PRICE_PIT)
+        if side == "batting":
+            ranks = np.arange(1, len(sub) + 1)
+            mult = np.ones(len(sub))
+            lo = 0
+            for hi, m in MARKET_PRICE_BANDS_HIT:
+                mult[(ranks > lo) & (ranks <= hi)] = m
+                lo = hi
+        price = np.maximum(sub["raw_dollar"].values * mult, MIN_BID)
+        price = price * (pool / price.sum())
+        df.loc[sub.index, "forecast_value"] = np.maximum(price, MIN_BID)
+    df.loc[df["raw_dollar"] <= 0, "forecast_value"] = MIN_BID
     return df
 
 
@@ -835,7 +760,7 @@ def _add_forecast_values(df: pd.DataFrame) -> pd.DataFrame:
 def export_cheat_sheet(
     df: pd.DataFrame,
     path: Optional[str | Path] = None,
-    year: int = 2026,
+    year: int = current_year(),
 ) -> Path:
     """
     Export draft values to a formatted .xlsx file with Hitters and Pitchers sheets.
@@ -865,24 +790,24 @@ def export_cheat_sheet(
         "player_name", "consensus_grade", "position", "team",
         "dollar_value", "market_value", "forecast_value",
         "pa", "avg", "hr", "rbi", "r", "sb",
-        "total_sgp", "injury_risk_label", "pa_confidence_tier",
+        "total_sgp", "injury_risk_label",
     ]
     pit_cols = [
         "player_name", "consensus_grade", "position", "team",
         "dollar_value", "market_value", "forecast_value",
         "ip", "era", "whip", "w", "k", "sv",
-        "total_sgp", "injury_risk_label", "pa_confidence_tier",
+        "total_sgp", "injury_risk_label",
     ]
 
     hit_headers = [
         "Player", "Gr", "Pos", "Team", "$Value", "Mkt$", "$Forecast",
         "PA", "AVG", "HR", "RBI", "R", "SB",
-        "SGP", "Injury", "Confidence",
+        "SGP", "IL risk",
     ]
     pit_headers = [
         "Player", "Gr", "Pos", "Team", "$Value", "Mkt$", "$Forecast",
         "IP", "ERA", "WHIP", "W", "K", "SV",
-        "SGP", "Injury", "Confidence",
+        "SGP", "IL risk",
     ]
 
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
@@ -979,9 +904,10 @@ def _write_sheet(
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    print("\n=== AYRL 2026 Draft Auction Values ===\n")
+    _year = current_year()
+    print(f"\n=== AYRL {_year} Draft Auction Values ===\n")
 
-    df = compute_draft_values(year=2026)
+    df = compute_draft_values(year=_year)
     if df.empty:
         print("No projection data available. Import from Fangraphs first.")
     else:
@@ -990,7 +916,7 @@ if __name__ == "__main__":
 
         total_dollars = df["dollar_value"].sum()
         print(f"Total auction pool: ${total_dollars:.0f}  "
-              f"(target: ${DRAFT_BUDGET_PER_TEAM * 12})")
+              f"(target: ${get_league_config(_year).draft_budget * get_league_config(_year).n_teams})")
         print(f"Hitters: {len(hitters)} valued, "
               f"Pitchers: {len(pitchers)} valued\n")
 
@@ -1007,5 +933,5 @@ if __name__ == "__main__":
               .head(25).to_string())
 
         # Export cheat sheet
-        out = export_cheat_sheet(df, year=2026)
+        out = export_cheat_sheet(df, year=_year)
         print(f"\nCheat sheet exported to: {out}")

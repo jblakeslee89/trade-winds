@@ -280,6 +280,33 @@ def _active_weights(
     return {s: w / total for s, w in active.items()}
 
 
+def _coalesce_meta(loaded: dict[str, pd.DataFrame], weights: dict[str, float],
+                   join_key: str) -> pd.DataFrame:
+    """[join_key, player_name, team, position], first non-null by system weight."""
+    order = sorted(loaded, key=lambda s_: weights.get(s_, 0.0), reverse=True)
+    meta = None
+    for system in order:
+        df = loaded[system]
+        cols = [c for c in ["player_name", "team", "position"] if c in df.columns]
+        if not cols:
+            continue
+        part = df[[join_key] + cols].drop_duplicates(subset=[join_key])
+        if meta is None:
+            meta = part
+            continue
+        meta = meta.merge(part, on=join_key, how="outer", suffixes=("", "_alt"))
+        for c in cols:
+            if c + "_alt" in meta.columns:
+                if c in meta.columns:
+                    meta[c] = meta[c].where(meta[c].notna(), meta[c + "_alt"])
+                else:
+                    meta[c] = meta[c + "_alt"]
+                meta = meta.drop(columns=[c + "_alt"])
+    if meta is None:
+        return pd.DataFrame(columns=[join_key])
+    return meta
+
+
 def blend_batting(
     systems: Optional[list[str]] = None,
 ) -> pd.DataFrame:
@@ -441,15 +468,11 @@ def blend_batting(
     else:
         blended["_atc_skew"] = np.nan
 
-    # Attach player name and metadata from the highest-weight available system
-    primary_system = max(weights, key=weights.get)
-    primary = loaded[primary_system]
-    meta_cols = [c for c in ["player_name", "team", "position"] if c in primary.columns]
-    blended = blended.merge(
-        primary[[join_key] + meta_cols].drop_duplicates(subset=[join_key]),
-        on=join_key,
-        how="left",
-    )
+    # Attach name/team/position, coalescing across systems in weight order so
+    # players missing from the top-weight system (call-ups, fringe arms that
+    # only Steamer or ZiPS cover) still get a name and can be looked up.
+    blended = blended.merge(_coalesce_meta(loaded, weights, join_key),
+                            on=join_key, how="left")
 
     blended["_coverage_weight"] = weight_totals
     blended["_systems"] = ",".join(loaded.keys())
@@ -638,15 +661,11 @@ def blend_pitching(
     else:
         blended["_atc_skew"] = np.nan
 
-    # Attach metadata
-    primary_system = max(weights, key=weights.get)
-    primary = loaded[primary_system]
-    meta_cols = [c for c in ["player_name", "team", "position"] if c in primary.columns]
-    blended = blended.merge(
-        primary[[join_key] + meta_cols].drop_duplicates(subset=[join_key]),
-        on=join_key,
-        how="left",
-    )
+    # Attach name/team/position, coalescing across systems in weight order so
+    # players missing from the top-weight system (call-ups, fringe arms that
+    # only Steamer or ZiPS cover) still get a name and can be looked up.
+    blended = blended.merge(_coalesce_meta(loaded, weights, join_key),
+                            on=join_key, how="left")
 
     # Round
     for col in ["ip", "w", "k", "sv", "hld", "g", "gs"]:
@@ -661,103 +680,148 @@ def blend_pitching(
 
 
 # ---------------------------------------------------------------------------
-# PA / IP adjustment using Fangraphs Depth Charts
+# PA / IP adjustment (playing-time source)
 # ---------------------------------------------------------------------------
+# Preseason playing time comes from the mean of ATC and Steamer PA/IP.
+# The 2026 audit (audit/2026/projections) found Fangraphs Depth Charts gave
+# the top 300 hitters 58 PA too many (87% realized) and top pitchers 23 IP too
+# many (78% realized); using the ATC/Steamer mean cut hitter value error ~8%
+# (SGP RMSE 3.97 -> 3.66) with almost no change in draft order. Depth Charts
+# remains available via pt_source="depthcharts" or an explicit frame.
+
+PT_SOURCE: str = "atc_steamer"
+PT_SOURCE_SYSTEMS: tuple = ("atc", "steamer")
+
+_BAT_COUNT_COLS = ["hr", "rbi", "r", "sb", "h", "ab", "bb", "so"]
+_PIT_COUNT_COLS = ["w", "k", "sv", "hld", "bb", "er"]
+
+
+def _consensus_volume(side: str, join_key: str,
+                      systems: tuple = PT_SOURCE_SYSTEMS) -> pd.DataFrame:
+    """Per-player mean PA (batting) or IP (pitching) across `systems`.
+
+    Coverage-aware: a player in only one system gets that system's value.
+    Returns [join_key, vol_col]; empty if no system file is available.
+    """
+    vol_col = "pa" if side == "batting" else "ip"
+    loader = load_batting_projections if side == "batting" else load_pitching_projections
+    frames = []
+    for system in systems:
+        df = loader(system)
+        if df.empty or vol_col not in df.columns:
+            continue
+        df = _coerce_player_id(df)
+        if join_key not in df.columns:
+            continue
+        sub = df[[join_key, vol_col]].drop_duplicates(subset=[join_key]).copy()
+        sub[vol_col] = pd.to_numeric(sub[vol_col], errors="coerce")
+        frames.append(sub)
+    if not frames:
+        return pd.DataFrame(columns=[join_key, vol_col])
+    return (pd.concat(frames, ignore_index=True)
+            .groupby(join_key, as_index=False)[vol_col].mean())
+
+
+def _rescale_volume(
+    df: pd.DataFrame,
+    target: pd.Series,
+    vol_col: str,
+    count_cols: list[str],
+    clip: tuple[float, float],
+    ndigits: int,
+) -> pd.DataFrame:
+    """Scale counting stats and volume together to a target PA/IP.
+
+    One scale factor (target / current, clipped) multiplies every counting
+    stat, AB included, and the volume itself, so H/AB still equals AVG and
+    PA stays consistent with the counting stats when the clip binds.
+    Players without a target keep their line (scale 1.0).
+    """
+    base = pd.to_numeric(df[vol_col], errors="coerce")
+    target = pd.to_numeric(target, errors="coerce")
+    scale = (target / base.replace(0, np.nan)).clip(*clip).fillna(1.0)
+    for col in count_cols:
+        if col in df.columns:
+            df[col] = (pd.to_numeric(df[col], errors="coerce") * scale).round(ndigits)
+    new_vol = (base * scale).fillna(target).fillna(base)
+    df[vol_col] = new_vol.round(0 if vol_col == "pa" else 1)
+    return df
+
+
+def _volume_targets(blended: pd.DataFrame, side: str,
+                    depth_charts: Optional[pd.DataFrame],
+                    pt_source: Optional[str]) -> Optional[pd.Series]:
+    """Target PA/IP aligned to `blended`'s rows, or None to skip."""
+    vol_col = "pa" if side == "batting" else "ip"
+    join_key = _best_join_key(blended)
+    pt_source = pt_source or PT_SOURCE
+    if depth_charts is None and pt_source == "depthcharts":
+        loader = load_batting_projections if side == "batting" else load_pitching_projections
+        depth_charts = loader("depthcharts")
+        if depth_charts.empty:
+            warnings.warn(
+                f"[projections] Depth Charts {side} not found; playing-time "
+                "adjustment skipped.", stacklevel=3)
+            return None
+        depth_charts = _coerce_player_id(depth_charts)
+    if depth_charts is not None:
+        src = depth_charts
+    else:
+        src = _consensus_volume(side, join_key)
+        if src.empty:
+            warnings.warn(
+                f"[projections] No ATC/Steamer {side} file found; playing-time "
+                "adjustment skipped.", stacklevel=3)
+            return None
+    if vol_col not in src.columns or join_key not in src.columns:
+        return None
+    tgt = src[[join_key, vol_col]].drop_duplicates(subset=[join_key]).rename(
+        columns={vol_col: "_target"})
+    return blended[[join_key]].merge(tgt, on=join_key, how="left")["_target"].values
+
 
 def apply_pa_adjustment(
     blended_batting: pd.DataFrame,
     depth_charts: Optional[pd.DataFrame] = None,
+    pt_source: Optional[str] = None,
 ) -> pd.DataFrame:
     """
-    Scale counting stats to Depth Charts projected PA.
+    Scale counting stats to the projected-PA source.
 
-    If Depth Charts projections aren't imported yet, this is a no-op and
-    the raw blended projections are returned unchanged with a warning.
+    Default source is the ATC/Steamer mean PA (PT_SOURCE). Pass a frame as
+    `depth_charts` (any frame with the join key and `pa`) or
+    pt_source="depthcharts" to use Fangraphs Depth Charts instead.
 
-    Scaling logic:
-      If a player is projected for X PA in the blend but Y PA in Depth Charts,
-      all counting stats (HR, RBI, R, SB, H, BB, SO) are scaled by Y / X.
-      AVG, OBP, SLG are rate stats and are not scaled.
+    All counting stats including AB are scaled by target / blended PA,
+    clipped to [0.3, 2.0]; AVG, OBP, SLG are rates and unchanged.
     """
-    if depth_charts is None:
-        depth_charts = load_batting_projections("depthcharts")
-
-    if depth_charts.empty:
-        warnings.warn(
-            "[projections] Depth Charts not found; PA adjustment skipped. "
-            "Import data/projections/depthcharts_batting.csv for accurate playing time.",
-            stacklevel=2,
-        )
+    if "pa" not in blended_batting.columns:
         return blended_batting
-
-    if "pa" not in depth_charts.columns or "pa" not in blended_batting.columns:
+    target = _volume_targets(blended_batting, "batting", depth_charts, pt_source)
+    if target is None:
         return blended_batting
-
-    join_key = _best_join_key(blended_batting)
-    dc_pa = depth_charts[[join_key, "pa"]].rename(columns={"pa": "dc_pa"}).drop_duplicates(subset=[join_key])
-    df = blended_batting.merge(dc_pa, on=join_key, how="left")
-
-    blend_pa = pd.to_numeric(df["pa"], errors="coerce")
-    dc_pa_vals = pd.to_numeric(df["dc_pa"], errors="coerce")
-
-    # Scale factor: Depth Charts PA / blended PA
-    # Clip to [0.3, 2.0] to prevent extreme adjustments for very new/injury-returning players
-    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
-    # instead of NaN, which would wipe out their counting stats.
-    scale = (dc_pa_vals / blend_pa.replace(0, np.nan)).clip(0.3, 2.0).fillna(1.0)
-
-    count_cols = ["hr", "rbi", "r", "sb", "h", "bb", "so"]
-    for col in count_cols:
-        if col in df.columns:
-            df[col] = (pd.to_numeric(df[col], errors="coerce") * scale).round(0)
-
-    # Use Depth Charts PA as the authoritative projected PA
-    df["pa"] = dc_pa_vals.fillna(blend_pa)
-    df = df.drop(columns=["dc_pa"])
-
-    return df
+    df = blended_batting.copy()
+    return _rescale_volume(df, pd.Series(target, index=df.index), "pa",
+                           _BAT_COUNT_COLS, (0.3, 2.0), 0)
 
 
 def apply_ip_adjustment(
     blended_pitching: pd.DataFrame,
     depth_charts: Optional[pd.DataFrame] = None,
+    pt_source: Optional[str] = None,
 ) -> pd.DataFrame:
     """
-    Scale counting stats to Depth Charts projected IP.
-    ERA and WHIP are rate stats and are not scaled.
+    Scale counting stats to the projected-IP source (default ATC/Steamer
+    mean; see apply_pa_adjustment). ERA and WHIP are rates and unchanged.
     """
-    if depth_charts is None:
-        depth_charts = load_pitching_projections("depthcharts")
-
-    if depth_charts.empty:
-        warnings.warn(
-            "[projections] Depth Charts pitching not found; IP adjustment skipped.",
-            stacklevel=2,
-        )
+    if "ip" not in blended_pitching.columns:
         return blended_pitching
-
-    if "ip" not in depth_charts.columns or "ip" not in blended_pitching.columns:
+    target = _volume_targets(blended_pitching, "pitching", depth_charts, pt_source)
+    if target is None:
         return blended_pitching
-
-    join_key = _best_join_key(blended_pitching)
-    dc_ip = depth_charts[[join_key, "ip"]].rename(columns={"ip": "dc_ip"}).drop_duplicates(subset=[join_key])
-    df = blended_pitching.merge(dc_ip, on=join_key, how="left")
-
-    blend_ip  = pd.to_numeric(df["ip"], errors="coerce")
-    dc_ip_vals = pd.to_numeric(df["dc_ip"], errors="coerce")
-
-    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
-    # instead of NaN, which would wipe out their counting stats.
-    scale = (dc_ip_vals / blend_ip.replace(0, np.nan)).clip(0.2, 2.0).fillna(1.0)
-
-    count_cols = ["w", "k", "sv", "hld", "bb", "er"]
-    for col in count_cols:
-        if col in df.columns:
-            df[col] = (pd.to_numeric(df[col], errors="coerce") * scale).round(1)
-
-    df["ip"] = dc_ip_vals.fillna(blend_ip)
-    df = df.drop(columns=["dc_ip"])
-    return df
+    df = blended_pitching.copy()
+    return _rescale_volume(df, pd.Series(target, index=df.index), "ip",
+                           _PIT_COUNT_COLS, (0.2, 2.0), 1)
 
 
 # ---------------------------------------------------------------------------
@@ -1091,24 +1155,11 @@ def apply_pa_adjustment_ros(
         return blended_batting
 
     join_key = _best_join_key(blended_batting)
-    dc_pa = depth_charts_ros[[join_key, "pa"]].rename(columns={"pa": "dc_pa"}).drop_duplicates(subset=[join_key])
-    df = blended_batting.merge(dc_pa, on=join_key, how="left")
-
-    blend_pa   = pd.to_numeric(df["pa"], errors="coerce")
-    dc_pa_vals = pd.to_numeric(df["dc_pa"], errors="coerce")
-
-    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
-    # instead of NaN, which would wipe out their counting stats.
-    scale = (dc_pa_vals / blend_pa.replace(0, np.nan)).clip(0.3, 2.0).fillna(1.0)
-
-    count_cols = ["hr", "rbi", "r", "sb", "h", "bb", "so"]
-    for col in count_cols:
-        if col in df.columns:
-            df[col] = (pd.to_numeric(df[col], errors="coerce") * scale).round(0)
-
-    df["pa"] = dc_pa_vals.fillna(blend_pa)
-    df = df.drop(columns=["dc_pa"])
-    return df
+    tgt = depth_charts_ros[[join_key, "pa"]].drop_duplicates(subset=[join_key])
+    target = blended_batting[[join_key]].merge(tgt, on=join_key, how="left")["pa"].values
+    df = blended_batting.copy()
+    return _rescale_volume(df, pd.Series(target, index=df.index), "pa",
+                           _BAT_COUNT_COLS, (0.3, 2.0), 0)
 
 
 def apply_ip_adjustment_ros(
@@ -1133,24 +1184,11 @@ def apply_ip_adjustment_ros(
         return blended_pitching
 
     join_key = _best_join_key(blended_pitching)
-    dc_ip = depth_charts_ros[[join_key, "ip"]].rename(columns={"ip": "dc_ip"}).drop_duplicates(subset=[join_key])
-    df = blended_pitching.merge(dc_ip, on=join_key, how="left")
-
-    blend_ip   = pd.to_numeric(df["ip"], errors="coerce")
-    dc_ip_vals = pd.to_numeric(df["dc_ip"], errors="coerce")
-
-    # Players missing from Depth Charts get scale 1.0 (leave stats untouched)
-    # instead of NaN, which would wipe out their counting stats.
-    scale = (dc_ip_vals / blend_ip.replace(0, np.nan)).clip(0.2, 2.0).fillna(1.0)
-
-    count_cols = ["w", "k", "sv", "hld", "bb", "er"]
-    for col in count_cols:
-        if col in df.columns:
-            df[col] = (pd.to_numeric(df[col], errors="coerce") * scale).round(1)
-
-    df["ip"] = dc_ip_vals.fillna(blend_ip)
-    df = df.drop(columns=["dc_ip"])
-    return df
+    tgt = depth_charts_ros[[join_key, "ip"]].drop_duplicates(subset=[join_key])
+    target = blended_pitching[[join_key]].merge(tgt, on=join_key, how="left")["ip"].values
+    df = blended_pitching.copy()
+    return _rescale_volume(df, pd.Series(target, index=df.index), "ip",
+                           _PIT_COUNT_COLS, (0.2, 2.0), 1)
 
 
 # ---------------------------------------------------------------------------

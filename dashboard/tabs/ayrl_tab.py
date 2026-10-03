@@ -39,11 +39,15 @@ from dashboard.widgets.explainers import InfoButton
 
 _AYRL_DIR = Path(__file__).parent.parent.parent / "ayrl_tool"
 
-KNOWN_TEAMS = [
-    "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
-    "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
-    "Trade Winds", "Yankees",
-]
+try:
+    from league_config import fantasy_teams as _fantasy_teams
+    KNOWN_TEAMS = list(_fantasy_teams())
+except Exception:  # dashboard launched without move_evaluator on the path
+    KNOWN_TEAMS = [
+        "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
+        "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
+        "Trade Winds", "Yankees",
+    ]
 
 CONFIG_PATH = Path.home() / ".ayrl_tool_config.json"
 
@@ -1963,23 +1967,40 @@ class AyrlTab(ctk.CTkFrame):
         if not messagebox.askyesno(
             "Reset Balances",
             "Reset ALL teams to 100 units and $175 deposit?\n\n"
-            "Only do this at the start of a new season.",
+            "Only do this at the start of a new season. Saving afterwards also "
+            "clears every team's one-time $25 first-pickup flag and resets the "
+            "season deposit pool to the new deposits. Edit any team that "
+            "starts with a different deposit before you save.",
         ):
             return
         for v in self._balance_vars.values():
             v["units"].set("100")
             v["deposit"].set("175")
+        self._season_reset_pending = True
+        self._set_status("Season defaults loaded. Adjust any team, then Save to apply.")
 
     def _save_balances(self):
         # Preserve the season-persistent has_paid_25 flag (the UI has no
         # field for it) so a manual save cannot wipe it from the config.
+        # After "Reset All to Season Defaults" the flag and the season pool
+        # start over: last season's $25 payments must not carry into the new
+        # season, and the pool becomes the sum of the new starting deposits.
+        new_season = getattr(self, "_season_reset_pending", False)
         saved = self._cfg.get("balances", {})
         balances = {
             team: {"units": v["units"].get(), "deposit": v["deposit"].get(),
-                   "has_paid_25": bool(saved.get(team, {}).get("has_paid_25", False))}
+                   "has_paid_25": (False if new_season else
+                                   bool(saved.get(team, {}).get("has_paid_25", False)))}
             for team, v in self._balance_vars.items()
         }
         self._cfg["balances"] = balances
+        if new_season:
+            try:
+                self._cfg["season_deposit_pool"] = round(
+                    sum(float(b["deposit"]) for b in balances.values()), 2)
+            except ValueError:
+                self._cfg.pop("season_deposit_pool", None)
+            self._season_reset_pending = False
         _save_config(self._cfg)
         self._balances_saved_lbl.configure(text="Saved!")
         self.after(2500, lambda: self._balances_saved_lbl.configure(text=""))

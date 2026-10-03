@@ -45,6 +45,7 @@ from sgp_engine import (
     load_or_compute_denominators,
 )
 from league_config import get_league_config
+from league_config import current_year
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 SCRAPE_ROSTER = DATA_DIR / "rosters" / "rosters_{year}.json"
@@ -225,7 +226,7 @@ def _my_weak_cats(my_team: str, team_points: dict[str, dict[str, float]]) -> lis
 
 def roster_pressure_report(
     team: str = MY_TEAM,
-    year: int = 2026,
+    year: int = current_year(),
     drop_pitchers: int = 0,
     drop_hitters: int = 0,
 ) -> dict:

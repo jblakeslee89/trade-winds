@@ -184,18 +184,20 @@ class BidModel:
     # Persistence
     # ------------------------------------------------------------------
 
-    def save(self, path: Path = MODEL_PATH) -> None:
+    def save(self, path: Optional[Path] = None) -> None:
+        path = path or MODEL_PATH
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "wb") as f:
             pickle.dump(self, f)
 
     @classmethod
-    def load(cls, path: Path = MODEL_PATH) -> "BidModel":
+    def load(cls, path: Optional[Path] = None) -> "BidModel":
         """
         Load persisted model, or train from scratch if missing / stale.
         Returns a BidModel instance (which may be a heuristic-only fallback
         if insufficient historical data exists).
         """
+        path = path or MODEL_PATH
         if path.exists():
             try:
                 with open(path, "rb") as f:
@@ -233,7 +235,7 @@ class BidModel:
     def train_and_save(
         cls,
         df: pd.DataFrame,
-        path: Path = MODEL_PATH,
+        path: Optional[Path] = None,
     ) -> "BidModel":
         """
         Train a GradientBoostingRegressor on df and persist to path.
@@ -245,6 +247,7 @@ class BidModel:
         Returns:
             Trained BidModel instance.
         """
+        path = path or MODEL_PATH
         from sklearn.ensemble import GradientBoostingRegressor
         from sklearn.model_selection import GroupKFold, cross_val_score
 

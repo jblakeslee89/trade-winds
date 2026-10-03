@@ -17,6 +17,7 @@ from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
+from league_config import current_year
 
 BASE_URL = "https://ayrl.baseball.cbssports.com"
 LEAGUE_HISTORY_DIR = Path(__file__).parent / "data" / "league_history"
@@ -276,7 +277,7 @@ def save_live_standings(parsed: dict, year: int) -> Path:
     return out
 
 
-def get_current_standings(year: int = 2026) -> dict:
+def get_current_standings(year: int = current_year()) -> dict:
     """
     Convenience: read CBS cookies from the user's browser, fetch + parse the
     live overall standings, and cache them. Returns parse_live_standings()'s
@@ -344,7 +345,7 @@ def compute_sgp_denominators(all_years: dict) -> dict:
 
 
 def main():
-    years = [2021, 2022, 2023, 2024, 2025]
+    years = list(range(2021, current_year()))
     LEAGUE_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
 
     session = requests.Session()

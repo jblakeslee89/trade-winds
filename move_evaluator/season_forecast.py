@@ -50,6 +50,7 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
+from league_config import current_year
 
 _ME_DIR   = Path(__file__).parent
 DATA_DIR  = _ME_DIR / "data"
@@ -1188,21 +1189,13 @@ _CBS_TO_INTERNAL = {
 # fraction of the season for the AB/IP reconstruction below).
 ALL_CATS = ["hr", "rbi", "r", "sb", "avg", "w", "k", "sv", "era", "whip"]
 
-_SEASON_START = (3, 26)   # (month, day)
-_SEASON_END   = (9, 27)
-
-
 def _season_elapsed_fraction(year: int, today=None) -> float:
-    """Fraction of the MLB regular season already played (0..1, calendar-based)."""
-    from datetime import date
-    today = today or date.today()
-    start = date(year, *_SEASON_START)
-    end   = date(year, *_SEASON_END)
-    total = (end - start).days
-    if total <= 0:
-        return 0.0
-    frac = (today - start).days / total
-    return min(max(frac, 0.0), 1.0)
+    """Fraction of the MLB regular season already played (0..1, calendar-based).
+
+    The season window comes from league_config (season_start / season_end).
+    """
+    from league_config import season_fraction_elapsed
+    return season_fraction_elapsed(year, today)
 
 
 def load_actual_team_categories(year: int) -> Optional[dict]:
@@ -2468,7 +2461,7 @@ def run_season_forecast(
 if __name__ == "__main__":
     import sys
 
-    year = 2026
+    year = current_year()
     force = False
     injuries = True
     factor = True

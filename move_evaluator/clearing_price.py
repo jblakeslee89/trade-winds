@@ -187,7 +187,8 @@ class ClearingPriceModel:
 
     # -- persistence --------------------------------------------------
 
-    def save(self, path: Path = MODEL_PATH) -> None:
+    def save(self, path: Optional[Path] = None) -> None:
+        path = path or MODEL_PATH
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "wb") as f:
             pickle.dump(self, f)
@@ -209,8 +210,9 @@ class ClearingPriceModel:
             warnings.warn(f"[clearing_price] Could not write metadata: {e}")
 
     @classmethod
-    def load(cls, path: Path = MODEL_PATH) -> "ClearingPriceModel":
+    def load(cls, path: Optional[Path] = None) -> "ClearingPriceModel":
         """Load persisted model, training from history if missing."""
+        path = path or MODEL_PATH
         if path.exists():
             try:
                 with open(path, "rb") as f:
@@ -241,13 +243,14 @@ class ClearingPriceModel:
     def train_and_save(
         cls,
         df: pd.DataFrame,
-        path: Path = MODEL_PATH,
+        path: Optional[Path] = None,
     ) -> "ClearingPriceModel":
         """
         Fit the three quantile models on a bid_history frame, run
         season-grouped CV (pinball loss + empirical coverage per
         quantile), and persist model + metadata.
         """
+        path = path or MODEL_PATH
         if df is None or df.empty or len(df) < MIN_TRAIN_ROWS:
             n = 0 if df is None else len(df)
             warnings.warn(

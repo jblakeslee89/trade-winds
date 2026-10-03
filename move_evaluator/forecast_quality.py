@@ -33,6 +33,7 @@ CLI:
 
 from __future__ import annotations
 
+import math
 import statistics as _st
 import sys
 from pathlib import Path
@@ -45,6 +46,7 @@ if str(_ME_DIR) not in sys.path:
 from datetime import datetime as _dt  # noqa: E402
 
 from forecast_snapshot import ALL_CATS, load_snapshots  # noqa: E402
+from league_config import current_year
 
 # A snapshot taken fewer than this many days before the reference standings is
 # being graded on a nearly settled question; it is listed but never averaged.
@@ -126,7 +128,7 @@ def snapshot_integrity(snap: dict) -> dict:
     return out
 
 
-def clean_snapshots(year: int = 2026) -> tuple[list[dict], list[dict]]:
+def clean_snapshots(year: int = current_year()) -> tuple[list[dict], list[dict]]:
     """Split saved snapshots into (usable, rejected-for-corruption)."""
     good, bad = [], []
     for snap in load_snapshots(year):
@@ -167,7 +169,7 @@ def _reference_ranks(year: int, final_standings: Optional[dict]) -> dict:
         return {}
 
 
-def grade_history(year: int = 2026,
+def grade_history(year: int = current_year(),
                   final_standings: Optional[dict] = None,
                   skip_corrupt: bool = True) -> list[dict]:
     """
@@ -218,7 +220,7 @@ def grade_history(year: int = 2026,
     return out
 
 
-def current_grade(year: int = 2026,
+def current_grade(year: int = current_year(),
                   final_standings: Optional[dict] = None,
                   recent_n: int = 4) -> dict:
     """
@@ -266,7 +268,7 @@ def current_grade(year: int = 2026,
     }
 
 
-def grade_headline(grade: Optional[dict] = None, year: int = 2026) -> str:
+def grade_headline(grade: Optional[dict] = None, year: int = current_year()) -> str:
     """One line, meant to be printed on any brief or dashboard that quotes a forecast."""
     g = grade or current_grade(year)
     if not g.get("available"):
@@ -303,7 +305,7 @@ def _gap_days(a: Optional[str], b: Optional[str]) -> Optional[int]:
         return None
 
 
-def weekly_stability(year: int = 2026, recent_n: int = 4,
+def weekly_stability(year: int = current_year(), recent_n: int = 4,
                      min_gap_days: int = 3) -> dict:
     """
     How far a team's projected finish typically moves between consecutive runs.
@@ -361,21 +363,22 @@ def weekly_stability(year: int = 2026, recent_n: int = 4,
         "worst_weekly_swing_pts":   round(max(pair_means), 2),
         # Band half-width to quote around a projected finish. Uses the recent
         # regime when it is noisier than usual, so deadline weeks widen the band.
-        "band_pts": round(max(typical, _st.mean(recent)), 1),
+        # Round up so the quoted band never falls below the typical swing.
+        "band_pts": math.ceil(max(typical, _st.mean(recent)) * 10 - 1e-9) / 10,
         "pairs": per_pair,
     }
 
 
 def projected_range(points: float,
                     stability: Optional[dict] = None,
-                    year: int = 2026) -> tuple[float, float]:
+                    year: int = current_year()) -> tuple[float, float]:
     """Turn a projected point total into the range a brief should actually quote."""
     s = stability or weekly_stability(year)
     band = s.get("band_pts", 0.0) if s.get("available") else 0.0
     return (round(points - band, 1), round(points + band, 1))
 
 
-def stability_headline(stability: Optional[dict] = None, year: int = 2026) -> str:
+def stability_headline(stability: Optional[dict] = None, year: int = current_year()) -> str:
     s = stability or weekly_stability(year)
     if not s.get("available"):
         return "Forecast stability: not enough snapshots yet."
@@ -393,7 +396,7 @@ if __name__ == "__main__":
     import warnings
     warnings.filterwarnings("ignore")
     cmd = sys.argv[1] if len(sys.argv) > 1 else "grade"
-    yr = next((int(a) for a in sys.argv[2:] if a.isdigit()), 2026)
+    yr = next((int(a) for a in sys.argv[2:] if a.isdigit()), current_year())
 
     if cmd == "grade":
         g = current_grade(yr)

@@ -1,23 +1,22 @@
 {
   "denominators": {
-    "avg": 0.0021,
-    "hr": 9.8852,
-    "rbi": 19.1515,
-    "r": 19.6154,
-    "sb": 8.6825,
-    "era": 0.0801,
-    "whip": 0.0182,
-    "w": 3.5167,
-    "k": 42.0909,
-    "sv": 6.1719
+    "avg": 0.00193,
+    "hr": 9.01639,
+    "rbi": 18.95984,
+    "r": 18.54817,
+    "sb": 10.98278,
+    "era": 0.08632,
+    "whip": 0.01308,
+    "w": 3.07463,
+    "k": 46.11544,
+    "sv": 7.31446
   },
   "source_years": [
-    2021,
-    2022,
     2023,
     2024,
-    2025
+    2025,
+    2026
   ],
-  "method": "avg_adjacent_pair_diff",
-  "notes": "SGP denominator = mean absolute stat diff between adjacent standings positions across all years. Computed from AYRL CBS Sports historical standings 2021-2025."
+  "method": "sd_gap",
+  "notes": "SD of team totals per season x expected adjacent gap for a 12-team league (d2/(n-1)), averaged over seasons from 2023 on. See sgp_engine.DENOM_METHOD."
 }

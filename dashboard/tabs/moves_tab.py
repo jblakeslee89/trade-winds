@@ -29,6 +29,7 @@ from dashboard.theme import (
 )
 from dashboard.widgets.autocomplete import AutocompleteEntry
 from dashboard.widgets.explainers import Legend, InfoButton
+from league_config import current_year
 
 # Path to move_evaluator package (set by app.py on startup, but we guard here too)
 _MOVE_EVAL_DIR = Path(__file__).parent.parent.parent / "move_evaluator"
@@ -521,7 +522,7 @@ class MovesTab(ctk.CTkFrame):
             row2, font=FONT_BODY, fg_color=BG_INPUT,
             text_color=FG_PRIMARY, border_width=0, corner_radius=6, width=62,
         )
-        self._entry_year_pickup.insert(0, "2026")
+        self._entry_year_pickup.insert(0, str(current_year()))
         self._entry_year_pickup.pack(side="left", padx=(4, 20))
 
         self._btn_evaluate = ctk.CTkButton(
@@ -569,7 +570,7 @@ class MovesTab(ctk.CTkFrame):
 
         try:
             bid  = int(bid_str)  if bid_str  else None
-            year = int(year_str) if year_str else 2026
+            year = int(year_str) if year_str else current_year()
         except ValueError:
             self._set_output(self._output_pickup, "Bid and year must be integers.")
             return
@@ -839,7 +840,7 @@ class MovesTab(ctk.CTkFrame):
             row3, font=FONT_BODY, fg_color=BG_INPUT,
             text_color=FG_PRIMARY, border_width=0, corner_radius=6, width=62,
         )
-        self._entry_year_trade.insert(0, "2026")
+        self._entry_year_trade.insert(0, str(current_year()))
         self._entry_year_trade.pack(side="left", padx=(4, 20))
 
         self._btn_trade = ctk.CTkButton(
@@ -919,7 +920,7 @@ class MovesTab(ctk.CTkFrame):
                 from sgp_engine import compute_player_sgp, load_or_compute_denominators
 
                 year_str = self._entry_year_trade.get().strip()
-                year = int(year_str) if year_str else 2026
+                year = int(year_str) if year_str else current_year()
                 rosters = load_rosters(year)
                 if not rosters:
                     self.after(0, lambda: self._set_output(
@@ -1103,7 +1104,7 @@ class MovesTab(ctk.CTkFrame):
             return
 
         try:
-            year = int(year_str) if year_str else 2026
+            year = int(year_str) if year_str else current_year()
         except ValueError:
             self._set_output(self._output_trade, "Year must be an integer.")
             return

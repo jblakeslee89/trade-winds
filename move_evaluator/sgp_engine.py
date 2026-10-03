@@ -121,8 +121,8 @@ GENERIC_MARKET_DENOMINATORS: dict[str, float] = {
 # import fails. AYRL standings history carries no team AB/IP, so the values
 # are roster-arithmetic estimates, not league-calibrated.
 
-_TEAM_AB_FULL_FALLBACK = 5500.0
-_TEAM_IP_FULL_FALLBACK = 1440.0
+_TEAM_AB_FULL_FALLBACK = 7000.0
+_TEAM_IP_FULL_FALLBACK = 1290.0
 
 # Approximate league AB/PA ratio, used only when a projection row is missing
 # AB and the AVG marginal must fall back to PA (see compute_player_sgp).
@@ -229,9 +229,70 @@ def standings_template(year: int = 2024, n_teams: int = 12) -> dict:
 # SGP denominator calibration
 # ---------------------------------------------------------------------------
 
+# Denominator method (2026 audit, audit/2026/valuation T1_1-T1_3):
+#   "sd_gap" (default): per category and season, the SD of team totals times
+#     the expected gap between adjacent order statistics in a league of the
+#     target size (E[range of n normals] / (n - 1); 0.296 SD for 12 teams),
+#     averaged over seasons. Uses every team, not just the two extremes, and
+#     corrects for 13- and 15-team seasons having smaller gaps.
+#   "adjacent": the original mean adjacent-pair difference.
+# DENOM_FIRST_YEAR drops 2021-22: the 2023 rule changes moved steals into a
+# new regime (SD-based gap 6.4 before vs 11.0 after).
+DENOM_METHOD: str = "sd_gap"
+DENOM_FIRST_YEAR: int = 2023
+
+# Expected range of n iid standard normals (the d2 control-chart constant).
+_D2 = {8: 2.847, 9: 2.970, 10: 3.078, 11: 3.173, 12: 3.258, 13: 3.336,
+       14: 3.407, 15: 3.472, 16: 3.532}
+
+
+def _season_category_values(data: dict) -> dict[str, list[float]]:
+    """{internal_cat: [team values]} from a CBS-format standings dict."""
+    out: dict[str, list[float]] = {}
+    for cbs_name, rows in (data.get("categories") or {}).items():
+        internal = _CBS_CAT_MAP.get(cbs_name)
+        if internal is None:
+            continue
+        vals = []
+        for r in rows:
+            v = r[1] if isinstance(r, (list, tuple)) else r.get("value")
+            if v is not None:
+                vals.append(float(v))
+        out[internal] = vals
+    return out
+
+
+def calibrate_sgp_denominators_sd_gap(
+    standings_years: list[int],
+    target_teams: Optional[int] = None,
+) -> dict[str, float]:
+    """SD-based SGP denominators scaled to a `target_teams` league.
+
+    For each season and category: SD(team totals, ddof=1) x d2(target)/(target-1).
+    Seasons are averaged with equal weight. Categories with fewer than two
+    seasons of data fall back to the adjacent-pair method's answer.
+    """
+    if target_teams is None:
+        from league_config import get_league_config, current_year
+        target_teams = get_league_config(current_year()).n_teams
+    gap = _D2.get(target_teams, 3.258) / (target_teams - 1)
+    per_cat: dict[str, list[float]] = {c: [] for c in BATTING_CATS + PITCHING_CATS}
+    for year in standings_years:
+        data = load_standings(year)
+        if not data or "categories" not in data:
+            continue
+        for cat, vals in _season_category_values(data).items():
+            if len(vals) >= 6:
+                per_cat[cat].append(float(np.std(vals, ddof=1)) * gap)
+    fallback = calibrate_sgp_denominators(standings_years)
+    return {cat: (float(np.mean(v)) if len(v) >= 2 else fallback[cat])
+            for cat, v in per_cat.items()}
+
+
 def calibrate_sgp_denominators(standings_years: list[int]) -> dict[str, float]:
     """
-    Compute SGP denominators from one or more years of AYRL standings data.
+    Compute SGP denominators from one or more years of AYRL standings data
+    (the original "adjacent" method; see calibrate_sgp_denominators_sd_gap).
 
     For each category, the denominator is the average stat difference between
     adjacent standings positions (averaged across all adjacent pairs and all years).
@@ -337,42 +398,40 @@ def load_or_compute_denominators(
     """
     cache_path = HISTORY_DIR / "sgp_denominators.json"
 
+    if years is None:
+        years = sorted(
+            int(p.stem.split("_")[1]) for p in HISTORY_DIR.glob("standings_*.json")
+            if p.stem.split("_")[1].isdigit()
+            and int(p.stem.split("_")[1]) >= DENOM_FIRST_YEAR
+        )
+        # Fall back to every season if the post-rule-change window is empty.
+        if not years:
+            years = sorted(
+                int(p.stem.split("_")[1]) for p in HISTORY_DIR.glob("standings_*.json")
+                if p.stem.split("_")[1].isdigit()
+            )
+
+    # The cache is only valid for the method and seasons it was built from;
+    # a new season of standings (or a method change) rebuilds it, so the
+    # file can no longer go stale the way the 2021-25 cache did.
     if cache and cache_path.exists():
         with open(cache_path) as f:
             raw = json.load(f)
-        # New format: has a "denominators" sub-key (may use CBS or internal names)
-        if "denominators" in raw:
+        if (raw.get("method") == DENOM_METHOD
+                and raw.get("source_years") == list(years)
+                and "denominators" in raw):
             sub = raw["denominators"]
             denoms = {}
             for name, val in sub.items():
                 if val is None:
                     continue
-                # Check if it's already an internal name
-                if name in (BATTING_CATS + PITCHING_CATS):
-                    denoms[name] = float(val)
-                else:
-                    # Try CBS-style mapping
-                    internal = _CBS_CAT_MAP.get(name)
-                    if internal:
-                        denoms[internal] = float(val)
-            # Fill any missing cats with fallback
+                internal = name if name in (BATTING_CATS + PITCHING_CATS) else _CBS_CAT_MAP.get(name)
+                if internal:
+                    denoms[internal] = float(val)
             for cat in BATTING_CATS + PITCHING_CATS:
                 if cat not in denoms:
                     denoms[cat] = _FALLBACK_SGP_DENOMINATORS[cat]
             return denoms
-        # Old format: already keyed by internal names at top level
-        if all(k in (BATTING_CATS + PITCHING_CATS) for k in raw):
-            return raw
-
-    if years is None:
-        # Try to find all years with standings data
-        years = []
-        for p in HISTORY_DIR.glob("standings_*.json"):
-            try:
-                yr = int(p.stem.split("_")[1])
-                years.append(yr)
-            except (ValueError, IndexError):
-                pass
 
     if not years:
         warnings.warn(
@@ -383,11 +442,21 @@ def load_or_compute_denominators(
         )
         return _FALLBACK_SGP_DENOMINATORS.copy()
 
-    denoms = calibrate_sgp_denominators(years)
+    if DENOM_METHOD == "sd_gap":
+        denoms = calibrate_sgp_denominators_sd_gap(list(years))
+        note = ("SD of team totals per season x expected adjacent gap for a "
+                "12-team league (d2/(n-1)), averaged over seasons from "
+                f"{DENOM_FIRST_YEAR} on. See sgp_engine.DENOM_METHOD.")
+    else:
+        denoms = calibrate_sgp_denominators(list(years))
+        note = "Mean absolute stat diff between adjacent standings positions."
 
     if cache:
         with open(cache_path, "w") as f:
-            json.dump(denoms, f, indent=2)
+            json.dump({"denominators": {k: round(v, 5) for k, v in denoms.items()},
+                       "source_years": list(years),
+                       "method": DENOM_METHOD,
+                       "notes": note}, f, indent=2)
         print(f"[sgp] SGP denominators saved: {cache_path}")
 
     return denoms

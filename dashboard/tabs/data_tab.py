@@ -28,6 +28,7 @@ from dashboard.theme import (
     FONT_HEADER, FONT_SUBHEADER, FONT_BODY, FONT_SMALL, FONT_MONO,
 )
 from dashboard.widgets.explainers import InfoButton
+from league_config import current_year
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
@@ -431,7 +432,7 @@ class DataTab(ctk.CTkFrame):
         try:
             year = int(self._get_year())
         except ValueError:
-            year = 2026
+            year = current_year()
 
         self._btn_cbs_all.configure(state="disabled")
         self._cbs_status_var.set("Updating...")
@@ -702,7 +703,7 @@ class DataTab(ctk.CTkFrame):
         inner1.pack(fill="x", padx=14, pady=10)
 
         ctk.CTkLabel(inner1, text="Season:", font=FONT_BODY, text_color=FG_DIM).pack(side="left")
-        self._year_var = ctk.StringVar(value="2026")
+        self._year_var = ctk.StringVar(value=str(current_year()))
         ctk.CTkEntry(
             inner1, textvariable=self._year_var, width=64, font=FONT_BODY,
             fg_color=BG_INPUT, border_color=BG_HOVER, text_color=FG_PRIMARY,
@@ -795,11 +796,11 @@ class DataTab(ctk.CTkFrame):
         ).pack(side="left")
 
     def _get_year(self) -> str:
-        """Get year from the advanced field, defaulting to 2026."""
+        """Get year from the advanced field, defaulting to the current season."""
         try:
-            return self._year_var.get().strip() or "2026"
+            return self._year_var.get().strip() or str(current_year())
         except Exception:
-            return "2026"
+            return str(current_year())
 
     # ── ROS import ────────────────────────────────────────────────────────────
 

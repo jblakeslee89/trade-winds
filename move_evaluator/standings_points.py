@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 import pandas as pd
+from league_config import current_year
 
 _ME_DIR = Path(__file__).resolve().parent
 if str(_ME_DIR) not in sys.path:
@@ -449,7 +450,7 @@ def marginal_points(
     team: str = DEFAULT_TEAM,
     add: Optional[Sequence[str]] = None,
     drop: Optional[Sequence[str]] = None,
-    year: int = 2026,
+    year: int = current_year(),
     replacement_fill: bool = True,
     standings: Optional[pd.DataFrame] = None,
 ) -> dict:
@@ -516,7 +517,7 @@ def marginal_points(
 
 def best_alternative(
     team: str = DEFAULT_TEAM,
-    year: int = 2026,
+    year: int = current_year(),
     side: Optional[str] = None,
     exclude: Sequence[str] = (),
     standings: Optional[pd.DataFrame] = None,

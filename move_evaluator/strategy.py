@@ -55,6 +55,7 @@ from standings_points import (               # noqa: E402
     active_lineup as _active_lineup,
     rostered_names as _rostered_names,
 )
+from league_config import current_year
 
 
 def _fmt(value: Optional[float], cat: str) -> str:
@@ -79,7 +80,7 @@ def _load_forecast(year: int, standings: Optional[pd.DataFrame]):
 
 # ── 1. Category leverage ────────────────────────────────────────────────────
 
-def category_leverage(year: int = 2026, team: str = DEFAULT_TEAM,
+def category_leverage(year: int = current_year(), team: str = DEFAULT_TEAM,
                       standings: Optional[pd.DataFrame] = None) -> list[dict]:
     """
     Per-category leverage for `team`. Each row:
@@ -131,7 +132,7 @@ def category_leverage(year: int = 2026, team: str = DEFAULT_TEAM,
 
 # ── 2. Free-agent marginal-points scan ──────────────────────────────────────
 
-def scan_free_agents(year: int = 2026, team: str = DEFAULT_TEAM, top_n: int = 20,
+def scan_free_agents(year: int = current_year(), team: str = DEFAULT_TEAM, top_n: int = 20,
                     standings: Optional[pd.DataFrame] = None) -> list[dict]:
     """
     Rank available players by marginal roto points added to `team`.
@@ -209,7 +210,7 @@ def scan_free_agents(year: int = 2026, team: str = DEFAULT_TEAM, top_n: int = 20
 
 # ── 3. Combined report + narrative ──────────────────────────────────────────
 
-def strategy_report(year: int = 2026, team: str = DEFAULT_TEAM, top_n: int = 15) -> dict:
+def strategy_report(year: int = current_year(), team: str = DEFAULT_TEAM, top_n: int = 15) -> dict:
     standings, meta = _load_forecast(year, None)
     lev = category_leverage(year, team, standings=standings)
     fas = scan_free_agents(year, team, top_n=top_n, standings=standings)
@@ -291,4 +292,4 @@ if __name__ == "__main__":
     warnings.filterwarnings("ignore")
     team = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_TEAM
     topn = int(sys.argv[2]) if len(sys.argv) > 2 else 15
-    _print_report(strategy_report(2026, team, top_n=topn))
+    _print_report(strategy_report(current_year(), team, top_n=topn))

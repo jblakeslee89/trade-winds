@@ -25,6 +25,7 @@ from dashboard.theme import (
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
 from dashboard.widgets.explainers import Legend, InfoButton
+from league_config import current_year
 
 # ── Explainer copy ──────────────────────────────────────────────────────────
 
@@ -139,7 +140,7 @@ class AuditTab(ctk.CTkFrame):
             ctrl, text="Season:", font=FONT_BODY, text_color=FG_DIM,
         ).pack(side="left", padx=(0, 4))
 
-        self._year_var = ctk.StringVar(value="2026")
+        self._year_var = ctk.StringVar(value=str(current_year()))
         self._year_entry = ctk.CTkEntry(
             ctrl, textvariable=self._year_var,
             width=55, font=FONT_BODY,

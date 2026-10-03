@@ -345,7 +345,8 @@ def observed_trade_stats(years: Optional[list[int]] = None) -> dict:
     total_trades, total_weeks, late = 0, 0.0, 0
     rates: dict[int, float] = {}
     for yr, dts in sorted(per_year.items()):
-        start = date(yr, *abm._SEASON_START)
+        from league_config import season_dates
+        start = season_dates(yr)[0]
         end = min(abm.trade_deadline_date(yr), date.today())
         weeks = max((end - start).days / 7.0, 1.0)
         rates[yr] = round(len(dts) / weeks, 2)

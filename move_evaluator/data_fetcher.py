@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from league_config import current_year
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -158,7 +159,7 @@ def list_missing_ros_projections() -> list[str]:
 # ---------------------------------------------------------------------------
 
 def fetch_statcast_season(
-    year: int = 2025,
+    year: int = current_year(),
     force: bool = False,
 ) -> pd.DataFrame:
     """
@@ -206,7 +207,7 @@ def fetch_statcast_season(
 
 
 def fetch_batting_order_history(
-    year: int = 2025,
+    year: int = current_year(),
     force: bool = False,
 ) -> pd.DataFrame:
     """
@@ -236,28 +237,16 @@ def fetch_batting_order_history(
         )
 
     # Pull in quarterly chunks to stay under row limits
-    chunks_by_year: dict[int, list[tuple[str, str]]] = {
-        2024: [
-            ("2024-03-20", "2024-05-01"),
-            ("2024-05-01", "2024-07-01"),
-            ("2024-07-01", "2024-09-01"),
-            ("2024-09-01", "2024-10-01"),
-        ],
-        2025: [
-            ("2025-03-27", "2025-05-15"),
-            ("2025-05-15", "2025-07-15"),
-            ("2025-07-15", "2025-09-01"),
-            ("2025-09-01", "2025-10-01"),
-        ],
-    }
-    chunks = chunks_by_year.get(year, [])
-    if not chunks:
-        warnings.warn(
-            f"[batting_order] No date chunks defined for {year}. "
-            "Add them to batting_order_history() in data_fetcher.py.",
-            stacklevel=2,
-        )
-        return pd.DataFrame()
+    # Four chunks spanning the regular season (from league_config), padded a
+    # few days each side so opening series and the last weekend are kept.
+    from datetime import timedelta as _td
+    from league_config import season_dates
+    _start, _end = season_dates(year)
+    _start, _end = _start - _td(days=7), _end + _td(days=4)
+    _step = (_end - _start) / 4
+    _edges = [_start + _step * i for i in range(4)] + [_end]
+    chunks = [(_edges[i].strftime("%Y-%m-%d"), _edges[i + 1].strftime("%Y-%m-%d"))
+              for i in range(4)]
 
     frames = []
     for start, end in chunks:
@@ -307,7 +296,7 @@ _TRANSACTION_TYPE_IL = {"DL", "IL", "Placed"}   # strings that indicate IL moves
 
 
 def fetch_il_history(
-    year: int = 2025,
+    year: int = current_year(),
     force: bool = False,
 ) -> pd.DataFrame:
     """
@@ -391,7 +380,7 @@ _INACTIVE_NON_IL_CODES = {
 }
 
 
-def fetch_current_il_list(year: int = 2026, force: bool = False) -> set[str]:
+def fetch_current_il_list(year: int = current_year(), force: bool = False) -> set[str]:
     """
     Fetch the current MLB injured list from the MLB Stats API.
 
@@ -711,7 +700,7 @@ def fetch_fg_leaders_actuals(stats: str, year: int, qual) -> pd.DataFrame:
 
 
 def fetch_fangraphs_batting_actuals(
-    year: int = 2025,
+    year: int = current_year(),
     min_pa: int = 50,
     force: bool = False,
 ) -> pd.DataFrame:
@@ -771,7 +760,7 @@ def fetch_fangraphs_batting_actuals(
 
 
 def fetch_fangraphs_pitching_actuals(
-    year: int = 2025,
+    year: int = current_year(),
     min_ip: float = 10.0,
     force: bool = False,
 ) -> pd.DataFrame:
@@ -957,7 +946,7 @@ def fetch_nfbc_adp(force: bool = False) -> pd.DataFrame:
 # 5. Convenience: refresh all on-demand sources
 # ---------------------------------------------------------------------------
 
-def refresh_all(year: int = 2025, force: bool = False) -> dict[str, str]:
+def refresh_all(year: int = current_year(), force: bool = False) -> dict[str, str]:
     """
     Refresh all on-demand data sources (Statcast, IL history, NFBC ADP).
     Fangraphs projections are manually imported — this function will report
@@ -1031,7 +1020,7 @@ def refresh_all(year: int = 2025, force: bool = False) -> dict[str, str]:
 if __name__ == "__main__":
     import sys
 
-    year = int(sys.argv[1]) if len(sys.argv) > 1 else 2025
+    year = int(sys.argv[1]) if len(sys.argv) > 1 else current_year()
     force = "--force" in sys.argv
 
     print(f"\n=== Trade Winds Move Evaluator: Data Refresh ({year}) ===\n")

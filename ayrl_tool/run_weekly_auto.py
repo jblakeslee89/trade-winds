@@ -190,22 +190,29 @@ def main():
     args = parser.parse_args()
 
     # ── Season guard ────────────────────────────────────────────────────
-    # The final weekly report is week-ending Sunday 2026-09-27 (generated
-    # the following Monday). Past that there is no season, so this job must
-    # not keep emailing. The Claude scheduled task carried this guard; now
-    # that launchd is the sole runner, the guard lives here.
-    from datetime import date as _date
-    SEASON_LAST_SUNDAY = _date(2026, 9, 27)
+    # Only weeks inside the MLB regular season get a report. The window
+    # comes from league_config (season_start / season_end per year), so the
+    # job needs no edit at rollover: add the new year's LeagueConfig and it
+    # starts with the first week-ending Sunday on or after Opening Day.
+    # Off-season runs (October through March) exit quietly as NO_DATA.
     try:
         _target_sunday = weekly.compute_week_window(args.week_ending).sunday.date()
     except Exception:
         _target_sunday = None
-    if _target_sunday and _target_sunday > SEASON_LAST_SUNDAY:
-        fail("NO_DATA", 3,
-             f"Season over: week-ending {_target_sunday} is after "
-             f"{SEASON_LAST_SUNDAY}. Nothing sent. This launchd job "
-             f"(com.tradewinds.ayrl-weekly) can be unloaded/retired.",
-             notify_msg="AYRL season over. Weekly run retired.")
+    if _target_sunday:
+        from league_config import season_dates
+        _open, _last = season_dates(_target_sunday.year)
+        if _target_sunday > _last:
+            fail("NO_DATA", 3,
+                 f"Season over: week-ending {_target_sunday} is after the "
+                 f"{_target_sunday.year} season's last day ({_last}). Nothing "
+                 f"sent. The job resumes automatically next season.",
+                 notify_msg="AYRL season over. Weekly run idle until next season.")
+        if _target_sunday < _open:
+            fail("NO_DATA", 3,
+                 f"Pre-season: week-ending {_target_sunday} is before Opening "
+                 f"Day ({_open}). Nothing sent.",
+                 notify_msg="AYRL pre-season. Weekly run idle.")
 
     # ── Preflight (--check) ─────────────────────────────────────────────
     # The two things that break an unattended send both need John's hands

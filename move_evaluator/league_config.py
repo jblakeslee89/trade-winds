@@ -5,10 +5,26 @@ Centralizes facts that change from season to season:
   - Number of AYRL fantasy teams
   - Eligible / excluded MLB franchises
   - Budget and roster slot constants
+  - MLB regular-season calendar and draft date
+  - The AYRL fantasy team names
+
+Season rollover checklist (do this each winter, before the draft):
+  1. Add a LeagueConfig for the new year (copy the prior year).
+  2. Set season_start / season_end from the published MLB schedule and
+     draft_date from the bylaws (last Saturday in March).
+  3. Update fantasy_teams if any AYRL team joined, left, or was renamed.
+  4. Update eligible/excluded MLB teams from the new bylaws; set confirmed=True.
+  Everything else (default years, season windows, the weekly email cutoff)
+  reads from here, so no other file needs a year edited.
 
 Public API:
-  get_league_config(year)  -> LeagueConfig
-  current_year()           -> int  (current or most recent configured year)
+  get_league_config(year)       -> LeagueConfig
+  current_year(today=None)      -> int  (latest configured year <= today's year)
+  season_dates(year)            -> (opening_day, last_day) as datetime.date
+  season_fraction_elapsed(year, today=None)    -> float in [0, 1]
+  season_fraction_remaining(year, today=None)  -> float in [0, 1]
+  fantasy_teams(year)           -> tuple of AYRL team names
+  MY_TEAM                       -> "Trade Winds"
 
 Usage:
   from league_config import get_league_config
@@ -31,7 +47,12 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Optional
+
+
+# The user's own AYRL team. Single source for every module's default.
+MY_TEAM: str = "Trade Winds"
 
 
 # ---------------------------------------------------------------------------
@@ -51,6 +72,12 @@ class LeagueConfig:
     eligible_mlb_teams: frozenset         # Fangraphs abbreviations of eligible teams
     excluded_mlb_teams: frozenset         # Fangraphs abbreviations of excluded teams
     notes:              str = ""
+    season_start:       Optional[date] = None   # MLB traditional Opening Day
+    season_end:         Optional[date] = None   # last day of the MLB regular season
+    draft_date:         Optional[date] = None   # AYRL auction day
+    draft_budget:       int = 260               # auction dollars per team
+    fantasy_teams:      tuple = ()              # AYRL team names that season
+    confirmed:          bool = True             # False until that year's bylaws arrive
 
     @property
     def total_budget(self) -> int:
@@ -90,25 +117,20 @@ class LeagueConfig:
 # a player's rate contribution is scaled by his AB (or IP) share of a full
 # AYRL team's season total.
 #
-# Provenance: the AYRL standings history (data/league_history/
-# standings_2021.json .. standings_2025.json) records only the 10 roto
-# category values per team -- no team AB or IP -- so these CANNOT be
-# calibrated from league history. They are roster-arithmetic estimates:
-#   TEAM_AB_FULL: 14 active hitter slots * ~395 effective AB per slot ~ 5500
-#   TEAM_IP_FULL:  9 active pitcher slots * ~160 IP per slot          ~ 1440
-# Cross-check (2026 blended projections, eligible-team pool): counting the
-# top 14*12 hitters at full projected AB gives ~6640 AB/team and the top
-# 9*12 pitchers ~1370 IP/team; those are zero-downtime upper bounds, so the
-# constants below (which allow for injuries, bench churn, and part-timers)
-# sit plausibly beneath/near them. League minimum thresholds (4200 AB REHAB
-# Rule, 900 IP Midgets Rule) bound them from below.
+# Provenance: the CBS standings record only the 10 category values per team
+# (no AB or IP), so these are estimated from category totals. The 2026 audit
+# (audit/2026/valuation T1_6) backed out each team's AB from its hits-based
+# AVG and counting totals and its IP from K, W, ERA and WHIP: AB ran 6,455 to
+# 7,975 per team (about 7,000 typical) and IP 966 to 1,473 (about 1,290
+# typical). The earlier roster-arithmetic constants (5,500 AB, 1,440 IP)
+# overweighted AVG by about 28% and underweighted ERA/WHIP by about 10%.
+# League minimum thresholds (4200 AB REHAB Rule, 900 IP Midgets Rule) bound
+# them from below.
 #
-# How to update: if the CBS standings scrape ever exposes team AB/IP, set
-# these to the multi-year mean per-team value (divide each season's total by
-# that season's own num_teams -- 2024/2025 had 13 teams) rounded to the
-# nearest 10, and note the source years here.
-TEAM_AB_FULL: int = 5500
-TEAM_IP_FULL: int = 1440
+# How to update: if a CBS scrape ever exposes team AB/IP, set these to the
+# multi-year mean per-team value, rounded to the nearest 10.
+TEAM_AB_FULL: int = 7000
+TEAM_IP_FULL: int = 1290
 
 
 # ---------------------------------------------------------------------------
@@ -153,6 +175,14 @@ _EXCLUDED_2026: frozenset = frozenset({
     "TEX",  # Rangers
 })
 
+# AYRL fantasy teams. 2025 had 13 (White Knights left after 2025).
+_TEAMS_2026: tuple = (
+    "Big Reds Roids", "Bombers", "Boulders", "Gems", "Globetrotters",
+    "Hanover Shoes", "Lancers", "Legacy", "OGs", "Stompers",
+    "Trade Winds", "Yankees",
+)
+_TEAMS_2025: tuple = tuple(sorted(_TEAMS_2026 + ("White Knights",)))
+
 # 2025 -- same excluded teams as 2026 (best approximation; Athletics now ATH).
 # n_teams assumed 12 (same as 2026); update if different.
 _ELIGIBLE_2025: frozenset = _ELIGIBLE_2026  # ATH is correct for 2025+
@@ -184,6 +214,27 @@ _EXCLUDED_2021: frozenset = _EXCLUDED_2026
 
 _CONFIGS: dict[int, LeagueConfig] = {
 
+    2027: LeagueConfig(
+        year               = 2027,
+        n_teams            = 12,
+        total_units        = 100,
+        bat_roster_spots   = 14,
+        pit_roster_spots   = 9,
+        bat_budget_frac    = 0.67,
+        pit_budget_frac    = 0.33,
+        eligible_mlb_teams = _ELIGIBLE_2026,
+        excluded_mlb_teams = _EXCLUDED_2026,
+        notes              = "PROVISIONAL: copied from 2026 until the 2027 bylaws arrive. "
+                             "MLB dates from the published 2027 schedule (Netflix opener "
+                             "Mar 24; traditional Opening Day Mar 25; ends Sep 26). The CBA "
+                             "expires Dec 1, 2026; revisit dates if a work stoppage shifts them.",
+        season_start       = date(2027, 3, 25),
+        season_end         = date(2027, 9, 26),
+        draft_date         = date(2027, 3, 27),
+        fantasy_teams      = _TEAMS_2026,
+        confirmed          = False,
+    ),
+
     2026: LeagueConfig(
         year               = 2026,
         n_teams            = 12,
@@ -195,6 +246,10 @@ _CONFIGS: dict[int, LeagueConfig] = {
         eligible_mlb_teams = _ELIGIBLE_2026,
         excluded_mlb_teams = _EXCLUDED_2026,
         notes              = "Confirmed from 2026 AYRL Clean Bylaws.pdf Section 4.",
+        season_start       = date(2026, 3, 26),
+        season_end         = date(2026, 9, 27),
+        draft_date         = date(2026, 3, 28),
+        fantasy_teams      = _TEAMS_2026,
     ),
 
     2025: LeagueConfig(
@@ -209,6 +264,9 @@ _CONFIGS: dict[int, LeagueConfig] = {
         excluded_mlb_teams = _EXCLUDED_2025,
         notes              = "n_teams=13 confirmed from standings_2025.json (includes White Knights, "
                              "who left after 2025). Excluded teams assumed same as 2026.",
+        season_start       = date(2025, 3, 27),
+        season_end         = date(2025, 9, 28),
+        fantasy_teams      = _TEAMS_2025,
     ),
 
     2024: LeagueConfig(
@@ -223,6 +281,8 @@ _CONFIGS: dict[int, LeagueConfig] = {
         excluded_mlb_teams = _EXCLUDED_2024,
         notes              = "n_teams=13 confirmed from standings_2024.json. Athletics = OAK. "
                              "Excluded teams assumed same as 2026; verify against 2024 bylaws.",
+        season_start       = date(2024, 3, 28),
+        season_end         = date(2024, 9, 29),
     ),
 
     2023: LeagueConfig(
@@ -237,6 +297,8 @@ _CONFIGS: dict[int, LeagueConfig] = {
         excluded_mlb_teams = _EXCLUDED_2023,
         notes              = "n_teams assumed 12; excluded teams assumed same as 2026. "
                              "Athletics = OAK. Update from bylaws if needed.",
+        season_start       = date(2023, 3, 30),
+        season_end         = date(2023, 10, 1),
     ),
 
     2022: LeagueConfig(
@@ -251,6 +313,8 @@ _CONFIGS: dict[int, LeagueConfig] = {
         excluded_mlb_teams = _EXCLUDED_2022,
         notes              = "n_teams assumed 12; excluded teams assumed same as 2026. "
                              "Athletics = OAK. Update from bylaws if needed.",
+        season_start       = date(2022, 4, 7),
+        season_end         = date(2022, 10, 5),
     ),
 
     2021: LeagueConfig(
@@ -265,11 +329,11 @@ _CONFIGS: dict[int, LeagueConfig] = {
         excluded_mlb_teams = _EXCLUDED_2021,
         notes              = "n_teams assumed 12; excluded teams assumed same as 2026. "
                              "Athletics = OAK. Update from bylaws if needed.",
+        season_start       = date(2021, 4, 1),
+        season_end         = date(2021, 10, 3),
     ),
 }
 
-# Year of most recent confirmed config (update when new bylaws arrive)
-_LATEST_CONFIRMED_YEAR: int = 2026
 
 
 # ---------------------------------------------------------------------------
@@ -289,7 +353,7 @@ def get_league_config(year: Optional[int] = None) -> LeagueConfig:
         falls back to the most recent year with a warning.
     """
     if year is None:
-        return _CONFIGS[_LATEST_CONFIRMED_YEAR]
+        return _CONFIGS[current_year()]
 
     if year in _CONFIGS:
         return _CONFIGS[year]
@@ -313,9 +377,59 @@ def get_league_config(year: Optional[int] = None) -> LeagueConfig:
     return _CONFIGS[fallback]
 
 
-def current_year() -> int:
-    """Return the most recent configured year."""
-    return _LATEST_CONFIRMED_YEAR
+def current_year(today: Optional[date] = None) -> int:
+    """
+    The AYRL season the tool should work on: the latest configured year that
+    is not after today's calendar year.
+
+    October to December this is the season just finished (useful for review);
+    from January 1 it is the upcoming season (draft prep). If the calendar
+    year has no config yet, the latest configured year is returned, so a
+    missing entry degrades to last season rather than crashing.
+    """
+    today = today or date.today()
+    eligible = [y for y in _CONFIGS if y <= today.year]
+    return max(eligible) if eligible else min(_CONFIGS)
+
+
+def season_dates(year: Optional[int] = None) -> tuple[date, date]:
+    """(Opening Day, last regular-season day) for the year.
+
+    Years without explicit dates fall back to the typical Mar 26 to Sep 27
+    window, the constants the forecast and evaluator used before 2027.
+    """
+    year = year or current_year()
+    cfg = _CONFIGS.get(year)
+    start = cfg.season_start if cfg and cfg.season_start else date(year, 3, 26)
+    end = cfg.season_end if cfg and cfg.season_end else date(year, 9, 27)
+    return start, end
+
+
+def season_fraction_elapsed(year: Optional[int] = None,
+                            today: Optional[date] = None) -> float:
+    """Calendar fraction of the regular season already played, in [0, 1]."""
+    start, end = season_dates(year)
+    today = today or date.today()
+    total = (end - start).days
+    if total <= 0:
+        return 0.0
+    return min(max((today - start).days / total, 0.0), 1.0)
+
+
+def season_fraction_remaining(year: Optional[int] = None,
+                              today: Optional[date] = None) -> float:
+    """Calendar fraction of the regular season still to play, in [0, 1]."""
+    return 1.0 - season_fraction_elapsed(year, today)
+
+
+def fantasy_teams(year: Optional[int] = None) -> tuple:
+    """AYRL team names for the year (falls back to the nearest year that has them)."""
+    year = year or current_year()
+    if year in _CONFIGS and _CONFIGS[year].fantasy_teams:
+        return _CONFIGS[year].fantasy_teams
+    with_teams = [y for y in _CONFIGS if _CONFIGS[y].fantasy_teams]
+    nearest = min(with_teams, key=lambda y: (abs(y - year), -y))
+    return _CONFIGS[nearest].fantasy_teams
 
 
 def list_configured_years() -> list[int]:
@@ -341,9 +455,11 @@ if __name__ == "__main__":
             f"{len(cfg.eligible_mlb_teams):>14}"
         )
 
-    print("\n2026 eligible teams:")
-    cfg26 = get_league_config(2026)
+    yr = current_year()
+    print(f"\nCurrent year: {yr}  season {season_dates(yr)[0]} to {season_dates(yr)[1]}")
+    print(f"\n{yr} eligible teams:")
+    cfg26 = get_league_config(yr)
     print("  " + ", ".join(sorted(cfg26.eligible_mlb_teams)))
-    print("\n2026 excluded teams:")
+    print(f"\n{yr} excluded teams:")
     print("  " + ", ".join(sorted(cfg26.excluded_mlb_teams)))
     print(f"\nNotes: {cfg26.notes}")

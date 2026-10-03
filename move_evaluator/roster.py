@@ -35,6 +35,7 @@ import sys
 from html.parser import HTMLParser  # used by _RosterParser
 from pathlib import Path
 from typing import Optional
+from league_config import current_year
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -745,7 +746,7 @@ def _parse_player_links(html: str) -> list[dict]:
     return players
 
 
-def fetch_available_players(session, year: int = 2026) -> list[dict]:
+def fetch_available_players(session, year: int = current_year()) -> list[dict]:
     """
     Scrape the CBS available players page for AYRL.
 
@@ -820,7 +821,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Fetch AYRL rosters from CBS Sports")
-    parser.add_argument("--year", type=int, default=2025)
+    parser.add_argument("--year", type=int, default=current_year())
     parser.add_argument(
         "--offline", action="store_true",
         help="Reconstruct rosters from saved transaction history (no CBS login required)"

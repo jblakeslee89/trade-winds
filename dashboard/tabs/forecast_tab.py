@@ -34,6 +34,7 @@ from dashboard.theme import (
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
 from dashboard.widgets.explainers import Legend, InfoButton
+from league_config import current_year
 
 # ── Project paths ─────────────────────────────────────────────────────────────
 
@@ -117,7 +118,7 @@ class ForecastTab(ctk.CTkFrame):
     def __init__(self, parent, **kwargs):
         super().__init__(parent, fg_color=BG_MAIN, corner_radius=0, **kwargs)
         _ensure_me_path()
-        self._year: int = 2026
+        self._year: int = current_year()
         self._last_standings = None    # cached standings DataFrame
         self._last_metadata:  dict = {}
         self._build()
@@ -145,7 +146,7 @@ class ForecastTab(ctk.CTkFrame):
         ctrl.pack(side="right")
 
         ctk.CTkLabel(ctrl, text="Year:", font=FONT_BODY, text_color=FG_DIM).pack(side="left", padx=(0, 4))
-        self._year_var = ctk.StringVar(value="2026")
+        self._year_var = ctk.StringVar(value=str(current_year()))
         ctk.CTkEntry(
             ctrl, textvariable=self._year_var, width=56, font=FONT_BODY,
             fg_color=BG_INPUT, border_color=BG_HOVER, text_color=FG_PRIMARY,
@@ -354,7 +355,7 @@ class ForecastTab(ctk.CTkFrame):
         try:
             year = int(self._year_var.get().strip())
         except ValueError:
-            year = 2026
+            year = current_year()
         _ensure_me_path()
         try:
             from season_forecast import roster_path
@@ -420,7 +421,7 @@ class ForecastTab(ctk.CTkFrame):
         try:
             year = int(self._year_var.get().strip())
         except ValueError:
-            year = 2026
+            year = current_year()
         self._year = year
 
         _ensure_me_path()
@@ -465,7 +466,7 @@ class ForecastTab(ctk.CTkFrame):
         try:
             year = int(self._year_var.get().strip())
         except ValueError:
-            year = 2026
+            year = current_year()
         self._year = year
 
         _ensure_me_path()

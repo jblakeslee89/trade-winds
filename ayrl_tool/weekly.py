@@ -98,6 +98,14 @@ class WeekWindow:
     week_label: str          # e.g. "May 17"
 
 
+def _result_year(result: "WeeklyResult") -> int:
+    """Season year of a weekly run: the year of its batch window."""
+    if result.window_start is not None:
+        return result.window_start.year
+    from league_config import current_year
+    return current_year()
+
+
 def compute_week_window(week_ending: str | date | datetime | None = None,
                         today: datetime | None = None) -> WeekWindow:
     """Resolve the Monday FAAB batch window for a week-ending Sunday.
@@ -620,7 +628,7 @@ def send_report_email(result: WeeklyResult,
     msg["From"] = from_email
     msg["To"] = to_email
     msg["Reply-To"] = REPLY_TO_EMAIL
-    msg["Subject"] = f"AYRL 2026 Moves & Money - {result.week_label}"
+    msg["Subject"] = f"AYRL {_result_year(result)} Moves & Money - {result.week_label}"
     msg.set_content(
         f"Hi Ken,\n\nAttached is this week's Moves & Money report "
         f"({result.week_label}).\n\nBest,\nJohn"
@@ -686,7 +694,7 @@ def persist_balances(result: WeeklyResult,
     if snapshot:
         try:
             from forecast_snapshot import take_snapshot
-            take_snapshot(2026, note=f"weekly auto-run {result.week_label}",
+            take_snapshot(_result_year(result), note=f"weekly auto-run {result.week_label}",
                           trades=result.extra_trade_players)
             log("Forecast snapshot logged.")
         except Exception as exc:

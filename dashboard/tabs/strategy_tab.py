@@ -30,6 +30,7 @@ from dashboard.theme import (
     FONT_HEADER, FONT_BODY, FONT_SMALL, FONT_MONO, FONT_SUBHEADER,
 )
 from dashboard.widgets.explainers import Legend, InfoButton
+from league_config import current_year
 
 _ROOT   = Path(__file__).parent.parent.parent
 _ME_DIR = _ROOT / "move_evaluator"
@@ -91,7 +92,7 @@ class StrategyTab(ctk.CTkFrame):
     def __init__(self, parent, **kwargs):
         super().__init__(parent, fg_color=BG_MAIN, corner_radius=0, **kwargs)
         _ensure_me_path()
-        self._year = 2026
+        self._year = current_year()
         self._build()
 
     # ── Layout ────────────────────────────────────────────────────────────────

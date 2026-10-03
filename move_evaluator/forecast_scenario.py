@@ -30,6 +30,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from typing import Iterable, Optional
+from league_config import current_year
 
 _ME_DIR = Path(__file__).resolve().parent
 if str(_ME_DIR) not in sys.path:
@@ -213,7 +214,7 @@ if __name__ == "__main__":
             i = j + 1
         return out
 
-    year = next((int(a) for a in args if a.isdigit() and len(a) == 4), 2026)
+    year = next((int(a) for a in args if a.isdigit() and len(a) == 4), current_year())
     team = args[args.index("--team") + 1] if "--team" in args else "Trade Winds"
     res = score_scenario(year, team, add=_multi("--add"), drop=_multi("--drop"),
                          rival_drift="--no-drift" not in args)

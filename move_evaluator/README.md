@@ -31,7 +31,6 @@ Trade Winds/
     theme.py                  Color constants, font system
     tabs/
       moves_tab.py            Move Evaluator (pickup/drop/trade)
-      draft_tab.py            Draft Tracker (rankings + bid recorder)
       ayrl_tab.py             Moves & Money (CBS scraper)
       audit_tab.py            Roster Audit (category strengths)
       data_tab.py             Data Refresh (Fangraphs, CBS, models)

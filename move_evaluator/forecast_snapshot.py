@@ -29,6 +29,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from league_config import current_year
 
 _ME_DIR = Path(__file__).resolve().parent
 if str(_ME_DIR) not in sys.path:
@@ -124,7 +125,7 @@ def _write_snapshot(doc: dict, year: int, ts: str) -> Path:
 
 
 def take_snapshot(
-    year: int = 2026,
+    year: int = current_year(),
     actual_standings: Optional[dict] = None,
     note: str = "",
     trades: Optional[list[dict]] = None,
@@ -176,7 +177,7 @@ def take_snapshot(
     return _write_snapshot(doc, year, ts)
 
 
-def load_snapshots(year: int = 2026) -> list[dict]:
+def load_snapshots(year: int = current_year()) -> list[dict]:
     """All snapshots for a year, oldest first."""
     snaps = []
     for p in sorted(SNAPSHOT_DIR.glob(f"forecast_{year}_*.json")):
@@ -204,7 +205,7 @@ def _rank_corr(rank_a: dict, rank_b: dict) -> Optional[float]:
     return cov / (sa * sb)
 
 
-def calibration_report(year: int = 2026, final_standings: Optional[dict] = None) -> dict:
+def calibration_report(year: int = current_year(), final_standings: Optional[dict] = None) -> dict:
     """
     Score each snapshot's projection against a reference ranking.
 
@@ -238,12 +239,12 @@ if __name__ == "__main__":
     warnings.filterwarnings("ignore")
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     if cmd == "list":
-        for s in load_snapshots(2026):
+        for s in load_snapshots(current_year()):
             print(f"{s['captured_at']}  {len(s['projected_standings'])} teams  "
                   f"actual={'yes' if s.get('actual_standings') else 'no'}  "
                   f"note={s.get('note','')!r}")
     elif cmd == "calibrate":
-        rep = calibration_report(2026)
+        rep = calibration_report(current_year())
         print(f"Reference: {rep['reference']}")
         for s in rep["snapshots"]:
             print(f"  {s['captured_at']}  corr={s['rank_corr']}  "

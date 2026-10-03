@@ -25,6 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+from league_config import current_year
 
 BASE_DIR   = Path(__file__).parent
 ROSTER_DIR = BASE_DIR / "data" / "rosters"
@@ -255,7 +256,7 @@ class VerificationReport:
 
 def verify_roster_claims(
     text: str,
-    year: int = 2026,
+    year: int = current_year(),
     your_team: str = "Trade Winds",
 ) -> VerificationReport:
     """
@@ -387,7 +388,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     args = sys.argv[1:]
-    year = 2026
+    year = current_year()
     your_team = "Trade Winds"
     if "--year" in args:
         i = args.index("--year")

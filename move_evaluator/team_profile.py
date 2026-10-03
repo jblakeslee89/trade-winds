@@ -40,6 +40,7 @@ from standings_context import (
     get_category_position,
     MY_TEAM,
 )
+from league_config import current_year
 
 # Optional: per-year league config for dynamic n_teams default
 try:
@@ -468,7 +469,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Build AYRL team SGP profiles")
-    parser.add_argument("--year", type=int, default=2025)
+    parser.add_argument("--year", type=int, default=current_year())
     parser.add_argument("--rebuild", action="store_true",
                         help="Force rebuild even if cache exists")
     args = parser.parse_args()

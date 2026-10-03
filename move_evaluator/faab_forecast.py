@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Optional
+from league_config import current_year
 
 BASE_DIR = Path(__file__).parent
 
@@ -373,7 +374,7 @@ def _find_comps(
 
 def forecast_player(
     player_name: str,
-    year: int = 2026,
+    year: int = current_year(),
     is_call_up: bool = False,
     is_closer: bool = False,
 ) -> FAABForecast:
