@@ -1,0 +1,16 @@
+sample,predictor,n,spearman,p_value,pearson,mae_sgp
+"all adds, added player",est_default_in,336,0.408,0.0,0.433,1.96
+"all adds, added player",est_ros_in,372,0.404,0.0,0.437,1.89
+"all adds, added player",ytd_pace_in,374,0.359,0.0,0.302,2.65
+adds found in default projections,est_default_in,336,0.408,0.0,0.433,1.96
+adds found in default projections,est_ros_in,336,0.437,0.0,0.454,1.91
+adds found in default projections,ytd_pace_in,336,0.367,0.0,0.307,2.73
+adds before Jun 1,est_default_in,163,0.156,0.0467,0.211,2.91
+adds before Jun 1,est_ros_in,167,0.152,0.0493,0.189,2.91
+adds before Jun 1,ytd_pace_in,169,0.165,0.0317,0.14,4.44
+adds Jun 1 or later,est_default_in,173,0.458,0.0,0.543,1.07
+adds Jun 1 or later,est_ros_in,205,0.406,0.0,0.515,1.06
+adds Jun 1 or later,ytd_pace_in,205,0.436,0.0,0.385,1.18
+"swaps, in minus out",est_default_delta,145,0.005,0.9523,0.131,2.43
+"swaps, in minus out",est_ros_delta,145,0.054,0.5219,0.148,2.31
+"swaps, in minus out",ytd_delta,145,0.194,0.0197,0.195,2.83

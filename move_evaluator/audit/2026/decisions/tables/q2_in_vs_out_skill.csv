@@ -1,0 +1,5 @@
+sample,predictor,n,spearman,p_value,pearson,mae_sgp
+swaps: added player,est_ros_in,145,0.372,0.0,0.42,1.72
+swaps: added player,ytd_pace_in,145,0.337,0.0,0.389,2.21
+swaps: dropped player,est_ros_out,144,0.401,0.0,0.615,1.58
+swaps: dropped player,ytd_pace_out,145,0.253,0.0021,0.379,1.86

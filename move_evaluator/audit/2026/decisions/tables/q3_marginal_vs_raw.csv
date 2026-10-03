@@ -1,0 +1,217 @@
+date,team,kind,player_in,player_out,est_ros_delta,proj_marginal_pts,realized_delta,realized_pts_delta,raw_band,marg_band,real_band,disagree,raw_right,marg_right,raw_abs_err,marg_abs_err
+2026-06-08,Hanover Shoes,swap,Brandon Young,Kai-Wei Teng,-0.7135919678247793,0.0,3.788910258383027,4.0,neg,neutral,pos,True,False,False,4.7135919678247795,4.0
+2026-06-08,Hanover Shoes,add_only,Triston Casas,,0.911054982393379,1.5,0.0,-0.0,pos,pos,neutral,False,False,False,0.911054982393379,1.5
+2026-06-08,Hanover Shoes,il_cover,Amed Rosario,,2.648196916165442,2.5,1.6884906121623844,1.0,pos,pos,pos,False,True,True,1.6481969161654422,1.5
+2026-06-08,Stompers,swap,Luke Weaver,Steven Matz,-1.0936455249850674,0.0,1.1771007989311835,4.0,neg,neutral,pos,True,False,False,5.093645524985067,4.0
+2026-06-08,Stompers,swap,Tristan Gray,Ildemaro Vargas,-0.5923120312839938,-0.5,-3.340213636318359,-4.0,neg,neg,neg,False,True,True,3.407687968716006,3.5
+2026-06-08,Stompers,il_cover,Dylan Lee,,1.9555897387074705,0.0,1.8187900140058346,1.0,pos,neutral,pos,True,True,False,0.9555897387074705,1.0
+2026-06-08,Boulders,il_cover,Colton Cowser,,4.016838242052339,2.0,2.997066701024938,3.0,pos,pos,pos,False,True,True,1.016838242052339,1.0
+2026-06-08,Stompers,swap,Jake Mangum,Jake Meyers,0.4717406296393212,0.5,5.158466272402403,2.0,neutral,pos,pos,True,False,True,1.5282593703606788,1.5
+2026-06-08,Lancers,swap,Tatsuya Imai,Mitch Keller,-0.7017946788393501,-1.0,2.03417219955195,0.5,neg,neg,pos,False,False,False,1.20179467883935,1.5
+2026-06-08,Big Reds Roids,swap,Alex Lange,Stephen Kolek,-0.10185214366464201,-0.5,0.6257483687817234,0.5,neutral,neg,pos,True,False,False,0.601852143664642,1.0
+2026-06-15,Trade Winds,il_cover,Yohendrick Pinango,,0.01065334987143278,0.0,0.05224885155410372,0.5,neutral,neutral,pos,False,False,False,0.4893466501285672,0.5
+2026-06-15,Hanover Shoes,il_cover,Lawrence Butler,,6.180399138214657,2.0,6.9660028105370255,9.0,pos,pos,pos,False,True,True,2.819600861785343,7.0
+2026-06-15,Gems,il_cover,Blaze Alexander,,1.7045029741853606,2.0,2.432562229706958,4.0,pos,pos,pos,False,True,True,2.2954970258146394,2.0
+2026-06-15,Lancers,il_cover,Michael Massey,,2.7945269618452793,2.5,4.456312641558511,6.0,pos,pos,pos,False,True,True,3.2054730381547207,3.5
+2026-06-15,Stompers,swap,Samad Taylor,Joey Loperfido,-2.850578581101893,-5.0,3.1714368368736348,1.5,neg,neg,pos,False,False,False,4.350578581101892,6.5
+2026-06-22,Trade Winds,il_cover,Colt Keith,,4.637028489167805,0.0,3.0492845262149824,5.0,pos,neutral,pos,True,True,False,0.36297151083219514,5.0
+2026-06-22,Big Reds Roids,il_cover,Nathan Lukes,,3.144188060961142,5.0,4.180428458213968,6.0,pos,pos,pos,False,True,True,2.855811939038858,1.0
+2026-06-22,Trade Winds,swap,Javier Assad,Randy Vasquez,-0.9757633254627173,0.0,-0.6757545293327032,-0.0,neg,neutral,neutral,True,False,True,0.9757633254627173,0.0
+2026-06-22,Big Reds Roids,il_cover,Victor Caratini,,2.953724810519101,3.0,0.7543043148143704,3.5,pos,pos,pos,False,True,True,0.546275189480899,0.5
+2026-06-22,Bombers,il_cover,Griffin Jax,,3.29848824328949,1.5,4.118218741314554,8.5,pos,pos,pos,False,True,True,5.201511756710509,7.0
+2026-06-22,OGs,il_cover,Caleb Durbin,,4.848446907268171,3.5,7.069689579025323,4.0,pos,pos,pos,False,True,True,0.8484469072681708,0.5
+2026-06-22,Gems,il_cover,Tyler Callihan,,0.30660587250083826,0.0,0.38556234268178896,-0.0,neutral,neutral,neutral,False,True,True,0.30660587250083826,0.0
+2026-06-22,Hanover Shoes,swap,Tony Santillan,Aaron Ashby,-0.21073906424284283,0.0,-3.4301316784411635,-5.5,neutral,neutral,neg,False,False,False,5.289260935757158,5.5
+2026-06-22,Globetrotters,il_cover,Cooper Pratt,,0.13635631468054743,0.0,5.702604283911861,4.0,neutral,neutral,pos,False,False,False,3.8636436853194525,4.0
+2026-06-29,Big Reds Roids,il_cover,Tommy Troy,,0.29248911021466534,0.0,0.41304184086322854,0.5,neutral,neutral,pos,False,False,False,0.20751088978533466,0.5
+2026-06-29,Boulders,add_only,Hao Yu Lee,,0.27984567030362556,0.0,4.60918272304012,3.0,neutral,neutral,pos,False,False,False,2.7201543296963746,3.0
+2026-06-29,Hanover Shoes,swap,Caleb Kilian,Aaron Civale,-0.9472910518257421,0.0,-1.2466565721641691,-2.0,neg,neutral,neg,True,True,False,1.0527089481742578,2.0
+2026-06-29,Stompers,il_cover,Colt Keith,,4.3023975672690975,5.0,2.969361260123299,3.0,pos,pos,pos,False,True,True,1.3023975672690975,2.0
+2026-06-29,OGs,il_cover,Jake Bennett,,0.29054710936662775,0.0,4.087993741857309,2.5,neutral,neutral,pos,False,False,False,2.209452890633372,2.5
+2026-06-29,Lancers,il_cover,Cedric Mullins,,3.2989146598415733,3.0,3.3348011416506926,2.5,pos,pos,pos,False,True,True,0.7989146598415733,0.5
+2026-06-29,Stompers,il_cover,Eric Lauer,,1.126833631986762,1.0,1.180568614380224,-0.0,pos,pos,neutral,False,False,False,1.126833631986762,1.0
+2026-06-29,Trade Winds,swap,Elvis Alvarado,Christian Scott,-0.7429052626667625,-1.5,0.0031025092289196365,-0.5,neg,neg,neg,False,True,True,0.2429052626667625,1.0
+2026-06-29,Stompers,il_cover,Walker Buehler,,1.209067765699818,2.0,1.2230983776316715,1.0,pos,pos,pos,False,True,True,0.2090677656998181,1.0
+2026-07-06,Trade Winds,il_cover,Mark Vientos,,2.723176554100126,3.0,0.5415289267716813,1.0,pos,pos,pos,False,True,True,1.7231765541001258,2.0
+2026-07-06,Trade Winds,swap,Reynaldo Lopez,Javier Assad,1.5086123407280072,4.0,-1.9868065350990272,-2.0,pos,pos,neg,False,False,False,3.508612340728007,6.0
+2026-07-06,Trade Winds,swap,Shane Drohan,Martin Perez,0.5246419561640998,3.0,-0.5124449320253774,1.5,pos,pos,pos,False,True,True,0.9753580438359002,1.5
+2026-07-06,Globetrotters,il_cover,Lawrence Butler,,4.132223259998632,3.5,5.730322930693119,3.0,pos,pos,pos,False,True,True,1.1322232599986322,0.5
+2026-07-06,OGs,il_cover,Connor Prielipp,,1.8745033864666651,4.0,2.3144241211792727,-0.0,pos,pos,neutral,False,False,False,1.8745033864666651,4.0
+2026-07-06,Big Reds Roids,il_cover,Victor Bericoto,,0.7151888792710744,0.0,0.5757798293415909,1.5,pos,neutral,pos,True,True,False,0.7848111207289256,1.5
+2026-07-06,Bombers,add_only,Dominic Smith,,2.1865286848117407,1.0,1.1711364754693472,-1.0,pos,pos,neg,False,False,False,3.1865286848117407,2.0
+2026-07-06,Trade Winds,swap,Brandon Sproat,Elvis Alvarado,0.3766317766125389,0.0,-2.9018449244839406,-4.0,neutral,neutral,neg,False,False,False,4.376631776612539,4.0
+2026-07-06,Globetrotters,il_cover,Tyler Wells,,1.1124360386264691,0.0,3.781424184683485,2.0,pos,neutral,pos,True,True,False,0.8875639613735309,2.0
+2026-07-06,Lancers,il_cover,Michael Conforto,,1.5011547500015296,0.0,2.4144419395780425,3.0,pos,neutral,pos,True,True,False,1.4988452499984704,3.0
+2026-07-06,Gems,il_cover,Ian Seymour,,2.0682566322825022,2.0,3.497258569755609,7.0,pos,pos,pos,False,True,True,4.931743367717498,5.0
+2026-07-06,Boulders,swap,Esmerlyn Valdez,Austin Martin,0.2518065572391932,1.0,2.552566891031342,3.5,neutral,pos,pos,True,False,True,3.248193442760807,2.5
+2026-07-16,Gems,add_only,Samad Taylor,,2.238645000066953,0.0,2.1118710684560966,2.0,pos,neutral,pos,True,True,False,0.2386450000669531,2.0
+2026-07-16,Gems,swap,Jake Cronenworth,Blaze Alexander,0.5132544902001954,-2.0,3.4363876517031855,5.0,pos,neg,pos,True,True,False,4.486745509799805,7.0
+2026-07-16,Globetrotters,il_cover,Luis Lara,,0.10831893512031357,0.0,2.6742322079667176,3.0,neutral,neutral,pos,False,False,False,2.8916810648796862,3.0
+2026-07-16,Stompers,swap,Garrett Whitlock,J.T. Ginn,-0.2747701875133872,2.0,1.1544783377688874,2.0,neutral,pos,pos,True,False,True,2.274770187513387,0.0
+2026-07-16,Stompers,add_only,Mike Yastrzemski,,2.4451530290077867,2.0,1.6746106131430607,3.0,pos,pos,pos,False,True,True,0.5548469709922133,1.0
+2026-07-16,Trade Winds,il_cover,Jacob Gonzalez,,1.1863558855883807,1.0,1.438788617975492,4.5,pos,pos,pos,False,True,True,3.3136441144116193,3.5
+2026-07-16,Gems,il_cover,Brandon Pfaadt,,2.279214343471662,1.0,3.7652857728824505,4.0,pos,pos,pos,False,True,True,1.7207856565283381,3.0
+2026-07-16,Stompers,swap,Luke Weaver,Eric Lauer,0.9910287580029676,1.0,0.13207405071969414,3.0,pos,pos,pos,False,True,True,2.0089712419970325,2.0
+2026-07-16,Stompers,swap,Brewer Hicklen,Leody Taveras,-1.491838075384365,0.0,-1.4053359510628443,-3.0,neg,neutral,neg,True,True,False,1.508161924615635,3.0
+2026-07-16,Stompers,il_cover,Derek Hill,,1.2139699555964807,2.0,1.720079144620299,2.5,pos,pos,pos,False,True,True,1.2860300444035193,0.5
+2026-07-16,Bombers,il_cover,Ty France,,2.4760232574867476,3.0,6.141987009611531,7.0,pos,pos,pos,False,True,True,4.523976742513252,4.0
+2026-07-16,Stompers,swap,Grant Holmes,Walker Buehler,0.20081662209405926,1.0,0.07702141439417787,-0.0,neutral,pos,neutral,True,True,False,0.20081662209405926,1.0
+2026-07-16,Big Reds Roids,il_cover,Christian Scott,,2.059608368384585,2.0,1.9646163728848802,2.0,pos,pos,pos,False,True,True,0.05960836838458494,0.0
+2026-07-16,Boulders,swap,Joshua Kuroda-Grauer,Dylan Beavers,-1.6521524878260612,-1.0,-2.6765685818220355,-1.0,neg,neg,neg,False,True,True,0.6521524878260612,0.0
+2026-07-20,Trade Winds,swap,Jacob Webb,Martin Perez,-0.277862801077309,2.0,-0.17019245618674317,0.5,neutral,pos,pos,True,False,True,0.777862801077309,1.5
+2026-07-20,Hanover Shoes,swap,Andrew Kittredge,Rhett Lowder,0.3168196967295078,0.0,1.3725890489236843,4.5,neutral,neutral,pos,False,False,False,4.183180303270492,4.5
+2026-07-20,Trade Winds,il_cover,Zach Thornton,,0.40434813887540116,0.0,0.0,-0.0,neutral,neutral,neutral,False,True,True,0.40434813887540116,0.0
+2026-07-20,OGs,il_cover,J.T. Ginn,,1.7669218848384292,3.0,0.5514399705064613,-0.0,pos,pos,neutral,False,False,False,1.7669218848384292,3.0
+2026-07-20,Hanover Shoes,swap,Randy Dobnak,Caleb Kilian,-1.2014855435345377,-1.0,1.0778843850962074,2.0,neg,neg,pos,False,False,False,3.2014855435345377,3.0
+2026-07-20,Trade Winds,add_only,A.J. Smith-Shawver,,0.23915935610168443,0.0,-0.40397227937910424,-0.5,neutral,neutral,neg,False,False,False,0.7391593561016845,0.5
+2026-07-20,OGs,add_only,Lane Thomas,,3.1659446833528304,3.0,0.8219896364633704,-1.0,pos,pos,neg,False,False,False,4.16594468335283,4.0
+2026-07-20,Hanover Shoes,il_cover,Victor Mesa Jr.,,1.1614897035578442,1.0,3.9711144579777806,5.0,pos,pos,pos,False,True,True,3.8385102964421556,4.0
+2026-07-27,Trade Winds,swap,Tyler Tolbert,Jacob Gonzalez,-0.21699816468013167,-1.0,1.1829756485198863,2.0,neutral,neg,pos,True,False,False,2.2169981646801316,3.0
+2026-07-27,Legacy,il_cover,Jim Jarvis,,0.4089193429235994,0.0,-0.24299093343561873,-1.0,neutral,neutral,neg,False,False,False,1.4089193429235993,1.0
+2026-07-27,Big Reds Roids,il_cover,Tyler Stephenson,,1.799587739056649,1.0,2.757736758325315,5.0,pos,pos,pos,False,True,True,3.200412260943351,4.0
+2026-07-27,Trade Winds,swap,Brady Singer,Reynaldo Lopez,-0.19429447776023423,-3.0,-1.6294459363082268,-1.0,neutral,neg,neg,True,False,True,0.8057055222397658,2.0
+2026-07-27,Stompers,swap,Hogan Harris,Luke Weaver,-0.13642703843138615,-1.0,1.3165376574360035,-0.0,neutral,neg,neutral,True,True,False,0.13642703843138615,1.0
+2026-07-27,Gems,il_cover,Tim Tawa,,0.2440753603131709,0.0,3.7690639083093593,4.0,neutral,neutral,pos,False,False,False,3.755924639686829,4.0
+2026-07-27,Bombers,il_cover,Robert Gasser,,0.8795216048384088,-0.5,2.332916532718544,5.0,pos,neg,pos,True,True,False,4.120478395161591,5.5
+2026-07-27,Boulders,il_cover,Christian Encarnacion-Strand,,0.03241697029985666,0.0,3.7002826808912577,3.0,neutral,neutral,pos,False,False,False,2.9675830297001435,3.0
+2026-07-27,Trade Winds,swap,Zach Thornton,Brandon Sproat,-1.1521075448524523,-2.0,0.5327674184641337,-0.5,neg,neg,neg,False,True,True,0.6521075448524523,1.5
+2026-08-03,Trade Winds,swap,Camilo Doval,Zach Thornton,0.6108854384852931,2.0,0.4596114422671001,-0.5,pos,pos,neg,False,False,False,1.110885438485293,2.5
+2026-08-03,Trade Winds,il_cover,Tyrone Taylor,,0.6303942891232781,1.0,2.294309681016218,2.5,pos,pos,pos,False,True,True,1.869605710876722,1.5
+2026-08-03,Trade Winds,il_cover,Luis Rengifo,,0.24667413344410344,0.0,1.1546257949668355,3.0,neutral,neutral,pos,False,False,False,2.7533258665558966,3.0
+2026-08-03,Stompers,swap,Dane Myers,Derek Hill,-0.0762733550652509,0.0,0.4789967107037667,-0.0,neutral,neutral,neutral,False,True,True,0.0762733550652509,0.0
+2026-08-03,Hanover Shoes,swap,Sean Manaea,Andrew Kittredge,0.8926404938782534,0.0,-0.423982239124054,-1.5,pos,neutral,neg,True,False,False,2.3926404938782535,1.5
+2026-08-03,Trade Winds,add_only,Curtis Mead,,1.7983178385811123,2.0,0.0,-0.0,pos,pos,neutral,False,False,False,1.7983178385811123,2.0
+2026-08-03,Big Reds Roids,il_cover,Adrian Morejon,,1.2709733705969932,1.0,1.8141330469641472,-0.0,pos,pos,neutral,False,False,False,1.2709733705969932,1.0
+2026-08-03,Stompers,swap,Didier Fuentes,Grant Holmes,-0.4335062419328515,0.0,-0.03427270261837556,1.0,neutral,neutral,pos,False,False,False,1.4335062419328515,1.0
+2026-08-03,Hanover Shoes,il_cover,Jacob Gonzalez,,0.8938297768131636,2.0,0.6445250514724706,1.0,pos,pos,pos,False,True,True,0.10617022318683644,1.0
+2026-08-03,Boulders,il_cover,Ryan Waldschmidt,,0.6613925534119396,0.0,0.8356764831033412,1.0,pos,neutral,pos,True,True,False,0.3386074465880604,1.0
+2026-08-03,Trade Winds,swap,Erik Miller,Brady Singer,-0.5171872943950905,1.0,3.4920607678680784,3.5,neg,pos,pos,True,False,True,4.01718729439509,2.5
+2026-08-03,Boulders,il_cover,Pedro Ramirez,,0.6496340790348335,0.0,2.6440530187494766,1.5,pos,neutral,pos,True,True,False,0.8503659209651665,1.5
+2026-08-03,Bombers,il_cover,Masataka Yoshida,,1.5498839666521353,0.0,0.7586601198272499,-0.0,pos,neutral,neutral,True,False,True,1.5498839666521353,0.0
+2026-08-03,OGs,add_only,Brandyn Garcia,,0.5412509992208581,1.0,1.8050131252155421,3.0,pos,pos,pos,False,True,True,2.458749000779142,2.0
+2026-08-03,OGs,il_cover,Max Clark,,0.3615074814587106,0.0,2.9962594460154794,2.0,neutral,neutral,pos,False,False,False,1.6384925185412893,2.0
+2026-08-10,Trade Winds,swap,Matt McLain,Luis Lara,2.219754269176708,5.0,0.07575440644178211,3.5,pos,pos,pos,False,True,True,1.280245730823292,1.5
+2026-08-10,Trade Winds,swap,Hector Rodriguez,Paul Goldschmidt,-1.665526985158501,-3.0,0.9356951325257745,3.5,neg,neg,pos,False,False,False,5.165526985158501,6.5
+2026-08-10,Trade Winds,swap,Kaelen Culpepper,Tyler Tolbert,-0.21947378178320637,0.0,0.44468773979552867,0.5,neutral,neutral,pos,False,False,False,0.7194737817832064,0.5
+2026-08-10,Bombers,il_cover,Grant Holmes,,1.123358069482947,2.0,1.5304280907254737,2.5,pos,pos,pos,False,True,True,1.376641930517053,0.5
+2026-08-10,Hanover Shoes,swap,Tyler Mahle,Randy Dobnak,1.0864617757357649,2.0,2.9361744547595516,3.0,pos,pos,pos,False,True,True,1.9135382242642351,1.0
+2026-08-10,Trade Winds,swap,Hayden Wesneski,Camilo Doval,-0.6124228990418333,-2.0,2.4845890424310313,3.0,neg,neg,pos,False,False,False,3.6124228990418334,5.0
+2026-08-10,Bombers,il_cover,Dylan Beavers,,1.5618755456788587,2.0,2.409028754107404,-0.0,pos,pos,neutral,False,False,False,1.5618755456788587,2.0
+2026-08-10,Hanover Shoes,il_cover,Lawrence Butler,,2.389719475661859,1.0,4.541995450993594,6.5,pos,pos,pos,False,True,True,4.11028052433814,5.5
+2026-08-10,Trade Winds,swap,Dylan Smith,Erik Miller,-0.3503773694586646,-1.0,-0.8619322153917853,-0.5,neutral,neg,neg,True,False,True,0.1496226305413354,0.5
+2026-08-10,Stompers,swap,Richard Palacios,Mike Yastrzemski,-0.6550056671208304,0.0,2.2300133238932727,2.0,neg,neutral,pos,True,False,False,2.6550056671208306,2.0
+2026-08-10,Globetrotters,swap,Luke Weaver,Tyler Wells,0.3529046333949166,1.0,-1.2225212252443165,-1.0,neutral,pos,neg,True,False,False,1.3529046333949166,2.0
+2026-08-10,Bombers,il_cover,Dustin May,,1.7680507226390911,5.0,0.2003929995936869,-0.5,pos,pos,neg,False,False,False,2.2680507226390914,5.5
+2026-08-10,Big Reds Roids,swap,Jacob Webb,Alex Lange,-0.3123053417980576,0.0,1.1869074905102643,-0.0,neutral,neutral,neutral,False,True,True,0.3123053417980576,0.0
+2026-08-10,Stompers,swap,Jared Young,Dane Myers,0.5364713366821251,0.0,0.2043473946545693,-0.0,pos,neutral,neutral,True,False,True,0.5364713366821251,0.0
+2026-08-10,Stompers,swap,Jackson Jobe,Hogan Harris,-0.7874706908246609,0.0,-0.5233347488767381,-0.0,neg,neutral,neutral,True,False,True,0.7874706908246609,0.0
+2026-08-10,Gems,swap,Liam Hicks,Brett Baty,0.24335688134885358,0.0,-0.8417990839349203,-1.0,neutral,neutral,neg,False,False,False,1.2433568813488536,1.0
+2026-08-10,Gems,swap,Jose Soriano,Andrew Abbott,0.4158943255408003,1.0,1.688347313619713,1.5,neutral,pos,pos,True,False,True,1.0841056744591997,0.5
+2026-08-10,Globetrotters,il_cover,George Lombard Jr.,,0.033930054896586306,0.0,2.4423926303827925,2.5,neutral,neutral,pos,False,False,False,2.466069945103414,2.5
+2026-08-10,Legacy,swap,Luis Garcia,Jim Jarvis,2.380747363787043,1.0,2.8494264466803623,1.0,pos,pos,pos,False,True,True,1.380747363787043,0.0
+2026-08-17,Trade Winds,swap,Steven Cruz,Dylan Smith,-0.06935699541067314,0.0,0.5493551939893279,1.5,neutral,neutral,pos,False,False,False,1.5693569954106732,1.5
+2026-08-17,Trade Winds,add_only,Justin Martinez,,0.40419888469600096,1.0,1.5724586404328191,2.5,neutral,pos,pos,True,False,True,2.095801115303999,1.5
+2026-08-17,Trade Winds,add_only,Felix Bautista,,0.19498873636816688,0.0,-0.21631864979069157,-0.5,neutral,neutral,neg,False,False,False,0.6949887363681668,0.5
+2026-08-17,Trade Winds,swap,Kodai Senga,Hayden Wesneski,0.5283635649142033,2.0,-1.9133153327322687,-2.0,pos,pos,neg,False,False,False,2.528363564914203,4.0
+2026-08-17,Globetrotters,add_only,Walker Buehler,,0.8467475997949064,0.0,1.5394652714833585,1.0,pos,neutral,pos,True,True,False,0.15325240020509356,1.0
+2026-08-17,Trade Winds,swap,Tim Tawa,Jose Caballero,-2.064600515280962,-4.0,0.95027260095417,2.0,neg,neg,pos,False,False,False,4.0646005152809614,6.0
+2026-08-17,Globetrotters,il_cover,Andrew Kittredge,,0.6452918938542282,1.0,1.3298373223351858,0.5,pos,pos,pos,False,True,True,0.14529189385422825,0.5
+2026-08-17,Bombers,il_cover,Osleivis Basabe,,0.005073511352384121,0.0,0.20417637383320564,-2.0,neutral,neutral,neg,False,False,False,2.0050735113523843,2.0
+2026-08-17,Gems,swap,Andruw Monasterio,Dansby Swanson,-1.7112662562372791,0.0,-0.44635065601243207,-0.0,neg,neutral,neutral,True,False,True,1.7112662562372791,0.0
+2026-08-17,Gems,swap,Luis Campusano,Tyler Soderstrom,-1.408954492327962,0.0,0.6213700927396031,-0.0,neg,neutral,neutral,True,False,True,1.408954492327962,0.0
+2026-08-17,Stompers,swap,Randy Dobnak,Didier Fuentes,-0.47344500233605114,0.0,-1.5924141712160917,-0.0,neutral,neutral,neutral,False,True,True,0.47344500233605114,0.0
+2026-08-17,Trade Winds,swap,Hogan Harris,Bailey Ober,-0.14822204506648895,0.0,1.1038778152414748,1.0,neutral,neutral,pos,False,False,False,1.1482220450664888,1.0
+2026-08-17,Gems,il_cover,Brett Bateman,,0.005319468362866898,0.0,3.175786738436237,3.0,neutral,neutral,pos,False,False,False,2.994680531637133,3.0
+2026-08-17,Stompers,il_cover,Mitch Bratt,,0.16817042434175222,0.0,-0.49550300954526294,-0.0,neutral,neutral,neutral,False,True,True,0.16817042434175222,0.0
+2026-08-17,Lancers,add_only,Joseph Ortiz,,1.2146184679050396,0.0,2.742711941278693,2.0,pos,neutral,pos,True,True,False,0.7853815320949604,2.0
+2026-08-17,Lancers,il_cover,Drew Gilbert,,0.5785728155292162,0.0,2.1710034967003145,1.5,pos,neutral,pos,True,True,False,0.9214271844707838,1.5
+2026-08-24,Globetrotters,il_cover,Dylan Smith,,0.3623494543236738,0.0,-0.12456046447908309,0.5,neutral,neutral,pos,False,False,False,0.13765054567632617,0.5
+2026-08-24,Trade Winds,swap,Eric Lauer,Kodai Senga,-0.3371421115591784,-1.0,-1.4766663562659945,-3.5,neutral,neg,neg,True,False,True,3.1628578884408216,2.5
+2026-08-24,Stompers,swap,Carson Whisenhunt,Mitch Bratt,0.1347430163849799,-0.5,0.19688220325539474,-0.0,neutral,neg,neutral,True,True,False,0.1347430163849799,0.5
+2026-08-24,Globetrotters,il_cover,Walker Buehler,,0.7021809364152882,0.0,0.6160253469094175,1.0,pos,neutral,pos,True,True,False,0.2978190635847118,1.0
+2026-08-24,Trade Winds,swap,Rafael Flores,Luis Rengifo,-0.050117757051402465,0.0,1.7159114017656618,4.0,neutral,neutral,pos,False,False,False,4.050117757051402,4.0
+2026-08-24,Bombers,il_cover,Ildemaro Vargas,,0.7207748150020838,0.0,0.46257953598820145,-1.0,pos,neutral,neg,True,False,False,1.7207748150020838,1.0
+2026-08-24,Hanover Shoes,il_cover,Andrew Vaughn,,1.4284572015278993,2.0,0.7872643304430571,0.5,pos,pos,pos,False,True,True,0.9284572015278993,1.5
+2026-08-24,Boulders,il_cover,Zebby Matthews,,0.9614395718059988,1.5,1.5892107750407503,2.5,pos,pos,pos,False,True,True,1.538560428194001,1.0
+2026-08-24,Stompers,il_cover,Zach Thornton,,0.19924401046034262,-0.5,0.0,-0.0,neutral,neg,neutral,True,True,False,0.19924401046034262,0.5
+2026-08-24,Globetrotters,il_cover,Jose Caballero,,1.8459555226155895,0.0,1.4017170744645018,1.0,pos,neutral,pos,True,True,False,0.8459555226155895,1.0
+2026-08-24,Boulders,il_cover,Aaron Nola,,1.280511863687041,1.5,1.845525185741004,1.5,pos,pos,pos,False,True,True,0.21948813631295905,0.0
+2026-08-24,Big Reds Roids,swap,Mason Montgomery,Jacob Webb,0.12653874618023447,0.0,3.7248128561873486,3.0,neutral,neutral,pos,False,False,False,2.8734612538197655,3.0
+2026-08-24,Big Reds Roids,swap,Kade Anderson,George Kirby,-1.123391446697062,-3.0,0.9998157859164047,-0.0,neg,neg,neutral,False,False,False,1.123391446697062,3.0
+2026-08-31,Trade Winds,swap,Tyler Tolbert,Daulton Varsho,-1.1312015869140144,0.0,-0.2377200356756849,-1.0,neg,neutral,neg,True,True,False,0.1312015869140144,1.0
+2026-08-31,Trade Winds,il_cover,Jonah Cox,,0.16990698450969277,0.0,2.101715444372072,4.5,neutral,neutral,pos,False,False,False,4.3300930154903075,4.5
+2026-08-31,Trade Winds,swap,Freddy Peralta,Hogan Harris,0.6535661212397527,0.0,1.349996033662886,1.5,pos,neutral,pos,True,True,False,0.8464338787602473,1.5
+2026-08-31,Lancers,il_cover,Hayden Wesneski,,0.1136245193227162,0.0,1.5610573664060294,0.5,neutral,neutral,pos,False,False,False,0.3863754806772838,0.5
+2026-08-31,Trade Winds,swap,Andrew Painter,Eric Lauer,0.13415244813037475,0.0,1.37125828756089,1.5,neutral,neutral,pos,False,False,False,1.3658475518696251,1.5
+2026-08-31,Hanover Shoes,swap,Keider Montero,Sean Manaea,-0.4995168691532316,-1.0,-0.4425918362488927,1.0,neutral,neg,pos,True,False,False,1.4995168691532317,2.0
+2026-08-31,Stompers,swap,Jared Triolo,Colt Keith,-0.6960621235769762,0.0,-0.2136281628932163,-0.0,neg,neutral,neutral,True,False,True,0.6960621235769762,0.0
+2026-08-31,Lancers,add_only,Jacob Lopez,,0.3725243368987911,0.0,-0.2517000542245243,0.5,neutral,neutral,pos,False,False,False,0.1274756631012089,0.5
+2026-08-31,Gems,swap,Sung-Mun Song,Jake Cronenworth,-0.7567024759902572,0.0,-1.7025620570184516,-1.5,neg,neutral,neg,True,True,False,0.7432975240097428,1.5
+2026-08-31,Stompers,swap,Hector Rodriguez,Richard Palacios,-0.5067398070763848,0.0,-1.883903733855102,-3.0,neg,neutral,neg,True,True,False,2.493260192923615,3.0
+2026-08-31,Lancers,il_cover,Gage Jump,,0.7009169003383975,2.0,-0.7812479991407753,-0.0,pos,pos,neutral,False,False,False,0.7009169003383975,2.0
+2026-08-31,Lancers,il_cover,Christian Encarnacion-Strand,,0.014117067711227898,0.0,1.8562052548745829,2.0,neutral,neutral,pos,False,False,False,1.985882932288772,2.0
+2026-08-31,Lancers,il_cover,Lars Nootbaar,,1.2226322232473257,0.0,1.0351705675124143,1.0,pos,neutral,pos,True,True,False,0.22263222324732568,1.0
+2026-08-31,Big Reds Roids,swap,Walker Jenkins,Marcus Semien,-0.6617950208492844,0.0,0.7084559223173883,2.0,neg,neutral,pos,True,False,False,2.6617950208492847,2.0
+2026-08-31,Legacy,swap,George Kirby,Landen Roupp,0.43597947320827257,0.0,-1.3153084601819094,-0.5,neutral,neutral,neg,False,False,False,0.9359794732082726,0.5
+2026-09-07,Trade Winds,swap,Nathan Lukes,Jac Caglianone,-0.45717836156142844,-1.0,-0.11459781153553017,-0.0,neutral,neg,neutral,True,True,False,0.45717836156142844,1.0
+2026-09-07,Big Reds Roids,il_cover,Marcus Semien,,0.565380314413275,1.0,0.5375062063277907,0.5,pos,pos,pos,False,True,True,0.06538031441327496,0.5
+2026-09-07,Globetrotters,il_cover,Dustin Harris,,0.003505730748489815,0.5,2.0784066764578157,1.0,neutral,pos,pos,True,False,True,0.9964942692515102,0.5
+2026-09-07,Trade Winds,swap,Andrew Kittredge,Steven Cruz,0.13546247643810644,1.0,-0.10343624433612564,0.5,neutral,pos,pos,True,False,True,0.36453752356189356,0.5
+2026-09-07,Big Reds Roids,il_cover,Merrill Kelly,,0.634416885151281,1.0,0.6043662091134234,-0.0,pos,pos,neutral,False,False,False,0.634416885151281,1.0
+2026-09-07,Stompers,swap,Ben Malgeri,Jared Triolo,-0.23452768120116826,-0.5,0.7466616903171811,1.0,neutral,neg,pos,True,False,False,1.2345276812011683,1.5
+2026-09-07,Globetrotters,il_cover,Mickey Gasper,,0.12230831796239036,1.5,0.11723405979526032,1.0,neutral,pos,pos,True,False,True,0.8776916820376096,0.5
+2026-09-07,Stompers,swap,Eli White,Brandon Marsh,-0.8863355590442381,-0.5,-0.2359104700732793,-0.5,neg,neg,neg,False,True,True,0.3863355590442381,0.0
+2026-09-07,Gems,il_cover,Cooper Pratt,,0.6865220033527522,0.0,1.4624934117939437,3.0,pos,neutral,pos,True,True,False,2.313477996647248,3.0
+2026-09-07,Stompers,swap,Randy Vasquez,Zach Thornton,0.16117930248207255,1.0,0.41447976045312723,-0.0,neutral,pos,neutral,True,True,False,0.16117930248207255,1.0
+2026-09-14,Trade Winds,swap,Didier Fuentes,Troy Melton,-0.05163127773365642,0.0,0.48812042286179497,0.5,neutral,neutral,pos,False,False,False,0.5516312777336564,0.5
+2026-09-14,Trade Winds,swap,Garrett Whitlock,Andrew Painter,0.126043994656908,1.0,-0.2271660048110765,-1.0,neutral,pos,neg,True,False,False,1.126043994656908,2.0
+2026-09-14,Trade Winds,swap,Donovan Walton,Kaelen Culpepper,0.041801604852506474,0.0,0.6882213591534356,1.5,neutral,neutral,pos,False,False,False,1.4581983951474935,1.5
+2026-09-14,Trade Winds,swap,Max Muncy,Matt McLain,-0.07888340888474243,-2.0,0.27295463836308886,0.5,neutral,neg,pos,True,False,False,0.5788834088847424,2.5
+2026-09-14,Trade Winds,swap,Rafael Flores,Mark Vientos,-0.38737950559151574,0.0,0.985388068276221,1.0,neutral,neutral,pos,False,False,False,1.3873795055915157,1.0
+2026-09-14,Trade Winds,swap,Daulton Varsho,Tyler Tolbert,0.5446526159215623,1.0,-0.07459597985366126,0.5,pos,pos,pos,False,True,True,0.04465261592156233,0.5
+2026-09-14,Trade Winds,il_cover,Yainer Diaz,,0.401289826150333,1.0,1.320190530737297,3.0,neutral,pos,pos,True,False,True,2.598710173849667,2.0
+2026-09-14,Legacy,swap,Josue De Paula,Matt Shaw,-0.2585568866130565,0.0,0.6468689279659736,-0.0,neutral,neutral,neutral,False,True,True,0.2585568866130565,0.0
+2026-09-14,Gems,il_cover,Christian Koss,,0.05209490296922374,0.0,-0.18240782246851733,-0.0,neutral,neutral,neutral,False,True,True,0.05209490296922374,0.0
+2026-09-14,Trade Winds,swap,Kodai Senga,Andrew Kittredge,0.01763326589074879,1.0,-0.5293733795279776,-1.0,neutral,pos,neg,True,False,False,1.0176332658907488,2.0
+2026-09-14,Stompers,swap,Richard Palacios,Ben Malgeri,0.1702704718557977,1.0,-0.1536368878901634,-0.0,neutral,pos,neutral,True,True,False,0.1702704718557977,1.0
+2026-09-14,Boulders,il_cover,Brandon Marsh,,0.7147224096890709,0.0,0.2977284600510441,0.5,pos,neutral,pos,True,True,False,0.21472240968907086,0.5
+2026-09-14,Stompers,il_cover,Konnor Griffin,,0.9467202132258699,3.0,1.0755987045822109,1.0,pos,pos,pos,False,True,True,0.053279786774130145,2.0
+2026-09-21,Trade Winds,swap,Adrian Morejon,Didier Fuentes,0.045523471772432864,0.0,0.297274766909834,0.5,neutral,neutral,pos,False,False,False,0.4544765282275671,0.5
+2026-09-21,Trade Winds,swap,Juan Morillo,Kodai Senga,-0.04184109809918172,0.0,-0.23164829941863233,-0.5,neutral,neutral,neg,False,False,False,0.45815890190081826,0.5
+2026-09-21,Trade Winds,swap,Ryan Rolison,Yoendrys Gomez,-0.09031042435866597,0.0,-0.6348899367845036,-2.0,neutral,neutral,neg,False,False,False,1.9096895756413341,2.0
+2026-09-21,Trade Winds,swap,Jesus Sanchez,Christian Koss,0.17717120617268786,0.0,0.13031001463221922,-0.0,neutral,neutral,neutral,False,True,True,0.17717120617268786,0.0
+2026-09-21,Trade Winds,swap,Lazaro Montes,Max Muncy,-0.24908627235130484,0.0,0.23408198743087857,-0.0,neutral,neutral,neutral,False,True,True,0.24908627235130484,0.0
+2026-09-21,Bombers,swap,Jake Cronenworth,Osleivis Basabe,0.2470317774954683,0.5,0.12409210660577143,-1.0,neutral,pos,neg,True,False,False,1.2470317774954682,1.5
+2026-09-21,Stompers,il_cover,Samad Taylor,,0.1839982191835852,0.0,0.1507856604724279,1.0,neutral,neutral,pos,False,False,False,0.8160017808164148,1.0
+2026-09-21,Gems,il_cover,Cristian Javier,,0.08948498124903659,0.0,0.09777239395110188,-0.0,neutral,neutral,neutral,False,True,True,0.08948498124903659,0.0
+2026-09-21,Globetrotters,il_cover,Luis Lara,,0.008902926174272349,0.0,0.009720182141466693,-0.0,neutral,neutral,neutral,False,True,True,0.008902926174272349,0.0
+2026-09-21,Boulders,il_cover,Michael Massey,,0.23195729066432227,0.0,0.13654148939497696,-0.0,neutral,neutral,neutral,False,True,True,0.23195729066432227,0.0
+2026-09-21,Stompers,swap,JR Ritchie,Randy Vasquez,-0.0256602178301623,0.0,-0.23371832411217858,-0.0,neutral,neutral,neutral,False,True,True,0.0256602178301623,0.0
+2026-09-21,Stompers,swap,Daniel Lynch IV,Casey Mize,-0.12668274116782707,0.0,-0.10681905592996976,-0.0,neutral,neutral,neutral,False,True,True,0.12668274116782707,0.0
+2026-09-21,Stompers,il_cover,Blade Tidwell,,0.029108474670241843,0.0,0.17707783688542564,-0.0,neutral,neutral,neutral,False,True,True,0.029108474670241843,0.0
+2026-09-21,Lancers,il_cover,Sean Manaea,,0.19181192304476527,0.0,0.5155810390544071,0.5,neutral,neutral,pos,False,False,False,0.30818807695523476,0.5
+2026-09-21,Hanover Shoes,il_cover,Brayan Bello,,0.10707994669367032,0.0,0.18618486709170812,1.0,neutral,neutral,pos,False,False,False,0.8929200533063297,1.0
+2026-06-03,Gems,trade,"Chase Burns, Jesus Sanchez","Randy Vasquez, Byron Buxton",-1.5150677105366377,0.0,0.38364073705703916,3.0,neg,neutral,pos,True,False,False,4.515067710536638,3.0
+2026-06-03,Trade Winds,trade,"Randy Vasquez, Byron Buxton","Chase Burns, Jesus Sanchez",1.5150677105366377,-1.0,-0.38364073705703916,0.5,pos,neg,pos,True,True,False,1.0150677105366377,1.5
+2026-06-04,Trade Winds,trade,Pete Alonso,Vladimir Guerrero Jr.,-1.3965677372611829,-2.0,7.651806133714837,10.0,neg,neg,pos,False,False,False,11.396567737261183,12.0
+2026-06-04,Boulders,trade,Vladimir Guerrero Jr.,Pete Alonso,1.3965677372611829,0.5,-7.651806133714837,-2.5,pos,pos,neg,False,False,False,3.896567737261183,3.0
+2026-06-07,Hanover Shoes,trade,Ryan O'Hearn,Konnor Griffin,-1.6505963318267654,-3.5,1.6636812737701643,3.0,neg,neg,pos,False,False,False,4.650596331826765,6.5
+2026-06-07,OGs,trade,Konnor Griffin,Ryan O'Hearn,1.6505963318267654,-2.0,-1.6636812737701643,-4.5,pos,neg,neg,True,False,True,6.150596331826765,2.5
+2026-06-14,Hanover Shoes,trade,"Ryan Waldschmidt, Ranger Suarez, Logan Henderson",Sal Stewart,-0.6288462149561163,2.0,3.7616023962718135,-0.0,neg,pos,neutral,True,False,False,0.6288462149561163,2.0
+2026-06-14,Trade Winds,trade,Sal Stewart,"Ryan Waldschmidt, Ranger Suarez, Logan Henderson",0.6288462149561163,7.0,-3.7616023962718135,-4.0,pos,pos,neg,False,False,False,4.628846214956116,11.0
+2026-06-18,Yankees,trade,Carson Kelly,(units/none),2.8553405014517543,4.0,4.219920903839538,4.0,pos,pos,pos,False,True,True,1.1446594985482457,0.0
+2026-06-21,Gems,trade,Andrew Abbott,(units/none),2.8579638312310585,2.0,0.13471248775306777,1.0,pos,pos,pos,False,True,True,1.8579638312310585,1.0
+2026-06-28,Trade Winds,trade,"Seiya Suzuki, Tyler Rogers",Bryan Baker,4.914521698361906,-1.5,3.8953233644322802,6.5,pos,neg,pos,True,True,False,1.5854783016380942,8.0
+2026-06-28,Legacy,trade,Bryan Baker,"Seiya Suzuki, Tyler Rogers",-4.914521698361906,-7.0,-3.8953233644322802,-6.0,neg,neg,neg,False,True,True,1.0854783016380942,1.0
+2026-07-09,Boulders,trade,"Gage Jump, Shane Drohan","Esmerlyn Valdez, Nolan McLean",-1.2572331698765336,0.0,-6.2665327785161935,2.0,neg,neutral,pos,True,False,False,3.2572331698765336,2.0
+2026-07-09,Trade Winds,trade,"Esmerlyn Valdez, Nolan McLean","Gage Jump, Shane Drohan",1.2572331698765336,3.0,6.2665327785161935,7.0,pos,pos,pos,False,True,True,5.7427668301234664,4.0
+2026-07-10,Trade Winds,trade,"Matt Olson, Bailey Ober","Ernie Clement, Tarik Skubal",-1.936225730316032,-2.0,-2.630141945548208,-3.0,neg,neg,neg,False,True,True,1.063774269683968,1.0
+2026-07-10,Big Reds Roids,trade,"Ernie Clement, Tarik Skubal","Matt Olson, Bailey Ober",1.936225730316032,-1.0,2.630141945548208,2.0,pos,neg,pos,True,True,False,0.06377426968396804,3.0
+2026-07-23,Stompers,trade,Logan Webb,Kenley Jansen,1.2817143844459622,1.0,-2.166038011355581,-0.0,pos,pos,neutral,False,False,False,1.2817143844459622,1.0
+2026-07-23,Globetrotters,trade,Kenley Jansen,Logan Webb,-1.2817143844459622,0.0,2.166038011355581,0.5,neg,neutral,pos,True,False,False,1.7817143844459622,0.5
+2026-07-25,Globetrotters,trade,"Matt Olson, Martin Perez","Luis Lara, Cristopher Sanchez",1.9075383036307074,0.0,-0.5646817037644842,0.5,pos,neutral,pos,True,True,False,1.4075383036307074,0.5
+2026-07-25,Trade Winds,trade,"Luis Lara, Cristopher Sanchez","Matt Olson, Martin Perez",-1.9075383036307074,2.0,0.5646817037644842,2.0,neg,pos,pos,True,False,True,3.9075383036307074,0.0
+2026-08-05,Legacy,trade,Emilio Pagan,Kevin Gausman,-0.3906198431034633,0.0,1.2790584868716826,1.0,neutral,neutral,pos,False,False,False,1.3906198431034633,1.0
+2026-08-05,Bombers,trade,Kevin Gausman,Emilio Pagan,0.3906198431034633,1.0,-1.2790584868716826,-4.0,neutral,pos,neg,True,False,False,4.3906198431034635,5.0
+2026-08-31,Trade Winds,trade,Yoendrys Gomez,Casey Mize,-0.24664908833195076,-1.0,1.1396243297533641,2.5,neutral,neg,pos,True,False,False,2.7466490883319508,3.5
+2026-08-31,Stompers,trade,Casey Mize,Yoendrys Gomez,0.24664908833195076,-0.5,-1.1396243297533641,-0.0,neutral,neg,neutral,True,True,False,0.24664908833195076,0.5

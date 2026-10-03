@@ -1,0 +1,7 @@
+method,MAE,rho,champ proj rank,P(1st) champ,brier title
+"preseason forecast, as built, deterministic",15.5,0.2556921609434964,3.0,0.085,1.0187980000000003
+"preseason forecast, as built, MC mean",12.767499999999997,0.2517482517482518,6.0,0.085,1.0187980000000003
+"preseason forecast, AB fixed, deterministic",14.75,0.2657342657342658,3.0,0.0885,1.0101470000000001
+"preseason forecast, AB fixed, MC mean",12.932416666666668,0.25874125874125875,6.0,0.0885,1.0101470000000001
+everyone 65 points,12.5,,,,
+2025 final standings (12 teams),19.125,-0.1328671328671329,4.0,,

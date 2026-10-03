@@ -1,0 +1,4 @@
+sample,predictor,n,sign_hit_rate
+league swaps,est_default_delta,119,0.504
+league swaps,est_ros_delta,120,0.475
+league swaps,ytd_delta,120,0.558

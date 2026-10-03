@@ -1,0 +1,5 @@
+sample,n,raw_band_matches_realized,marginal_band_matches_realized,raw_mae_pts,marginal_mae_pts,raw_spearman,marginal_spearman
+all moves,216,0.472,0.412,1.7,1.94,0.293,0.178
+disagreements,80,0.45,0.288,1.52,1.76,0.219,0.017
+agreements,136,0.485,0.485,1.8,2.04,0.314,0.236
+Trade Winds only,60,0.317,0.383,1.92,2.41,0.121,-0.011

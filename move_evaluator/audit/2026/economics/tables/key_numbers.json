@@ -1,0 +1,43 @@
+{
+  "n_paid_adds_by_year": {
+    "2021": 214,
+    "2022": 217,
+    "2023": 234,
+    "2024": 213,
+    "2025": 198,
+    "2026": 220
+  },
+  "n_holdout_post_cutoff": 82,
+  "losing_bids_recorded": false,
+  "production_clearing_coverage_holdout": {
+    "p25": 0.3048780487804878,
+    "p50": 0.3902439024390244,
+    "p90": 0.8902439024390244
+  },
+  "disagreement_holdout": {
+    "n_disagree": 29,
+    "gbm_closer": 13,
+    "clearing_closer": 16,
+    "n_total": 82
+  },
+  "repl_rate_per_week": {
+    "hitting": 0.24,
+    "pitching": 0.111
+  },
+  "n_realized_rows": 371,
+  "reg_excess_sgp_on_bid": {
+    "const": -0.517,
+    "per_unit": 0.0136,
+    "per_week": 0.0923,
+    "n": 218
+  },
+  "spearman_bid_excess": 0.06,
+  "swap_net_sgp_total": 61.9,
+  "swap_n": 142,
+  "market_units_per_excess_sgp_all_paid": 11.79,
+  "spend_vs_rank_spearman": 0.313,
+  "early_share_vs_pts_spearman": -0.014,
+  "faab_excess_vs_pts_spearman": 0.259,
+  "within_2026_spearman_adds_vs_resid": 0.527,
+  "within_2026_spearman_fees_vs_resid": 0.685
+}

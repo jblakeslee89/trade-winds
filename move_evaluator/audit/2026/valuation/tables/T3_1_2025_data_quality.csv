@@ -1,0 +1,14 @@
+team,picks,spent,hitters,pitchers,missing_picks,over_260
+OGs,6,80,4,2,17,False
+Big Reds Roids,10,149,5,5,13,False
+Yankees,10,136,4,6,13,False
+Boulders,13,180,8,5,10,False
+Globetrotters,16,304,11,5,7,True
+White Knights,18,261,11,7,5,True
+Trade Winds,20,244,12,8,3,False
+Bombers,21,294,13,8,2,True
+Lancers,21,272,13,8,2,True
+Legacy,21,318,13,8,2,True
+Gems,22,363,14,8,1,True
+Hanover Shoes,23,260,14,9,0,False
+Stompers,23,331,14,9,0,True

@@ -1,0 +1,9 @@
+source,hitter_share
+Tool assumption,0.67
+"Implied by preseason projections (SGP, team IP 1440)",0.7129412396180287
+"Implied by 2026 actuals (SGP, team IP 1440)",0.7001972629921349
+"Implied by 2026 actuals (SGP, estimated team AB 7015 / IP 1292)",0.6968382645292431
+Implied by 2026 actuals (standings points gained vs 2026 standings),0.6420668355864406
+Implied by preseason projections (SPG vs 2024-25 standings),0.6904884611334449
+AYRL 2025 auction spend (224 recorded picks),0.6801378446115288
+2026 final standings: batting points share (always 50% by construction),0.5

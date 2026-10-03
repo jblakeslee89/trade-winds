@@ -1,0 +1,25 @@
+run,team,final,det,mc_mean,p10,p90,p_first,inside80
+jul01,Trade Winds,88.0,77.0,78.553,72.0,85.0,0.3045,False
+jul01,Big Reds Roids,82.0,77.0,75.4755,69.0,82.0,0.1545,True
+jul01,Legacy,79.5,70.5,72.2025,66.0,79.0,0.049,False
+jul01,Gems,77.0,71.0,70.5875,66.0,76.0,0.0075,False
+jul01,Stompers,72.0,77.0,76.952,71.0,82.0,0.158,True
+jul01,Globetrotters,66.5,78.0,77.574,70.0,85.0,0.276,False
+jul01,Hanover Shoes,62.5,36.5,40.0035,34.0,46.0,0.0,False
+jul01,Bombers,62.0,74.5,71.59,64.0,78.0,0.0505,False
+jul01,Boulders,61.5,57.0,56.4985,50.900000000000006,62.0,0.0,True
+jul01,OGs,48.0,57.5,57.251,51.0,64.0,0.0,False
+jul01,Lancers,41.0,56.0,54.9545,48.0,62.0,0.0,False
+jul01,Yankees,40.0,48.0,48.358,43.0,54.0,0.0,False
+jul04,Trade Winds,88.0,83.0,82.493,76.0,89.0,0.6155,True
+jul04,Big Reds Roids,82.0,75.0,73.7945,67.0,81.0,0.0885,False
+jul04,Legacy,79.5,70.0,70.2865,64.0,77.0,0.0205,False
+jul04,Gems,77.0,75.0,72.981,69.0,77.0,0.017,True
+jul04,Stompers,72.0,76.0,76.9735,72.0,82.0,0.1375,True
+jul04,Globetrotters,66.5,74.0,73.346,66.9,80.0,0.068,False
+jul04,Hanover Shoes,62.5,35.5,39.039,33.0,45.0,0.0,False
+jul04,Bombers,62.0,72.0,72.079,65.0,79.0,0.053,False
+jul04,Boulders,61.5,58.0,57.034,51.0,63.0,0.0,True
+jul04,OGs,48.0,58.0,57.3385,51.0,64.0,0.0,False
+jul04,Lancers,41.0,53.0,53.4335,46.0,61.0,0.0,False
+jul04,Yankees,40.0,50.5,51.2015,46.0,56.0,0.0,False

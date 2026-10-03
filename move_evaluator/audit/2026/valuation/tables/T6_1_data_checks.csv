@@ -1,0 +1,8 @@
+check,value,of
+Preseason hitters whose AB/PA ratio is outside 0.80-0.95 (AB not rescaled with PA),258,438
+"  of those, valued > $0 on draft day",51,276
+2026 picks recorded in draft_2026.json,12,276
+2026 logged picks whose team disagrees with CBS/final rosters,5,12
+2026 CBS draft page: teams shown with empty rosters,3,12
+Drafted players not matched to a projection or 2026 stat line,0,275
+2025 auction picks recorded,224,299

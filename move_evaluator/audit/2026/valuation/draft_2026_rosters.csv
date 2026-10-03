@@ -1,0 +1,276 @@
+cbs_block_label,slot_order,player_name,cbs_name,cbs_position,mlb_team_oct,side,cbs_pos_rank,cbs_overall_rank,cbs_player_id,inferred_team,team,source
+Trade Winds,1,Bobby Witt,Bobby Witt,SS,KC,batting,#2 SS,12.0,3117472,Trade Winds,Trade Winds,cbs_page
+Trade Winds,2,Kyle Tucker,Kyle Tucker,OF,LAD,batting,#21 OF,85.0,2184352,Boulders,Trade Winds,cbs_page
+Trade Winds,3,Tarik Skubal,Tarik Skubal,P,LAD,pitching,#10 P,40.0,3126008,Trade Winds,Trade Winds,cbs_page
+Trade Winds,4,Junior Caminero,Junior Caminero,3B,TB,batting,#1 3B,9.0,28839811,Trade Winds,Trade Winds,cbs_page
+Trade Winds,5,Gabriel Moreno,Gabriel Moreno,C,ARI,batting,#2 C,47.0,2829082,Trade Winds,Trade Winds,cbs_page
+Trade Winds,6,Vladimir Guerrero Jr.,Vladimir Guerrero Jr.,1B,TOR,batting,#20 1B,143.0,2221784,Trade Winds,Trade Winds,cbs_page
+Trade Winds,7,Ernie Clement,Ernie Clement,"1B,2B,3B,SS",TOR,batting,#13 3B,182.0,2836722,Trade Winds,Trade Winds,cbs_page
+Trade Winds,8,Daulton Varsho,Daulton Varsho,OF,HOU,batting,#50 OF,237.0,2837630,Trade Winds,Trade Winds,cbs_page
+Trade Winds,9,Matt Wallner,Matt Wallner,OF,MIN,batting,#136 OF,709.0,3117939,Trade Winds,Trade Winds,cbs_page
+Trade Winds,10,TJ Friedl,TJ Friedl,OF,CIN,batting,#130 OF,666.0,2507496,Trade Winds,Trade Winds,cbs_page
+Trade Winds,11,Jac Caglianone,Jac Caglianone,"1B,OF",KC,batting,#12 OF,48.0,29426035,Trade Winds,Trade Winds,cbs_page
+Trade Winds,12,Jose Caballero,Jose Caballero,"2B,3B,SS,OF",NYY,batting,#26 OF,105.0,2836680,Trade Winds,Trade Winds,cbs_page
+Trade Winds,13,Jared Triolo,Jared Triolo,"1B,2B,3B,SS,OF",PIT,batting,#21 SS,341.0,3152102,Trade Winds,Trade Winds,cbs_page
+Trade Winds,14,Dominic Canzone,Dominic Canzone,OF,SEA,batting,#24 OF,100.0,28837123,Trade Winds,Trade Winds,cbs_page
+Trade Winds,15,Jesus Sanchez,Jesus Sanchez,OF,ARI,batting,#80 OF,382.0,2507366,Trade Winds,Trade Winds,cbs_page
+Trade Winds,16,Chase Burns,Chase Burns,P,CIN,pitching,#14 P,51.0,29426031,Trade Winds,Trade Winds,cbs_page
+Trade Winds,17,Ranger Suarez,Ranger Suarez,P,BOS,pitching,#45 P,165.0,2898212,Trade Winds,Trade Winds,cbs_page
+Trade Winds,18,Aaron Nola,Aaron Nola,P,PHI,pitching,#120 P,310.0,2133925,Trade Winds,Trade Winds,cbs_page
+Trade Winds,19,Shane Baz,Shane Baz,P,BAL,pitching,#130 P,323.0,2835064,Trade Winds,Trade Winds,cbs_page
+Trade Winds,20,Casey Mize,Casey Mize,P,SD,pitching,#139 P,336.0,2942958,Trade Winds,Trade Winds,cbs_page
+Trade Winds,21,Ryan Walker,Ryan Walker,P,SF,pitching,#584 P,1081.0,29092535,Trade Winds,Trade Winds,cbs_page
+Trade Winds,22,Taylor Rogers,Taylor Rogers,P,MIN,pitching,#223 P,491.0,2164751,Trade Winds,Trade Winds,cbs_page
+Trade Winds,23,Michael Burrows,Michael Burrows,P,HOU,pitching,#508 P,950.0,2932621,Trade Winds,Trade Winds,cbs_page
+Hanover Shoes,1,Will Smith,Will Smith,C,LAD,batting,#20 C,328.0,2250617,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,2,Michael Busch,Michael Busch,1B,CHC,batting,#16 1B,110.0,3117931,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,3,Sal Stewart,Sal Stewart,"1B,2B,3B",CIN,batting,#3 1B,11.0,29075767,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,4,Alec Bohm,Alec Bohm,"1B,3B",PHI,batting,#9 3B,135.0,2942960,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,5,Nico Hoerner,Nico Hoerner,"2B,SS",CHC,batting,#9 2B,91.0,2942984,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,6,Bryson Stott,Bryson Stott,"2B,3B,SS",PHI,batting,#7 2B,73.0,3117910,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,7,Kevin McGonigle,Kevin McGonigle,"3B,SS",DET,batting,#3 SS,39.0,29155734,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,8,George Springer,George Springer,OF,TOR,batting,#103 U,137.0,1894629,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,9,Jackson Merrill,Jackson Merrill,OF,SD,batting,#5 OF,17.0,26719676,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,10,Teoscar Hernandez,Teoscar Hernandez,OF,LAD,batting,#30 OF,121.0,2119659,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,11,Sal Frelick,Sal Frelick,OF,MIL,batting,#75 OF,353.0,26719606,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,12,Ramon Laureano,Ramon Laureano,OF,SD,batting,#90 OF,440.0,2224252,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,13,Yainer Diaz,Yainer Diaz,C,HOU,batting,#12 C,223.0,2829012,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,14,Austin Wells,Austin Wells,C,NYY,batting,#24 C,371.0,26615315,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,15,Framber Valdez,Framber Valdez,P,DET,pitching,#101 P,267.0,2739968,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,16,Nick Pivetta,Nick Pivetta,P,SD,pitching,#191 P,435.0,2167338,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,17,Jesus Luzardo,Jesus Luzardo,P,PHI,pitching,#7 P,28.0,2910624,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,18,Jack Flaherty,Jack Flaherty,P,DET,pitching,#207 P,470.0,2135266,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,19,Bubba Chandler,Bubba Chandler,P,PIT,pitching,#151 P,362.0,26912443,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,20,Hunter Barco,Hunter Barco,P,PIT,pitching,#577 P,1074.0,29075699,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,21,Ryan Pepiot,Ryan Pepiot,P,TB,pitching,P,,3166651,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,22,Bryan Abreu,Bryan Abreu,P,HOU,pitching,#109 P,286.0,3055522,Hanover Shoes,Hanover Shoes,cbs_page
+Hanover Shoes,23,David Bednar,David Bednar,P,NYY,pitching,#18 P,79.0,2821492,Hanover Shoes,Hanover Shoes,cbs_page
+Globetrotters,1,Luis Robert,Luis Robert,OF,BAL,batting,#83 OF,398.0,2826875,Globetrotters,Globetrotters,cbs_page
+Globetrotters,2,Corbin Carroll,Corbin Carroll,OF,ARI,batting,#10 OF,38.0,3117913,Globetrotters,Globetrotters,cbs_page
+Globetrotters,3,Bo Bichette,Bo Bichette,"3B,SS",NYM,batting,#10 SS,99.0,2447495,Globetrotters,Globetrotters,cbs_page
+Globetrotters,4,Giancarlo Stanton,Giancarlo Stanton,OF,NYY,batting,#313 U,605.0,1630093,Globetrotters,Globetrotters,cbs_page
+Globetrotters,5,Matt Chapman,Matt Chapman,3B,SF,batting,#23 3B,367.0,2135256,Globetrotters,Globetrotters,cbs_page
+Globetrotters,6,Andy Pages,Andy Pages,OF,LAD,batting,#9 OF,37.0,3152041,Globetrotters,Globetrotters,cbs_page
+Globetrotters,7,Geraldo Perdomo,Geraldo Perdomo,SS,ARI,batting,#8 SS,94.0,2829102,Globetrotters,Globetrotters,cbs_page
+Globetrotters,8,Gleyber Torres,Gleyber Torres,2B,DET,batting,#23 2B,261.0,2167471,Globetrotters,Globetrotters,cbs_page
+Globetrotters,9,Chandler Simpson,Chandler Simpson,OF,TB,batting,#11 OF,46.0,29075503,Globetrotters,Globetrotters,cbs_page
+Globetrotters,10,Dillon Dingler,Dillon Dingler,C,DET,batting,#5 C,78.0,3165152,Globetrotters,Globetrotters,cbs_page
+Globetrotters,11,Jackson Holliday,Jackson Holliday,"2B,SS",BAL,batting,#27 2B,317.0,28920005,Globetrotters,Globetrotters,cbs_page
+Globetrotters,12,Matt McLain,Matt McLain,"2B,SS",CIN,batting,#20 2B,189.0,2942987,Globetrotters,Globetrotters,cbs_page
+Globetrotters,13,Willson Contreras,Willson Contreras,1B,BOS,batting,#7 1B,56.0,2171084,Globetrotters,Globetrotters,cbs_page
+Globetrotters,14,Marcelo Mayer,Marcelo Mayer,"2B,3B,SS",SF,batting,#32 3B,561.0,26719555,Globetrotters,Globetrotters,cbs_page
+Globetrotters,15,Cristopher Sanchez,Cristopher Sanchez,P,PHI,pitching,#6 P,23.0,3151554,Globetrotters,Globetrotters,cbs_page
+Globetrotters,16,Logan Webb,Logan Webb,P,SF,pitching,#83 P,233.0,3055542,Globetrotters,Globetrotters,cbs_page
+Globetrotters,17,Devin Williams,Devin Williams,P,NYM,pitching,#161 P,383.0,2066820,Globetrotters,Globetrotters,cbs_page
+Globetrotters,18,Dylan Cease,Dylan Cease,P,TOR,pitching,#8 P,30.0,2211754,Globetrotters,Globetrotters,cbs_page
+Globetrotters,19,Zack Wheeler,Zack Wheeler,P,PHI,pitching,#11 P,41.0,1744777,Globetrotters,Globetrotters,cbs_page
+Globetrotters,20,Ryan Helsley,Ryan Helsley,P,BAL,pitching,#275 P,575.0,2211752,Globetrotters,Globetrotters,cbs_page
+Globetrotters,21,Corbin Burnes,Corbin Burnes,P,ARI,pitching,#514 P,973.0,2849889,Globetrotters,Globetrotters,cbs_page
+Globetrotters,22,Kodai Senga,Kodai Senga,P,NYM,pitching,#526 P,991.0,29046609,Globetrotters,Globetrotters,cbs_page
+Globetrotters,23,Justin Verlander,Justin Verlander,P,DET,pitching,#492 P,922.0,530362,Globetrotters,Globetrotters,cbs_page
+Bombers,1,Tyler Glasnow,Tyler Glasnow,P,LAD,pitching,#91 P,251.0,2068548,Bombers,Bombers,cbs_page
+Bombers,2,Brandon Woodruff,Brandon Woodruff,P,MIL,pitching,#174 P,406.0,2449977,Bombers,Bombers,cbs_page
+Bombers,3,Joe Ryan,Joe Ryan,P,MIN,pitching,#51 P,179.0,2933069,Bombers,Bombers,cbs_page
+Bombers,4,Luis Castillo,Luis Castillo,SP,CHW,pitching,P,,2223751,Bombers,Bombers,cbs_page
+Bombers,5,Michael King,Michael King,P,SD,pitching,#25 P,108.0,2918658,Bombers,Bombers,cbs_page
+Bombers,6,Shane Bieber,Shane Bieber,P,TOR,pitching,#239 P,519.0,2507333,Bombers,Bombers,cbs_page
+Bombers,7,Robbie Ray,Robbie Ray,P,SD,pitching,#49 P,174.0,1947846,Bombers,Bombers,cbs_page
+Bombers,8,Daniel Palencia,Daniel Palencia,P,CHC,pitching,#238 P,517.0,28837106,Bombers,Bombers,cbs_page
+Bombers,9,Emilio Pagan,Emilio Pagan,P,CIN,pitching,#52 P,183.0,2120160,Bombers,Bombers,cbs_page
+Bombers,10,Marcell Ozuna,Marcell Ozuna,DH,PIT,batting,#272 U,495.0,1953522,Bombers,Bombers,cbs_page
+Bombers,11,Andres Gimenez,Andres Gimenez,"2B,SS",TOR,batting,#16 2B,169.0,2507353,Bombers,Bombers,cbs_page
+Bombers,12,Nick Kurtz,Nick Kurtz,1B,ATH,batting,#15 1B,104.0,29426033,Bombers,Bombers,cbs_page
+Bombers,13,Max Muncy,Max Muncy,3B,LAD,batting,#5 3B,57.0,2106304,,Bombers,cbs_page
+Bombers,14,Isaac Paredes,Isaac Paredes,"1B,3B",HOU,batting,#7 3B,68.0,2910610,Bombers,Bombers,cbs_page
+Bombers,15,Ketel Marte,Ketel Marte,2B,ARI,batting,#8 2B,86.0,1963334,Bombers,Bombers,cbs_page
+Bombers,16,Trevor Story,Trevor Story,SS,BOS,batting,#25 SS,421.0,1945488,Bombers,Bombers,cbs_page
+Bombers,17,Luke Keaschall,Luke Keaschall,"2B,OF",MIN,batting,#5 2B,69.0,29321958,Bombers,Bombers,cbs_page
+Bombers,18,Lawrence Butler,Lawrence Butler,OF,ATH,batting,#34 OF,134.0,2932293,Bombers,Bombers,cbs_page
+Bombers,19,Yordan Alvarez,Yordan Alvarez,OF,HOU,batting,#2 U,3.0,2507341,Bombers,Bombers,cbs_page
+Bombers,20,Spencer Steer,Spencer Steer,"1B,2B,OF",CIN,batting,#24 1B,211.0,26635167,Bombers,Bombers,cbs_page
+Bombers,21,Cedric Mullins,Cedric Mullins,OF,TB,batting,#42 OF,162.0,2227731,Bombers,Bombers,cbs_page
+Bombers,22,Kerry Carpenter,Kerry Carpenter,OF,DET,batting,#79 OF,379.0,3157914,Bombers,Bombers,cbs_page
+Bombers,23,Cal Raleigh,Cal Raleigh,C,SEA,batting,#11 C,216.0,2933037,Bombers,Bombers,cbs_page
+Boulders,1,Aaron Judge,Aaron Judge,OF,NYY,batting,#43 OF,193.0,2071264,Boulders,Boulders,cbs_page
+Boulders,2,Mookie Betts,Mookie Betts,SS,LAD,batting,#11 SS,101.0,2106654,Boulders,Boulders,cbs_page
+Boulders,3,Pete Alonso,Pete Alonso,1B,BAL,batting,#1 1B,7.0,2447476,Boulders,Boulders,cbs_page
+Boulders,4,Alejandro Kirk,Alejandro Kirk,C,TOR,batting,#18 C,294.0,2875260,Boulders,Boulders,cbs_page
+Boulders,5,Rafael Devers,Rafael Devers,1B,SF,batting,#19 U,25.0,2165929,Boulders,Boulders,cbs_page
+Boulders,6,Cody Bellinger,Cody Bellinger,"1B,OF",NYY,batting,#19 OF,75.0,2165919,Boulders,Boulders,cbs_page
+Boulders,7,Alex Bregman,Alex Bregman,3B,CHC,batting,#2 3B,32.0,2184351,Boulders,Boulders,cbs_page
+Boulders,8,Francisco Alvarez,Francisco Alvarez,C,NYM,batting,#16 C,282.0,3152036,Boulders,Boulders,cbs_page
+Boulders,9,Scott Kingery,Scott Kingery,2B,CHC,batting,#49 2B,883.0,2447481,Boulders,Boulders,cbs_page
+Boulders,10,Parker Meadows,Parker Meadows,OF,DET,batting,#146 OF,775.0,2931997,Boulders,Boulders,cbs_page
+Boulders,11,Joseph Ortiz,Joseph Ortiz,"3B,SS",MIL,batting,#16 SS,181.0,26911690,Boulders,Boulders,cbs_page
+Boulders,12,Harrison Bader,Harrison Bader,OF,SF,batting,#133 OF,672.0,2211761,Boulders,Boulders,cbs_page
+Boulders,13,Mike Yastrzemski,Mike Yastrzemski,OF,ATL,batting,#62 OF,283.0,2119046,Boulders,Boulders,cbs_page
+Boulders,14,Mauricio Dubon,Mauricio Dubon,"2B,3B,SS,OF",ATL,batting,#23 OF,98.0,2226887,Boulders,Boulders,cbs_page
+Boulders,15,Shohei Ohtani,Shohei Ohtani (Pitcher),P,LAD,pitching,#36 P,141.0,901,Yankees,Boulders,cbs_page
+Boulders,16,Cam Schlittler,Cam Schlittler,P,NYY,pitching,#2 P,5.0,29087628,Boulders,Boulders,cbs_page
+Boulders,17,Nolan McLean,Nolan McLean,P,NYM,pitching,#17 P,77.0,29295981,Boulders,Boulders,cbs_page
+Boulders,18,Pablo Lopez,Pablo Lopez,P,MIN,pitching,P,,2901082,Boulders,Boulders,cbs_page
+Boulders,19,Josh Hader,Josh Hader,P,HOU,pitching,#33 P,132.0,2044482,Boulders,Boulders,cbs_page
+Boulders,20,Raisel Iglesias,Raisel Iglesias,P,ATL,pitching,#40 P,153.0,2135575,Boulders,Boulders,cbs_page
+Boulders,21,Gerrit Cole,Gerrit Cole,P,NYY,pitching,#39 P,152.0,1893753,Boulders,Boulders,cbs_page
+Boulders,22,Joe Musgrove,Joe Musgrove,P,SD,pitching,P,,2002312,Boulders,Boulders,cbs_page
+Boulders,23,Will Warren,Will Warren,P,NYY,pitching,#61 P,197.0,29075794,Boulders,Boulders,cbs_page
+OGs,1,Trea Turner,Trea Turner,SS,PHI,batting,#4 SS,50.0,2135249,OGs,OGs,cbs_page
+OGs,2,Jazz Chisholm Jr.,Jazz Chisholm Jr.,"2B,3B",NYY,batting,#4 2B,43.0,2507358,OGs,OGs,cbs_page
+OGs,3,Julio Rodriguez,Julio Rodriguez,OF,SEA,batting,#14 OF,54.0,2825528,OGs,OGs,cbs_page
+OGs,4,Jackson Chourio,Jackson Chourio,OF,MIL,batting,#4 OF,13.0,26643926,OGs,OGs,cbs_page
+OGs,5,Vinnie Pasquantino,Vinnie Pasquantino,1B,KC,batting,#21 1B,145.0,26747031,OGs,OGs,cbs_page
+OGs,6,Noelvi Marte,Noelvi Marte,"3B,OF",CIN,batting,#102 OF,516.0,3077711,OGs,OGs,cbs_page
+OGs,7,Samuel Basallo,Samuel Basallo,"C,1B",BAL,batting,#15 C,246.0,26912463,OGs,OGs,cbs_page
+OGs,8,Ryan O'Hearn,Ryan O'Hearn,"1B,OF",PIT,batting,#18 1B,123.0,2211177,OGs,OGs,cbs_page
+OGs,9,Jordan Westburg,Jordan Westburg,"2B,3B",BAL,batting,3B,,26615346,OGs,OGs,cbs_page
+OGs,10,Brendan Donovan,Brendan Donovan,"2B,3B,OF",SEA,batting,#35 2B,554.0,2932701,OGs,OGs,cbs_page
+OGs,11,Royce Lewis,Royce Lewis,"1B,2B,3B",MIN,batting,#12 3B,154.0,2835053,OGs,OGs,cbs_page
+OGs,12,Addison Barger,Addison Barger,"3B,OF",TOR,batting,#52 3B,1019.0,2932270,OGs,OGs,cbs_page
+OGs,13,Carson Benge,Carson Benge,OF,NYM,batting,#7 OF,29.0,29426048,OGs,OGs,cbs_page
+OGs,14,Carter Jensen,Carter Jensen,C,KC,batting,#4 C,76.0,26911662,OGs,OGs,cbs_page
+OGs,15,Bryan Woo,Bryan Woo,P,SEA,pitching,#28 P,115.0,29075489,OGs,OGs,cbs_page
+OGs,16,Chris Sale,Chris Sale,P,ATL,pitching,#4 P,19.0,1762602,OGs,OGs,cbs_page
+OGs,17,Cole Ragans,Cole Ragans,P,KC,pitching,#325 P,664.0,2250615,OGs,OGs,cbs_page
+OGs,18,Kyle Bradish,Kyle Bradish,P,BAL,pitching,#152 P,363.0,2932284,OGs,OGs,cbs_page
+OGs,19,Carlos Estevez,Carlos Estevez,P,KC,pitching,#568 P,1064.0,2210225,OGs,OGs,cbs_page
+OGs,20,Connelly Early,Connelly Early,SP,WAS,pitching,P,,29658250,OGs,OGs,cbs_page
+OGs,21,Edward Cabrera,Edward Cabrera,P,CHC,pitching,#335 P,681.0,2821757,OGs,OGs,cbs_page
+OGs,22,Paul Sewald,Paul Sewald,P,TOR,pitching,#94 P,256.0,2218312,OGs,OGs,cbs_page
+OGs,23,Brandon Sproat,Brandon Sproat,P,MIL,pitching,#314 P,642.0,29295942,OGs,OGs,cbs_page
+OGs,24,Gunnar Henderson,Gunnar Henderson,SS,BAL,batting,#9 SS,95.0,3152104,Stompers,Stompers,cbs_page
+OGs,25,Drake Baldwin,Drake Baldwin,C,ATL,batting,#1 C,42.0,29075524,Stompers,Stompers,cbs_page
+OGs,26,Michael Harris II,Michael Harris II,OF,ATL,batting,#6 OF,21.0,3167984,Stompers,Stompers,cbs_page
+OGs,27,Josh Naylor,Josh Naylor,1B,SEA,batting,#11 1B,87.0,2184448,Stompers,Stompers,cbs_page
+OGs,28,Brice Turang,Brice Turang,2B,MIL,batting,#1 2B,14.0,2942981,Stompers,Stompers,cbs_page
+OGs,29,Caleb Durbin,Caleb Durbin,"2B,3B",BOS,batting,#8 3B,88.0,28841190,Stompers,Stompers,cbs_page
+OGs,30,Taylor Ward,Taylor Ward,OF,SEA,batting,#58 OF,269.0,2184470,Stompers,Stompers,cbs_page
+OGs,31,Adolis Garcia,Adolis Garcia,OF,PHI,batting,#104 OF,525.0,2728643,Stompers,Stompers,cbs_page
+OGs,32,Luis Arraez,Luis Arraez,"1B,2B",PHI,batting,#13 1B,90.0,2821318,Stompers,Stompers,cbs_page
+OGs,33,Brandon Lowe,Brandon Lowe,2B,PIT,batting,#2 2B,22.0,2910604,Stompers,Stompers,cbs_page
+OGs,34,Colton Cowser,Colton Cowser,OF,BAL,batting,#53 OF,242.0,26719565,Stompers,Stompers,cbs_page
+OGs,35,Josh Bell,Josh Bell,1B,MIN,batting,#51 U,65.0,1940495,Stompers,Stompers,cbs_page
+OGs,36,Jake Meyers,Jake Meyers,OF,HOU,batting,#124 OF,643.0,2837229,Stompers,Stompers,cbs_page
+OGs,37,Brandon Marsh,Brandon Marsh,OF,PHI,batting,#22 OF,97.0,2449449,Stompers,Stompers,cbs_page
+OGs,38,Max Fried,Max Fried,P,NYY,pitching,#53 P,184.0,2001078,Stompers,Stompers,cbs_page
+OGs,39,Logan Gilbert,Logan Gilbert,P,SEA,pitching,#16 P,72.0,2942974,Stompers,Stompers,cbs_page
+OGs,40,Jhoan Duran,Jhoan Duran,P,PHI,pitching,#29 P,116.0,2911279,Stompers,Stompers,cbs_page
+OGs,41,Griffin Jax,Griffin Jax,P,TB,pitching,#70 P,210.0,3157710,Stompers,Stompers,cbs_page
+OGs,42,Kenley Jansen,Kenley Jansen,P,DET,pitching,#68 P,206.0,1208718,Stompers,Stompers,cbs_page
+OGs,43,Abner Uribe,Abner Uribe,P,MIL,pitching,#80 P,224.0,26912489,Stompers,Stompers,cbs_page
+OGs,44,Trevor Megill,Trevor Megill,P,MIL,pitching,#32 P,130.0,2919567,Stompers,Stompers,cbs_page
+OGs,45,Will Vest,Will Vest,P,DET,pitching,#304 P,624.0,2837636,Stompers,Stompers,cbs_page
+OGs,46,Robert Suarez,Robert Suarez,P,ATL,pitching,#143 P,344.0,26861461,Stompers,Stompers,cbs_page
+Gems,1,Ben Rice,Ben Rice,"C,1B",NYY,batting,#2 1B,10.0,29086560,Gems,Gems,cbs_page
+Gems,2,David Hamilton,David Hamilton,"2B,3B,SS",MIL,batting,#18 2B,177.0,3158363,Gems,Gems,cbs_page
+Gems,3,Dansby Swanson,Dansby Swanson,SS,CHC,batting,#7 SS,84.0,2184343,Gems,Gems,cbs_page
+Gems,4,Brett Baty,Brett Baty,"1B,2B,3B,OF",NYM,batting,#14 3B,208.0,3117539,Gems,Gems,cbs_page
+Gems,5,Jonathan Aranda,Jonathan Aranda,1B,TB,batting,#9 1B,61.0,2821278,Gems,Gems,cbs_page
+Gems,6,Shea Langeliers,Shea Langeliers,C,ATH,batting,#7 C,125.0,3117480,Gems,Gems,cbs_page
+Gems,7,Pete Crow-Armstrong,Pete Crow-Armstrong,OF,CHC,batting,#1 OF,1.0,26615365,Gems,Gems,cbs_page
+Gems,8,Randy Arozarena,Randy Arozarena,OF,SEA,batting,#3 OF,8.0,2914723,Gems,Gems,cbs_page
+Gems,9,Byron Buxton,Byron Buxton,OF,MIN,batting,#29 OF,117.0,2000026,Gems,Gems,cbs_page
+Gems,10,Roman Anthony,Roman Anthony,OF,BOS,batting,#97 OF,487.0,29075759,Gems,Gems,cbs_page
+Gems,11,Tyler Soderstrom,Tyler Soderstrom,"1B,OF",ATH,batting,#41 OF,159.0,3166655,Gems,Gems,cbs_page
+Gems,12,Trent Grisham,Trent Grisham,OF,NYY,batting,#37 OF,147.0,2184451,Gems,Gems,cbs_page
+Gems,13,Ian Happ,Ian Happ,OF,CHC,batting,#27 OF,111.0,2184356,Gems,Gems,cbs_page
+Gems,14,Hunter Brown,Hunter Brown,P,HOU,pitching,#87 P,241.0,26615407,Gems,Gems,cbs_page
+Gems,15,Freddy Peralta,Freddy Peralta,P,TB,pitching,#88 P,247.0,2900486,Gems,Gems,cbs_page
+Gems,16,Andrew Painter,Andrew Painter,P,PHI,pitching,#319 P,650.0,26719591,,Gems,cbs_page
+Gems,17,Jeff Hoffman,Jeff Hoffman,P,MIN,pitching,#98 P,264.0,2135606,,Gems,cbs_page
+Gems,18,Matthew Boyd,Matthew Boyd,P,CHC,pitching,#85 P,236.0,2173411,Gems,Gems,cbs_page
+Gems,19,Carlos Rodon,Carlos Rodon,P,NYY,pitching,#67 P,204.0,2138665,Gems,Gems,cbs_page
+Gems,20,Kyle Harrison,Kyle Harrison,P,MIL,pitching,#73 P,214.0,26615400,Gems,Gems,cbs_page
+Gems,21,Trevor Rogers,Trevor Rogers,P,BAL,pitching,#46 P,166.0,2835065,Gems,Gems,cbs_page
+Gems,22,Dennis Santana,Dennis Santana,P,ARI,pitching,#331 P,675.0,2898231,,Gems,cbs_page
+Gems,23,Salvador Perez,Salvador Perez,"C,1B",KC,batting,#8 C,164.0,1793168,Legacy,Legacy,cbs_page
+Gems,24,Christian Walker,Christian Walker,1B,HOU,batting,#14 1B,92.0,2044379,Legacy,Legacy,cbs_page
+Gems,25,Cole Young,Cole Young,"2B,SS",SEA,batting,#13 2B,127.0,28920024,Legacy,Legacy,cbs_page
+Gems,26,Matt Shaw,Matt Shaw,"2B,3B,OF",CHC,batting,#26 3B,432.0,29153549,Legacy,Legacy,cbs_page
+Gems,27,Elly De La Cruz,Elly De La Cruz,SS,CIN,batting,#1 SS,6.0,26912505,Legacy,Legacy,cbs_page
+Gems,28,Yandy Diaz,Yandy Diaz,1B,TB,batting,#23 U,31.0,2121030,Legacy,Legacy,cbs_page
+Gems,29,Carson Williams,Carson Williams,SS,TB,batting,#44 SS,845.0,26719681,Legacy,Legacy,cbs_page
+Gems,30,Riley Greene,Riley Greene,OF,DET,batting,#17 OF,63.0,3117537,Legacy,Legacy,cbs_page
+Gems,31,Justin Crawford,Justin Crawford,OF,PHI,batting,#44 OF,199.0,28920020,Legacy,Legacy,cbs_page
+Gems,32,Seiya Suzuki,Seiya Suzuki,OF,CHC,batting,#26 U,35.0,27023012,Legacy,Legacy,cbs_page
+Gems,33,Cam Smith,Cam Smith,OF,HOU,batting,#35 OF,138.0,29426043,Legacy,Legacy,cbs_page
+Gems,34,Jose Altuve,Jose Altuve,"2B,OF",HOU,batting,#14 2B,146.0,1839905,Legacy,Legacy,cbs_page
+Gems,35,Kyle Schwarber,Kyle Schwarber,1B,PHI,batting,#15 U,18.0,2135243,Legacy,Legacy,cbs_page
+Gems,36,Coby Mayo,Coby Mayo,"1B,3B",BAL,batting,#19 1B,129.0,26615333,Legacy,Legacy,cbs_page
+Gems,37,Paul Skenes,Paul Skenes,P,PIT,pitching,#26 P,109.0,29153541,Legacy,Legacy,cbs_page
+Gems,38,Andres Munoz,Andres Munoz,P,SEA,pitching,#44 P,161.0,2910638,Legacy,Legacy,cbs_page
+Gems,39,Kevin Gausman,Kevin Gausman,P,CHC,pitching,#69 P,209.0,2000033,Legacy,Legacy,cbs_page
+Gems,40,Jacob Misiorowski,Jacob Misiorowski,P,MIL,pitching,#1 P,2.0,29075709,Legacy,Legacy,cbs_page
+Gems,41,Trey Yesavage,Trey Yesavage,P,TOR,pitching,#112 P,296.0,29426049,Legacy,Legacy,cbs_page
+Gems,42,Cade Horton,Cade Horton,P,CHC,pitching,#336 P,682.0,28920010,Legacy,Legacy,cbs_page
+Gems,43,Clay Holmes,Clay Holmes,P,CHC,pitching,#117 P,302.0,2044540,Legacy,Legacy,cbs_page
+Gems,44,Tatsuya Imai,Tatsuya Imai,P,HOU,pitching,#186 P,428.0,50040436,Legacy,Legacy,cbs_page
+Gems,45,Tyler Rogers,Tyler Rogers,P,TOR,pitching,#149 P,360.0,2170031,Legacy,Legacy,cbs_page
+Lancers,1,William Contreras,William Contreras,C,MIL,batting,#3 C,60.0,2822087,Lancers,Lancers,cbs_page
+Lancers,2,Kazuma Okamoto,Kazuma Okamoto,"1B,3B",TOR,batting,#4 3B,53.0,29686840,Lancers,Lancers,cbs_page
+Lancers,3,Maikel Garcia,Maikel Garcia,"2B,3B,SS",KC,batting,#18 3B,306.0,2829027,Lancers,Lancers,cbs_page
+Lancers,4,Jacob Wilson,Jacob Wilson,SS,ATH,batting,#20 SS,295.0,29153544,Lancers,Lancers,cbs_page
+Lancers,5,Manny Machado,Manny Machado,3B,SD,batting,#6 3B,66.0,1765812,Lancers,Lancers,cbs_page
+Lancers,6,Carlos Correa,Carlos Correa,"3B,SS",HOU,batting,#29 SS,486.0,2000028,Lancers,Lancers,cbs_page
+Lancers,7,Xander Bogaerts,Xander Bogaerts,SS,SD,batting,#12 SS,120.0,1945481,Lancers,Lancers,cbs_page
+Lancers,8,Fernando Tatis Jr.,Fernando Tatis Jr.,"2B,OF",SD,batting,#2 OF,4.0,2507363,Lancers,Lancers,cbs_page
+Lancers,9,Brent Rooker,Brent Rooker,OF,ATH,batting,#247 U,439.0,2837434,Lancers,Lancers,cbs_page
+Lancers,10,Oneil Cruz,Oneil Cruz,OF,PIT,batting,#8 OF,33.0,2822182,Lancers,Lancers,cbs_page
+Lancers,11,Jeff McNeil,Jeff McNeil,"1B,2B,OF",ATH,batting,#17 2B,170.0,2169895,Lancers,Lancers,cbs_page
+Lancers,12,Heliot Ramos,Heliot Ramos,OF,NYY,batting,#47 OF,226.0,2835071,Lancers,Lancers,cbs_page
+Lancers,13,Spencer Horwitz,Spencer Horwitz,1B,PIT,batting,#25 1B,268.0,28837584,Lancers,Lancers,cbs_page
+Lancers,14,Luke Raley,Luke Raley,"1B,OF",SEA,batting,#69 OF,329.0,2921005,Lancers,Lancers,cbs_page
+Lancers,15,Garrett Crochet,Garrett Crochet,P,BOS,pitching,#323 P,660.0,2836763,Lancers,Lancers,cbs_page
+Lancers,16,Blake Snell,Blake Snell,P,LAD,pitching,#147 P,357.0,2006996,Lancers,Lancers,cbs_page
+Lancers,17,Emmet Sheehan,Emmet Sheehan,P,LAD,pitching,#118 P,305.0,29075539,Lancers,Lancers,cbs_page
+Lancers,18,Chad Patrick,Chad Patrick,P,MIL,pitching,#60 P,196.0,29084177,Lancers,Lancers,cbs_page
+Lancers,19,Jacob Lopez,Jacob Lopez,P,ATH,pitching,#261 P,553.0,26912475,Lancers,Lancers,cbs_page
+Lancers,20,Braxton Ashcraft,Braxton Ashcraft,P,PIT,pitching,#19 P,80.0,2931893,Lancers,Lancers,cbs_page
+Lancers,21,Mitch Keller,Mitch Keller,P,PIT,pitching,#251 P,537.0,2167302,Lancers,Lancers,cbs_page
+Lancers,22,Edwin Diaz,Edwin Diaz,P,LAD,pitching,#339 P,686.0,2117203,Lancers,Lancers,cbs_page
+Lancers,23,Aroldis Chapman,Aroldis Chapman,P,BOS,pitching,#31 P,124.0,1717646,Lancers,Lancers,cbs_page
+Legacy,1,Juan Soto,Juan Soto,OF,NYM,batting,#16 OF,62.0,2507367,Yankees,Yankees,cbs_page
+Legacy,2,Shohei Ohtani,Shohei Ohtani (Batter),DH,LAD,batting,#18 U,24.0,900,Yankees,Yankees,cbs_page
+Legacy,3,Francisco Lindor,Francisco Lindor,SS,NYM,batting,#14 SS,171.0,1894627,Yankees,Yankees,cbs_page
+Legacy,4,Bryce Harper,Bryce Harper,"1B,OF",PHI,batting,#5 1B,26.0,1765813,Yankees,Yankees,cbs_page
+Legacy,5,Ozzie Albies,Ozzie Albies,2B,ATL,batting,#10 2B,96.0,2167464,Yankees,Yankees,cbs_page
+Legacy,6,Christian Yelich,Christian Yelich,OF,MIL,batting,#105 U,140.0,1765815,Yankees,Yankees,cbs_page
+Legacy,7,Ryan Jeffers,Ryan Jeffers,C,MIN,batting,#9 C,186.0,2931974,Yankees,Yankees,cbs_page
+Legacy,8,Yoshinobu Yamamoto,Yoshinobu Yamamoto,P,LAD,pitching,#3 P,15.0,29313209,Yankees,Yankees,cbs_page
+Legacy,9,Spencer Strider,Spencer Strider,P,ATL,pitching,#256 P,545.0,2837573,Yankees,Yankees,cbs_page
+Legacy,10,Sean Manaea,Sean Manaea,P,NYM,pitching,#148 P,358.0,2066704,Yankees,Yankees,cbs_page
+Legacy,11,Zac Gallen,Zac Gallen,P,ARI,pitching,#591 P,1088.0,2914671,Yankees,Yankees,cbs_page
+Legacy,12,Garrett Mitchell,Garrett Mitchell,OF,MIL,batting,#25 OF,103.0,2837246,Yankees,Yankees,cbs_page
+Legacy,13,Jung Hoo Lee,Jung Hoo Lee,OF,SF,batting,#31 OF,122.0,29295027,Yankees,Yankees,cbs_page
+Legacy,14,Will Benson,Will Benson,OF,CIN,batting,#138 OF,723.0,2250599,Yankees,Yankees,cbs_page
+Legacy,15,MJ Melendez,MJ Melendez,OF,NYM,batting,#131 OF,667.0,2910600,Yankees,Yankees,cbs_page
+Legacy,16,Ke'Bryan Hayes,Ke'Bryan Hayes,3B,CIN,batting,#42 3B,905.0,2211187,Yankees,Yankees,cbs_page
+Legacy,17,Josh Rojas,Josh Rojas,"2B,3B,SS",KC,batting,#35 3B,637.0,2837427,Yankees,Yankees,cbs_page
+Legacy,18,A.J. Minter,A.J. Minter,P,MIN,pitching,#190 P,434.0,2449982,Yankees,Yankees,cbs_page
+Legacy,19,Yennier Cano,Yennier Cano,P,BAL,pitching,#153 P,364.0,28841142,Yankees,Yankees,cbs_page
+Legacy,20,Michael Wacha,Michael Wacha,P,KC,pitching,#30 P,119.0,2001081,Yankees,Yankees,cbs_page
+Legacy,21,Seth Lugo,Seth Lugo,P,KC,pitching,#267 P,564.0,2210221,Yankees,Yankees,cbs_page
+Legacy,22,Dean Kremer,Dean Kremer,P,MIN,pitching,#159 P,380.0,3077699,Yankees,Yankees,cbs_page
+,,Adley Rutschman,,C,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Austin Riley,,3B,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Bryan Reynolds,,OF,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Ceddanne Rafaela,,"2B,OF",,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Cody Ponce,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Drew Rasmussen,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,George Kirby,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Jarren Duran,,OF,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Jeremy Pena,,SS,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Jordan Lawlar,,"3B,OF",,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Jorge Polanco,,2B,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Marcus Semien,,2B,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Mason Miller,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Matt Olson,,1B,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Nick Lodolo,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Ronald Acuna Jr.,,OF,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Shane McClanahan,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Shota Imanaga,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Sonny Gray,,P,,pitching,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Spencer Torkelson,,1B,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Willy Adames,,SS,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Wilyer Abreu,,OF,,batting,,,,Big Reds Roids,Big Reds Roids,reconstructed
+,,Eugenio Suarez,,3B,,batting,,,,Gems,Gems,reconstructed
+,,Freddie Freeman,,1B,,batting,,,,Yankees,Yankees,reconstructed

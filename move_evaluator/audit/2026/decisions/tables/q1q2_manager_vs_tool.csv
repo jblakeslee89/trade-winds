@@ -1,0 +1,4 @@
+sample,swaps_scored,manager_right,tool_agreed_with_manager,manager_right_when_tool_agreed,manager_right_when_tool_disagreed,n_tool_disagreed
+Trade Winds swaps,49,0.612,0.306,0.533,0.647,34
+all teams swaps,120,0.608,0.317,0.632,0.598,82
+other 11 teams swaps,71,0.606,0.324,0.696,0.562,48

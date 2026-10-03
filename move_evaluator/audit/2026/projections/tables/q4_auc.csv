@@ -1,0 +1,9 @@
+side,predictor,auc_for_shortfall,spearman_with_realized_ratio
+batting,draftday confidence score,0.5469955632716049,-0.09996938687829302
+batting,current confidence score,0.5596788194444444,-0.08134115477450167
+batting,projected volume alone (baseline),0.566358024691358,-0.08136746297704976
+batting,current IL p_season (lower=safer),0.5467544367283951,0.08229583517468585
+pitching,draftday confidence score,0.5199788653325408,-0.01642677668032786
+pitching,current confidence score,0.5391651806353609,0.02433734379303844
+pitching,projected volume alone (baseline),0.5479822997160029,0.08470176863316359
+pitching,current IL p_season (lower=safer),0.513869625520111,0.00879089311431923

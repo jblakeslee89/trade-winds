@@ -1,0 +1,11 @@
+measure,value
+projected closers (tool SV>=15),22.0
+mean projected SV,27.140909090909098
+mean actual SV,17.454545454545453
+median actual / projected,0.6808899287810685
+share with < 50% of projected SV,0.5
+share with >= 100% of projected SV,0.3181818181818182
+RMSE SV (closers),16.50700953038931
+SD of actual SV (closers),13.720777684218206
+league saves from pitchers projected SV < 5 (or unprojected),0.5191387559808612
+league saves from pitchers projected SV >= 15,0.3763955342902711
