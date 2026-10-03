@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -254,6 +255,9 @@ def save_live_standings(parsed: dict, year: int) -> Path:
         "standings":  parsed.get("standings", []),
         "by_team":    parsed.get("by_team", {}),
         "categories": parsed.get("categories") or {},
+        # When the scrape ran. The season forecast measures the elapsed
+        # season and checks input dates against this (file mtime otherwise).
+        "scraped_at": datetime.now().isoformat(timespec="seconds"),
     }
 
     if not doc["categories"] and out.exists():

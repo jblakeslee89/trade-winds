@@ -1,4 +1,10 @@
 """
+FROZEN (2026 audit, audit/2026/forecast/FINDINGS.md): the ABM matched the
+static forecast on point error and gave the eventual champion lower title
+odds. It is kept for research only: it is not run on the weekly path and its
+title odds are not shown in the forecast tab. Run it by hand, and label any
+output as experimental.
+
 abm_ensemble.py: Phase 2 of the ABM plan (docs/ABM_PLAN.md sections 3.3
 per-team assignment, 3.4 Trade Winds policy menu, 5 robust strategy, 7
 robustness-over-ensembles, 8 Ken Brief).

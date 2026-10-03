@@ -1,4 +1,10 @@
 """
+FROZEN (2026 audit, audit/2026/forecast/FINDINGS.md): the ABM matched the
+static forecast on point error and gave the eventual champion lower title
+odds. It is kept for research only: it is not run on the weekly path and its
+title odds are not shown in the forecast tab. Run it by hand, and label any
+output as experimental.
+
 abm.py: Phases 1-3 agent-based simulation core (Trade Winds ABM).
 
 Implements docs/ABM_PLAN.md sections 3, 5, 6, 7. Weekly Monday ticks from the

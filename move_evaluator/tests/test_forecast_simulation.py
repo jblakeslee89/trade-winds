@@ -246,10 +246,15 @@ _GOLDEN_PRE_FACTOR = [
 
 def test_factor_off_reproduces_pre_factor_golden():
     teams = _synthetic_league(4, var=50.0)
+    # band_inflation=1.0 reports the raw simulated band, as the golden did;
+    # the *_raw columns were added later and duplicate it at k=1.
     sim, meta = sf.simulate_forecast_standings(
-        teams, n_draws=500, seed=42, factor_noise=False)
+        teams, n_draws=500, seed=42, factor_noise=False, band_inflation=1.0)
+    assert (sim["p10_pts"] == sim["p10_pts_raw"]).all()
+    assert (sim["p90_pts"] == sim["p90_pts_raw"]).all()
     golden = pd.DataFrame(_GOLDEN_PRE_FACTOR)
-    pd.testing.assert_frame_equal(sim, golden, check_dtype=False)
+    pd.testing.assert_frame_equal(
+        sim.drop(columns=["p10_pts_raw", "p90_pts_raw"]), golden, check_dtype=False)
     assert meta["factor_noise"]["enabled"] is False
     assert meta["factor_noise"]["requested"] is False
 

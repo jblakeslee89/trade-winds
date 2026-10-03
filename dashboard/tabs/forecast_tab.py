@@ -5,8 +5,12 @@ Blends real-world YTD stats with ROS projections to project where each
 fantasy team finishes at season end. Powered by season_forecast.py.
 
 Features:
-  - Per-team projected rank (1-12) and per-category standings rank
+  - Standings first: current points and rank, with the empirical 80% range
+    for each team's final total (fitted on 2026 errors, forecast_quality)
+  - Model forecast as a secondary column: projected points and rank
   - Monte Carlo uncertainty columns: P(1st), P(Top3), and a p10-p90 points band
+    (widened 2.2x, since the raw simulation was far too narrow in 2026)
+  - Input-date warnings (standings scrape vs Steamer ROS file)
   - Category stat totals (HR, RBI, R, SB, AVG, ERA, WHIP, W, K, SV)
   - Trade Winds row highlighted in gold
   - Fetch YTD Stats button — pulls real-world stats from Fangraphs via pybaseball
@@ -54,6 +58,10 @@ _ACTUALS_STALE_H   = 18
 _STANDINGS_STALE_H = 48
 
 _FORECAST_EXPLAINER = """\
+• The table leads with the CURRENT standings. "Likely final" is an 80% range for each team's final points, centred on its points today. Its width comes from how far 2026 standings actually moved from any given date to the finish (about +/-15 points at mid-season, +/-11 with 30% of the season left, +/-5 with 10% left).
+
+• In 2026 the model forecast was less accurate than assuming the current standings would hold (average error 7.1 vs 6.2 points per team), so it is shown as a secondary column ("Model pts", "Model rank"). The grade line below the header tracks, week by week, whether it beats "standings hold".
+
 • Player projections are a blend of three systems: ATC (45%), Steamer (35%), ZiPS (20%).
 
 • In-season mode ("banked totals + rest-of-season"): each team's final line = its actual category totals banked so far (from the live CBS standings scrape) plus the rest-of-season projections of its active roster.
@@ -78,11 +86,15 @@ _FORECAST_EXPLAINER = """\
 
 • The simulation also rolls one league-wide offense die per season: in some simulated seasons the whole league hits more and every pitching staff's ERA and WHIP suffer, in others offense sags. Teams built on hitting gain ground when offense surges; teams built on pitching gain when it sags. Only rest-of-season stats feel the shock, so the effect shrinks as more of the season is banked.
 
-• P(1st) and P(Top3) are the share of simulated seasons in which the team finishes first or in the top three. Pts band is the 10th to 90th percentile of the team's simulated total points.
+• P(1st) and P(Top3) are the share of simulated seasons in which the team finishes first or in the top three. Sim band is the 10th to 90th percentile of the team's simulated total points, stretched 2.2x around the simulated mean: in 2026 the raw simulated ranges held only 3 to 5 of 12 final scores. P(1st) and P(Top3) are not stretched and remain overconfident.
+
+• Rest-of-season home runs, runs and RBI are scaled by 0.96, steals by 0.93 and saves by 1.15, the 2026 realized-to-projected ratios. Banked totals are never scaled.
 
 • In season mode only the rest-of-season share of each stat is perturbed; banked totals are never perturbed, so the bands tighten as the season progresses.
 
 • Roster names that cannot be matched to a projection row are skipped, so the team's totals undercount; a gold warning line appears under the freshness line when this happens. Persistent mismatches (nicknames, spelling differences) can be fixed by adding a CBS-name to Fangraphs-name entry in move_evaluator/data/player_aliases.json.
+
+• The forecast refuses to run on broken inputs (a team with fewer than 20 matched players, an empty projected line, or missing category actuals in season) and says why. A red INPUT DATES line appears when the standings scrape and the Steamer rest-of-season file are more than 24h apart or either is over 48h old during the season.
 
 • The freshness line below the header is the main sanity check: stale actuals or a stale standings scrape quietly inflate the forecast. Ages turn gold past 18h (actuals) or 48h (standings), red past double that.
 """
@@ -201,6 +213,15 @@ class ForecastTab(ctk.CTkFrame):
             font=FONT_SMALL, text_color=FG_DIM, anchor="w",
         ).pack(anchor="w", padx=30, pady=(4, 2))
 
+        # Standings-first headline: Trade Winds' points now and the honest
+        # range for the final total, with the model forecast after it.
+        self._headline_var = ctk.StringVar(value="")
+        ctk.CTkLabel(
+            self, textvariable=self._headline_var,
+            font=FONT_BODY, text_color=GOLD, anchor="w", wraplength=920,
+            justify="left",
+        ).pack(anchor="w", padx=30, pady=(0, 2))
+
         # Mode + data-freshness line (filled in after each forecast run)
         self._fresh_var = ctk.StringVar(value="")
         self._fresh_lbl = ctk.CTkLabel(
@@ -270,7 +291,7 @@ class ForecastTab(ctk.CTkFrame):
         tv_frame.pack(fill="both", expand=True, padx=30, pady=(0, 8))
 
         cols = (
-            "rank", "team", "pts", "band", "p1", "ptop3", "sgp",
+            "now", "team", "cur", "likely", "pts", "rank", "band", "p1", "ptop3", "sgp",
             "hr_r", "rbi_r", "r_r", "sb_r", "avg_r",
             "era_r", "whip_r", "w_r", "k_r", "sv_r",
         )
@@ -279,10 +300,13 @@ class ForecastTab(ctk.CTkFrame):
             selectmode="browse", style="Forecast.Treeview",
         )
         hdrs = [
-            ("rank",  "Proj",   38, "center"),
+            ("now",   "Now",    38, "center"),
             ("team",  "Team",  175, "w"),
-            ("pts",   "Pts",    48, "center"),
-            ("band",  "Pts band", 68, "center"),
+            ("cur",   "Pts now", 56, "center"),
+            ("likely", "Likely final", 84, "center"),
+            ("pts",   "Model pts", 64, "center"),
+            ("rank",  "Model rank", 70, "center"),
+            ("band",  "Sim band", 68, "center"),
             ("p1",    "P(1st)",   50, "center"),
             ("ptop3", "P(Top3)",  56, "center"),
             ("sgp",   "SGP",    56, "center"),
@@ -313,8 +337,8 @@ class ForecastTab(ctk.CTkFrame):
 
         Legend(self, [
             (GOLD,       "Trade Winds (you)"),
-            (POSITIVE,   "Projected top 3"),
-            (NEGATIVE,   "Projected bottom 3"),
+            (POSITIVE,   "Top 3 now (model top 3 if no standings)"),
+            (NEGATIVE,   "Bottom 3 now"),
             (FG_PRIMARY, "Middle of the pack"),
         ]).pack(anchor="w", padx=30, pady=(0, 6))
 
@@ -641,6 +665,7 @@ class ForecastTab(ctk.CTkFrame):
         self._update_freshness(meta)
         self._update_unmatched(meta)
         self._update_bench_warning(meta)
+        self._update_headline(standings, meta)
 
         gen = meta.get("generated_at", "?")
         src = meta.get("batting_source", "?")
@@ -649,6 +674,28 @@ class ForecastTab(ctk.CTkFrame):
             f"|  {meta.get('batting_players',0)} batters, "
             f"{meta.get('pitching_players',0)} pitchers loaded"
         )
+
+    def _update_headline(self, standings, meta: dict):
+        """Lead with Trade Winds' current points and the empirical range."""
+        band = meta.get("empirical_band") or {}
+        tw = next((v for t, v in (band.get("teams") or {}).items()
+                   if t.strip().lower() == "trade winds"), None)
+        model = None
+        for _, r in standings.iterrows():
+            if str(r.get("team", "")).strip().lower() == "trade winds":
+                model = r
+                break
+        if tw is None:
+            self._headline_var.set("")
+            return
+        rem = band.get("remaining_fraction", 0.0)
+        txt = (f"Trade Winds: {tw['points']:.1f} pts now (rank {tw.get('rank', '?')}). "
+               f"Final likely between {tw['low']:.0f} and {tw['high']:.0f} "
+               f"(80% range from 2026 errors, {rem:.0%} of season left).")
+        if model is not None:
+            txt += (f"  Model forecast: {float(model.get('total_points', 0)):.0f} pts, "
+                    f"rank {int(model.get('proj_rank', 0))}.")
+        self._headline_var.set(txt)
 
     def _update_unmatched(self, meta: dict):
         """One warning line listing roster players with no projection row."""
@@ -753,16 +800,20 @@ class ForecastTab(ctk.CTkFrame):
                                         or acc.get("latest_is_outlier"))
         self._quality_lbl.configure(text_color=GOLD if bad else FG_DIM)
 
+        alerts = []
         integ = meta.get("integrity") or {}
         if integ and not integ.get("ok"):
             teams = ", ".join(integ.get("corrupt_teams", []))
-            self._integrity_var.set(
+            alerts.append(
                 f"DO NOT QUOTE THIS RUN — corrupt line(s) for {teams}. "
                 "Every other team's category ranks are distorted. Refresh the "
                 "data and re-run."
             )
-        else:
-            self._integrity_var.set("")
+        inputs = meta.get("input_dates") or {}
+        if inputs.get("warnings"):
+            alerts.append("INPUT DATES: " + "; ".join(inputs["warnings"])
+                          + ". Refresh standings and projections, then re-run.")
+        self._integrity_var.set("\n".join(alerts))
 
     def _populate_trees(self, standings, meta: Optional[dict] = None):
         # Clear both trees
@@ -789,10 +840,36 @@ class ForecastTab(ctk.CTkFrame):
             except (TypeError, ValueError):
                 return "—"
 
+        # Standings first: current points and the empirical band, sorted by
+        # the current table when it is available.
+        band_teams = {t.strip(): v for t, v in
+                      (((meta or {}).get("empirical_band") or {}).get("teams") or {}).items()}
+
+        def _now_rank(r):
+            b = band_teams.get(str(r.get("team", "")).strip())
+            try:
+                return (0, float(b["rank"])) if b and b.get("rank") is not None else (1, 0.0)
+            except (TypeError, ValueError):
+                return (1, 0.0)
+
+        rows = [r for _, r in standings.iterrows()]
+        if band_teams:
+            rows.sort(key=lambda r: (_now_rank(r), int(r.get("proj_rank", 0))))
+
         n = len(standings)
-        for _, row in standings.iterrows():
+        for row in rows:
             team  = str(row.get("team", "?"))
             rank  = int(row.get("proj_rank", 0))
+            b = band_teams.get(team.strip())
+            if b:
+                now_r  = _fmt(b.get("rank"))
+                cur    = _fmt(b.get("points"), "{:.1f}")
+                likely = (f"{b['low']:.0f}-{b['high']:.0f}"
+                          if b["high"] - b["low"] >= 1 else "final")
+                tag_rank = int(b["rank"]) if b.get("rank") is not None else rank
+            else:
+                now_r = cur = likely = "-"
+                tag_rank = rank
             pts   = _fmt(row.get("total_points"),  "{:.0f}")
             sgp   = _fmt(row.get("total_sgp"),     "{:.1f}")
             hr_r  = _fmt(row.get("hr_rank"))
@@ -817,15 +894,15 @@ class ForecastTab(ctk.CTkFrame):
             is_tw = team.lower().strip() == "trade winds"
             if is_tw:
                 tag = "tw"
-            elif rank <= 3:
+            elif tag_rank <= 3:
                 tag = "top3"
-            elif rank >= n - 2:
+            elif tag_rank >= n - 2:
                 tag = "bot3"
             else:
                 tag = "mid"
 
             self._tree.insert("", "end", values=(
-                rank, team, pts, band, p1, ptop3, sgp,
+                now_r, team, cur, likely, pts, rank, band, p1, ptop3, sgp,
                 hr_r, rbi_r, r_r, sb_r, avg_r,
                 era_r, whip_r, w_r, k_r, sv_r,
             ), tags=(tag,))

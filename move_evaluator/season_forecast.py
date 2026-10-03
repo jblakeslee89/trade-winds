@@ -73,6 +73,55 @@ IP_MINIMUM = 900.0     # Midgets' Rule (ERA, WHIP)
 AB_MINIMUM = 4200.0    # REHAB Rule (AVG)
 MINIMUM_AT_RISK_MARGIN = 0.05   # "threshold watch" band: within 5% above
 
+# ── Input guards (2026 forecast audit, audit/2026/forecast/FINDINGS.md) ──────
+# The 3 Aug 2026 snapshot ran on an empty Bombers roster scrape: the team's
+# line came out AVG 0.000 / ERA 9.99 / WHIP 2.0 and every other team's
+# category ranks were distorted. A real AYRL roster carries 23+ players, so a
+# team with fewer matched players than this is a bad scrape, and the run
+# raises ForecastInputError instead of scoring it.
+MIN_MATCHED_PLAYERS = 20
+
+# Input date checks. The standings scrape and the Steamer ROS file must come
+# from about the same day (a stale ROS file double-counts days already banked,
+# which fits the 1 to 3% league-wide overcount seen all of 2026), and neither
+# may be older than INPUT_MAX_AGE_HOURS during the season.
+INPUT_MAX_SKEW_HOURS = 24.0
+INPUT_MAX_AGE_HOURS = 48.0
+# The in-season mode may not silently fall back to the legacy full-season
+# blend once this many days of the season have been played.
+OPENING_WEEK_DAYS = 7
+PROJECTION_DIR = DATA_DIR / "projections"
+STEAMER_ROS_GLOB = "steamer_ros_*.csv"
+
+# Rest-of-season bias corrections, applied to the ROS share only (banked
+# actuals are never scaled). 2026 realized / projected rest of season from
+# Jul 4: HR 0.97, RBI 0.95, R 0.98, SB 0.93, SV 1.17 (closers change hands,
+# so rostered saves were under-projected). Rounded to a common 0.96 for the
+# hitting counting stats. Recheck mid-2027; set ROS_BIAS_CORRECTION_ENABLED
+# False (or pass ros_bias_correction=False) to disable.
+ROS_BIAS_CORRECTION = {"hr": 0.96, "r": 0.96, "rbi": 0.96, "sb": 0.93, "sv": 1.15}
+ROS_BIAS_CORRECTION_ENABLED = True
+
+# The Monte Carlo's 80% intervals held only 3 to 5 of 12 final scores in
+# 2026; real errors were about 2.2x the simulated spread (the simulation sees
+# luck within fixed rosters, never trades, pickups or closer changes). The
+# reported p10/p90 are therefore stretched by this factor around the
+# simulated mean; the unstretched values are kept as p10_pts_raw/p90_pts_raw.
+# P(1st) and the other finish probabilities are left as simulated and are
+# still overconfident.
+SIM_BAND_INFLATION = 2.2
+
+
+class ForecastInputError(RuntimeError):
+    """The forecast's inputs are broken (empty roster scrape, missing
+    category actuals in season, unmatched team names). Raised instead of
+    producing a quietly corrupt table."""
+
+
+def _now() -> datetime:
+    """Current time; a seam so tests can pin the clock."""
+    return datetime.now()
+
 # ── Monte Carlo noise model (simulate_forecast_standings) ────────────────────
 # Per-player dispersion comes from the cross-system SD columns the projection
 # blend writes (_xsys_sd_{cat}, projections.py ~336-378). Two caveats drive
@@ -1091,6 +1140,10 @@ def build_team_stat_lines(
             "_h": round(bat["h"], 1), "_er": round(pit["er"], 1),
             "_whip_ip": round(whip_ip_sum, 1),
             "_n_hit": len(active_bat), "_n_pit": len(active_pit),
+            # Roster coverage: players on the roster vs players matched to a
+            # projection row (see validate_team_lines / MIN_MATCHED_PLAYERS).
+            "_n_rostered": len(players),
+            "_n_matched": len(hitters) + len(pitchers),
         }
         # Simulation dispersion diagnostics (see simulate_forecast_standings)
         team_stats[team].update(
@@ -1296,9 +1349,16 @@ def combine_actual_and_ros(
 
         tot_ab = act_ab + ros_ab
         tot_ip = act_ip + ros_ip
-        avg  = (act_h + ros_h) / tot_ab if tot_ab > 0 else 0.0
-        era  = 9.0 * (act_er + ros_er) / tot_ip if tot_ip > 0 else 9.99
-        whip = (act_whip_ip + ros_whip_ip) / tot_ip if tot_ip > 0 else 2.0
+        if tot_ab <= 0 or tot_ip <= 0:
+            # The old sentinel path (AVG 0.000 / ERA 9.99 / WHIP 2.0) is what
+            # corrupted every team's ranks in the 3 Aug 2026 snapshot.
+            raise ForecastInputError(
+                f"Team '{team}' has an empty rest-of-season line "
+                f"(AB {ros_ab:.0f}, IP {ros_ip:.0f}); cannot rebuild AVG/ERA/WHIP. "
+                "Check the roster scrape and the ROS projection files.")
+        avg  = (act_h + ros_h) / tot_ab
+        era  = 9.0 * (act_er + ros_er) / tot_ip
+        whip = (act_whip_ip + ros_whip_ip) / tot_ip
 
         combined[team] = {
             "hr":  round(act["hr"]  + ros.get("hr",  0.0), 1),
@@ -1318,6 +1378,8 @@ def combine_actual_and_ros(
             "_whip_ip": round(act_whip_ip + ros_whip_ip, 1),
             "_act_ab_est": round(act_ab, 1), "_act_ip_est": round(act_ip, 1),
             "_n_hit": ros.get("_n_hit"), "_n_pit": ros.get("_n_pit"),
+            "_n_rostered": ros.get("_n_rostered"),
+            "_n_matched": ros.get("_n_matched"),
             # ROS share of each category (banked = total - ROS). The
             # league-offense factor in simulate_forecast_standings scales
             # only this share; banked stats are immune, the same discipline
@@ -1479,6 +1541,7 @@ def simulate_forecast_standings(
     injuries: bool = True,
     factor_noise: bool = True,
     bench_aware: bool = True,
+    band_inflation: Optional[float] = None,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Monte Carlo uncertainty on the deterministic forecast: re-run the roto
@@ -1631,7 +1694,11 @@ def simulate_forecast_standings(
 
     Returns (summary_df, metadata):
       summary_df: team, det_rank, exp_pts, p10_pts, p90_pts,
-                  p_first, p_top3, p_bottom3, mean_rank
+                  p10_pts_raw, p90_pts_raw, p_first, p_top3, p_bottom3,
+                  mean_rank. p10_pts/p90_pts are the simulated percentiles
+                  stretched by `band_inflation` (default SIM_BAND_INFLATION)
+                  around exp_pts; the *_raw columns are the unstretched
+                  simulation. Pass band_inflation=1.0 for the raw band.
       metadata:   n_draws, seed, noise_source ("xsys_sd" when any player
                   dispersion came from the cross-system SDs, otherwise
                   "cv_floor_fallback"), void probabilities, timing,
@@ -2112,12 +2179,20 @@ def simulate_forecast_standings(
         "effect": bench_effect,
     }
 
+    # Reported band = simulated band stretched by SIM_BAND_INFLATION around
+    # the simulated mean (2026 errors ran about 2.2x the simulated spread).
+    k_band = SIM_BAND_INFLATION if band_inflation is None else float(band_inflation)
+    exp_raw = total.mean(axis=0)
+    p10_raw = np.percentile(total, 10, axis=0)
+    p90_raw = np.percentile(total, 90, axis=0)
     summary = pd.DataFrame({
         "team":      teams,
         "det_rank":  det_rank,
-        "exp_pts":   total.mean(axis=0).round(1),
-        "p10_pts":   np.percentile(total, 10, axis=0).round(1),
-        "p90_pts":   np.percentile(total, 90, axis=0).round(1),
+        "exp_pts":   exp_raw.round(1),
+        "p10_pts":   (exp_raw - k_band * (exp_raw - p10_raw)).round(1),
+        "p90_pts":   (exp_raw + k_band * (p90_raw - exp_raw)).round(1),
+        "p10_pts_raw": p10_raw.round(1),
+        "p90_pts_raw": p90_raw.round(1),
         "p_first":   (ranks == 1).mean(axis=0).round(4),
         "p_top3":    (ranks <= 3).mean(axis=0).round(4),
         "p_bottom3": (ranks >= n - 2).mean(axis=0).round(4),
@@ -2145,6 +2220,7 @@ def simulate_forecast_standings(
             "exposure":        exposure,
         },
         "bench_backfill":     bench_meta,
+        "band_inflation":     k_band,
         "elapsed_seconds":    round(_time.perf_counter() - t0, 3),
     }
     if return_draws:
@@ -2158,6 +2234,222 @@ def simulate_forecast_standings(
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Input guards: roster coverage, input dates, ROS bias, current standings
+# ---------------------------------------------------------------------------
+
+def validate_team_lines(team_stats: dict[str, dict],
+                        rosters: dict[str, list[str]],
+                        min_matched: int = MIN_MATCHED_PLAYERS,
+                        check_empty: bool = True) -> dict[str, int]:
+    """
+    Raise ForecastInputError when any team's line cannot be trusted.
+
+    A team fails when it is missing from `team_stats`, has fewer than
+    `min_matched` roster players matched to a projection row, or (with
+    `check_empty`) has zero projected AB or IP. Returns {team: n_matched}
+    for the metadata when everything passes.
+    """
+    problems: list[str] = []
+    counts: dict[str, int] = {}
+    for team, players in rosters.items():
+        line = team_stats.get(team)
+        if line is None:
+            problems.append(f"{team}: no stat line built")
+            continue
+        n = line.get("_n_matched")
+        n = int(n) if n is not None else len(players)
+        counts[team] = n
+        if n < min_matched:
+            problems.append(f"{team}: {n} of {len(players)} roster players matched "
+                            f"(minimum {min_matched})")
+        if check_empty:
+            ab = float(line.get("_ab", 0.0) or 0.0)
+            ip = float(line.get("_ip", 0.0) or 0.0)
+            if ab <= 0 or ip <= 0:
+                problems.append(f"{team}: empty projected line (AB {ab:.0f}, IP {ip:.0f})")
+    if problems:
+        raise ForecastInputError(
+            "Forecast inputs look broken, refusing to score them: "
+            + "; ".join(problems)
+            + ". Re-run the roster scrape (Data Refresh) and try again.")
+    return counts
+
+
+def apply_ros_bias_correction(ros_team_stats: dict[str, dict],
+                              factors: Optional[dict[str, float]] = None
+                              ) -> dict[str, dict]:
+    """
+    Scale rest-of-season counting stats by the 2026 realized/projected ratios
+    (ROS_BIAS_CORRECTION). Use on ROS-only lines, before they are combined
+    with banked actuals, so banked stats are never touched.
+
+    The category total, its simulation variance (scaled by factor squared)
+    and the per-player injury-layer components move together, so the
+    Monte Carlo sees a consistent line. Returns a new dict.
+    """
+    factors = dict(ROS_BIAS_CORRECTION if factors is None else factors)
+    out: dict[str, dict] = {}
+    for team, line in ros_team_stats.items():
+        new = dict(line)
+        for cat, f in factors.items():
+            if cat in new and isinstance(new[cat], (int, float)):
+                new[cat] = round(float(new[cat]) * f, 1)
+            vk = f"_var_{cat}"
+            if vk in new and isinstance(new[vk], (int, float)):
+                new[vk] = round(float(new[vk]) * f * f, 4)
+        inj = new.get("_inj_players")
+        if isinstance(inj, list):
+            new["_inj_players"] = [
+                {k: (round(float(v) * factors[k], 3) if k in factors
+                     and isinstance(v, (int, float)) else v)
+                 for k, v in p.items()}
+                for p in inj
+            ]
+        out[team] = new
+    return out
+
+
+_STANDINGS_TIME_KEYS = ("scraped_at", "captured_at", "generated_at", "as_of", "timestamp")
+
+
+def standings_scraped_at(year: int) -> tuple[Optional[datetime], str]:
+    """
+    When the standings file was scraped: (datetime, source).
+
+    Source is the JSON key the time came from, "mtime" when the file carries
+    no timestamp (files written before scraped_at was added), or "missing".
+    """
+    path = HISTORY_DIR / f"standings_{year}.json"
+    if not path.exists():
+        return None, "missing"
+    try:
+        doc = json.loads(path.read_text())
+    except Exception:
+        doc = {}
+    for key in _STANDINGS_TIME_KEYS:
+        v = doc.get(key) if isinstance(doc, dict) else None
+        if v:
+            try:
+                ts = datetime.fromisoformat(str(v))
+                return (ts.replace(tzinfo=None) if ts.tzinfo else ts), key
+            except ValueError:
+                continue
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime), "mtime"
+    except OSError:
+        return None, "missing"
+
+
+def steamer_ros_time() -> Optional[datetime]:
+    """Modification time of the OLDEST Steamer ROS projection file, or None."""
+    files = sorted(PROJECTION_DIR.glob(STEAMER_ROS_GLOB))
+    times = []
+    for f in files:
+        try:
+            times.append(f.stat().st_mtime)
+        except OSError:
+            continue
+    return datetime.fromtimestamp(min(times)) if times else None
+
+
+def _in_season(year: int, day) -> bool:
+    from league_config import season_dates
+    start, end = season_dates(year)
+    return start <= day <= end
+
+
+def check_input_dates(year: int,
+                      standings_time: Optional[datetime],
+                      steamer_time: Optional[datetime],
+                      now: Optional[datetime] = None) -> dict:
+    """
+    Compare the standings scrape time and the Steamer ROS file time.
+
+    During the season a warning is added when the two differ by more than
+    INPUT_MAX_SKEW_HOURS, when either is older than INPUT_MAX_AGE_HOURS, or
+    when either is missing; `ok` is False whenever there is a warning.
+    Outside the season (before Opening Day or after the last day) the ages
+    are recorded but nothing is flagged.
+    """
+    now = now or _now()
+
+    def _hours(a: Optional[datetime], b: Optional[datetime]) -> Optional[float]:
+        if a is None or b is None:
+            return None
+        return round(abs((a - b).total_seconds()) / 3600.0, 1)
+
+    st_age = _hours(now, standings_time)
+    ros_age = _hours(now, steamer_time)
+    skew = _hours(standings_time, steamer_time)
+    in_season = _in_season(year, now.date())
+
+    warns: list[str] = []
+    if in_season:
+        if standings_time is None:
+            warns.append("standings scrape time unknown (file missing)")
+        elif st_age > INPUT_MAX_AGE_HOURS:
+            warns.append(f"standings scrape is {st_age:.0f}h old "
+                         f"(limit {INPUT_MAX_AGE_HOURS:.0f}h)")
+        if steamer_time is None:
+            warns.append("Steamer ROS projection file missing")
+        elif ros_age > INPUT_MAX_AGE_HOURS:
+            warns.append(f"Steamer ROS file is {ros_age:.0f}h old "
+                         f"(limit {INPUT_MAX_AGE_HOURS:.0f}h)")
+        if skew is not None and skew > INPUT_MAX_SKEW_HOURS:
+            warns.append(f"standings scrape and Steamer ROS file are {skew:.0f}h apart "
+                         f"(limit {INPUT_MAX_SKEW_HOURS:.0f}h); banked and projected "
+                         "days may overlap or leave a gap")
+
+    return {
+        "standings_scraped_at": standings_time.isoformat(timespec="seconds") if standings_time else None,
+        "steamer_ros_at":       steamer_time.isoformat(timespec="seconds") if steamer_time else None,
+        "standings_age_hours":  st_age,
+        "steamer_ros_age_hours": ros_age,
+        "skew_hours":           skew,
+        "in_season":            in_season,
+        "warnings":             warns,
+        "ok":                   not warns,
+    }
+
+
+def load_current_standings(year: int) -> dict[str, dict]:
+    """Current standings points as {team: {"rank", "points"}} from the saved file."""
+    path = HISTORY_DIR / f"standings_{year}.json"
+    try:
+        doc = json.loads(path.read_text())
+    except Exception:
+        return {}
+    by_team = doc.get("by_team") or {}
+    if by_team:
+        return {str(t): {"rank": v.get("rank"), "points": v.get("points")}
+                for t, v in by_team.items() if isinstance(v, dict)}
+    return {str(r["team"]): {"rank": r.get("rank"), "points": r.get("total_pts")}
+            for r in doc.get("standings", []) if isinstance(r, dict) and "team" in r}
+
+
+def standings_band_metadata(current: dict[str, dict],
+                            remaining_fraction: float) -> dict:
+    """Empirical 80% band around each team's current points (forecast_quality)."""
+    from forecast_quality import empirical_band, empirical_band_halfwidth
+    hw = empirical_band_halfwidth(remaining_fraction)
+    teams = {}
+    for team, v in current.items():
+        pts = v.get("points")
+        if pts is None:
+            continue
+        lo, hi = empirical_band(float(pts), remaining_fraction)
+        teams[team] = {"rank": v.get("rank"), "points": float(pts),
+                       "low": lo, "high": hi}
+    return {
+        "remaining_fraction": round(float(remaining_fraction), 4),
+        "half_width": round(hw, 1),
+        "coverage": 0.80,
+        "source": "2026 empirical fit, RMSE = 17.9 x remaining^0.64",
+        "teams": teams,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Quality layer: league drift, accuracy grade, stability band, integrity
@@ -2245,6 +2537,7 @@ def run_season_forecast(
     rival_drift: bool = False,
     drift_exclude: Optional[str] = None,
     snapshot_note: Optional[str] = None,
+    ros_bias_correction: Optional[bool] = None,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Run the full season forecast pipeline.
@@ -2256,7 +2549,25 @@ def run_season_forecast(
                              snapshot in standings_{year}.json.
       - "full_season_blend": legacy fallback -- sums each current roster
                              player's full-season (YTD+ROS) line. Used
-                             preseason or when category actuals are missing.
+                             preseason (and after the season ends) when
+                             category actuals are missing. From the end of
+                             opening week to the last day of the season the
+                             fallback is refused and ForecastInputError is
+                             raised instead.
+
+    Input guards (2026 audit):
+      - Any team with fewer than MIN_MATCHED_PLAYERS matched roster players,
+        or (through the last day of the season) zero projected AB or IP,
+        raises ForecastInputError rather than scoring a sentinel line.
+      - The standings scrape time and the Steamer ROS file time land in
+        metadata["input_dates"]; in season a skew over INPUT_MAX_SKEW_HOURS
+        or an age over INPUT_MAX_AGE_HOURS adds warnings and sets ok False.
+        The season-elapsed fraction is measured at the standings scrape.
+      - In ytd+ros mode the ROS share is scaled by ROS_BIAS_CORRECTION
+        (switch: ros_bias_correction / ROS_BIAS_CORRECTION_ENABLED).
+      - metadata["empirical_band"] carries the current standings and the
+        empirical 80% band (forecast_quality.empirical_band), the headline
+        the dashboard leads with.
 
     Args (beyond the noise switches):
         rosters_override: use these rosters instead of the saved ones. This is
@@ -2268,6 +2579,8 @@ def run_season_forecast(
             which reports the drift as a diagnostic instead of applying it.
         drift_exclude: the team whose roster change is already explicit; drift
             is applied to everyone else. Ignored unless rival_drift is on.
+        ros_bias_correction: None uses ROS_BIAS_CORRECTION_ENABLED; True or
+            False forces the rest-of-season bias correction on or off.
         snapshot_note: when set, the run is saved to data/forecast_snapshots/
             before returning, and metadata["snapshot"] carries the path. Any
             forecast quoted in a brief should pass this.
@@ -2297,9 +2610,36 @@ def run_season_forecast(
     pitching_df = pd.DataFrame()
     roster_hints = load_roster_hints(year)
     unmatched: list[tuple[str, str, str]] = []
+    use_bias = (ROS_BIAS_CORRECTION_ENABLED if ros_bias_correction is None
+                else bool(ros_bias_correction))
+    bias_applied: dict = {}
+
+    # --- Input dates: season elapsed is measured at the standings scrape ---
+    now = _now()
+    st_time, st_source = standings_scraped_at(year)
+    input_dates = check_input_dates(year, st_time, steamer_ros_time(), now=now)
+    input_dates["standings_time_source"] = st_source
+    as_of = st_time.date() if st_time is not None else now.date()
+    frac = _season_elapsed_fraction(year, as_of)
+    for w in input_dates["warnings"]:
+        warnings.warn(f"[forecast] INPUT DATES: {w}", stacklevel=2)
+
+    # In season (after opening week) the legacy blend is no longer a safe
+    # stand-in: it ignores banked category totals, so a silent switch to it
+    # produced a different and worse forecast without anyone noticing.
+    from league_config import season_dates
+    _start, _end = season_dates(year)
+    today = now.date()
+    fallback_allowed = not ((today - _start).days >= OPENING_WEEK_DAYS and today <= _end)
+    check_empty = today <= _end   # an exhausted ROS file after the season is expected
 
     # --- Preferred mode: rebase on actual team category totals -------------
     actual_cats = load_actual_team_categories(year)
+    if not actual_cats and not fallback_allowed:
+        raise ForecastInputError(
+            f"No category actuals in standings_{year}.json; the in-season forecast "
+            "needs them (refusing to fall back to the full-season blend). "
+            "Re-run the standings scrape.")
     if actual_cats:
         try:
             from projections import _true_ros_batting, _true_ros_pitching
@@ -2307,7 +2647,6 @@ def run_season_forecast(
             batting_df  = _true_ros_batting()
             pitching_df = _true_ros_pitching()
             print("[forecast] Aggregating active-roster ROS stat lines...")
-            frac     = _season_elapsed_fraction(year)
             # ROS lines: the whole line is at risk (comp share 1.0) over the
             # remaining-season window.
             unmatched.clear()
@@ -2319,6 +2658,10 @@ def run_season_forecast(
                 roster_hints=roster_hints,
                 unmatched_out=unmatched,
             )
+            validate_team_lines(ros_team, rosters, check_empty=check_empty)
+            if use_bias:
+                ros_team = apply_ros_bias_correction(ros_team)
+                bias_applied = dict(ROS_BIAS_CORRECTION)
             if rival_drift:
                 ros_team, _drift_applied = _apply_rival_drift(
                     ros_team, year, exclude=drift_exclude)
@@ -2326,14 +2669,27 @@ def run_season_forecast(
             if combined is not None:
                 team_stats = combined
                 mode = "ytd+ros"
+            elif not fallback_allowed:
+                raise ForecastInputError(
+                    "A roster team name did not match the category standings; "
+                    "refusing to fall back to the full-season blend in season. "
+                    "Check the team names in the roster scrape and standings file.")
             else:
                 print("[forecast] Could not match all teams to actual standings; "
                       "falling back to full-season blend.")
+                bias_applied = {}
+        except ForecastInputError:
+            raise
         except Exception as exc:
+            if not fallback_allowed:
+                raise ForecastInputError(
+                    f"In-season YTD+ROS rebase failed ({exc}); refusing to fall "
+                    "back to the full-season blend.") from exc
             warnings.warn(f"[forecast] YTD+ROS rebase failed ({exc}); "
                           "falling back to full-season blend.", stacklevel=2)
+            bias_applied = {}
 
-    # --- Fallback mode: per-player full-season blend ------------------------
+    # --- Fallback mode: per-player full-season blend (preseason) ------------
     if team_stats is None:
         from projections import get_season_blended_batting, get_season_blended_pitching
         print("[forecast] Building projected season batting stats...")
@@ -2353,6 +2709,7 @@ def run_season_forecast(
             roster_hints=roster_hints,
             unmatched_out=unmatched,
         )
+        validate_team_lines(team_stats, rosters, check_empty=check_empty)
         if rival_drift:
             team_stats, _drift_applied = _apply_rival_drift(
                 team_stats, year, exclude=drift_exclude)
@@ -2384,7 +2741,29 @@ def run_season_forecast(
         "actuals_pitching_age_hours":     _age_hours(DATA_DIR / "actuals" / f"pitching_{year}.csv"),
     }
     if mode == "ytd+ros":
-        metadata["season_elapsed_fraction"] = round(_season_elapsed_fraction(year), 3)
+        # Measured at the standings scrape date, the moment the banked
+        # totals describe, not at the moment the forecast happens to run.
+        metadata["season_elapsed_fraction"] = round(frac, 3)
+    metadata["as_of"] = as_of.isoformat()
+    metadata["input_dates"] = input_dates
+    metadata["roster_counts"] = {
+        t: {"rostered": len(rosters.get(t, [])),
+            "matched": (team_stats.get(t) or {}).get("_n_matched")}
+        for t in rosters
+    }
+    metadata["ros_bias_correction"] = {
+        "enabled": bool(bias_applied), "factors": bias_applied,
+    }
+    # Standings first: the current points and an honest empirical band are
+    # the headline; the model forecast is the secondary column.
+    try:
+        current = load_current_standings(year)
+        if current:
+            metadata["current_standings"] = current
+            metadata["empirical_band"] = standings_band_metadata(
+                current, 1.0 - _season_elapsed_fraction(year, as_of))
+    except Exception as exc:
+        metadata["empirical_band_error"] = str(exc)
 
     # AYRL qualifying minimums (Midgets' Rule / REHAB Rule) status
     metadata["minimums"] = check_qualifying_minimums(team_stats)
@@ -2444,7 +2823,8 @@ def run_season_forecast(
     if snapshot_note is not None:
         try:
             from forecast_snapshot import snapshot_from_run
-            path = snapshot_from_run(year, standings, metadata, note=snapshot_note)
+            path = snapshot_from_run(year, standings, metadata, note=snapshot_note,
+                                     rosters=rosters)
             metadata["snapshot"] = str(path)
             print(f"[forecast] Snapshot saved: {path}")
         except Exception as exc:

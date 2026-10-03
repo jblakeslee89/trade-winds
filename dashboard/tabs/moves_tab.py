@@ -38,25 +38,23 @@ _MOVE_EVAL_DIR = Path(__file__).parent.parent.parent / "move_evaluator"
 # Thresholds quoted from move_evaluator source (evaluator.py, pa_confidence.py,
 # injury_model.py, faab_forecast.py, bid_model.py); update both together.
 _MOVES_EXPLAINER = """\
-• SGP (standings gain points): how much a player moves you across the 10 roto categories. About 1.0 SGP is roughly one expected standings point gained.
+• SGP (standings gain points): how much a player moves you across the 10 roto categories. About 1.0 SGP is roughly one standings point.
 
-• Unit value: the player's worth on the league auction-dollar scale. Computed from SGP above replacement level, with the league's dollar pool split proportionally; replacement-level players sit near 1. Closers carry a labeled role premium or discount (for example: 1st in line +2.0, top-5 Closer Monkey rank +2.0, committee -1.5).
+• Rest-of-season value: the player's SGP for the rest of the season. In season it blends the rest-of-season projection with his current pace; the pace weight grows with his sample and tops out at 50% (100 PA or 30 IP). In 2026 this blend called swaps better than the projection alone: projections keep rating players who are being dropped for a reason. Closer roles move projected saves (listed closers averaged about 24 saves a season, first in line about 4).
 
-• Verdict (standings impact): the headline verdict is the projected change in YOUR final roto standings points if the move goes through, scored against the season forecast with the other 11 teams held fixed (ties split per CBS rules). Bands: under 0.5 points either way reads Negligible; +0.5 or more is Positive; +2 or more is a Strong gain; the negative side mirrors. A category where your rank is locked contributes zero points, however much raw SGP the player carries. Trades score both sides the same way, and a 2-for-1 refills the opened roster slot with the best available free agent before scoring.
+• Verdict: in minus out, in rest-of-season SGP. Clear gain at +1.0 or more, Small gain +0.3 to +1.0, Toss-up within 0.3, and the losses mirror. A swap within 0.3 SGP was a coin flip in 2026.
 
-• Best alternative: the top free agent at the same lineup slot type, with the standings points a straight add of him would produce. When he approaches your target's impact for free, rethink the bid.
+• Standings context: the same move scored against today's projected final table. Useful near the deadline and in September; earlier, the table moves too much to lead with it (in 2026 it was right less often than plain SGP).
 
-• EV of a move (the price dimension): unit value of the player added, minus unit value of the player dropped, minus your bid. Above +3 units is Positive EV, below -3 is Negative EV, in between is Fair value. A standings-positive move at worse than -3 EV carries a price warning in the verdict. Chained-move (trade plus follow-on drops/adds) combined verdicts still use +/-0.5 net SGP.
+• Max bid: the player's edge over the best free agent at the same side, divided by what a FAAB unit buys at this point in the season, capped at your units. A unit bought about 0.15 SGP through May, 0.05 in June and July, and nothing measurable from August on, so the same player is worth a bigger bid in April than in July.
 
-• Market bid forecast: the projected winning FAAB bid, with a low-high range. The headline is the p50 (median) of a clearing-price model trained on past AYRL winning bids; the range brackets it with the p25 and p90, and the "Bid to win" line quotes the p90, a bid that would have beaten roughly 90% of past markets. NFBC market data blends in when available (High confidence); comparable past AYRL bids are shown for context only. Ranges are wide for hyped adds on purpose: comparable past players drew bids anywhere from 1 to 56 units.
+• Past winning bids: the AYRL record for this time of year (share won for free, median, the 1-in-4 and 1-in-10 levels, and the biggest comparable bids). No model forecast bids better than this record in 2021-2026, and none saw the big call-up bids coming.
 
-• Likely competing bidders: per-team bids predicted by a model trained on 2025 AYRL transactions, rescaled so the top bid matches the market clearing p50. A team is listed when its predicted bid clears the market p25 (3 units when the clearing model is unavailable), it has at least 5 units of budget left, and its budget covers the market median. When the model lacks data it falls back to a simple heuristic (about 40% of the player's unit value).
+• Teams that can outbid you: opponents ranked by units left; a team is listed when it can cover the typical paid bid for the slot. Big late bids come from teams that saved units.
 
-• Injury risk: 0-10 score driven by IL history (stints and days), age, position, and workload. Labels: Low under 2.5, Moderate 2.5-4.4, Elevated 4.5-6.4, High 6.5-8.9, Severe 9.0 and up.
+• Injury risk: score driven by IL history (stints and days), age, position, and workload. Labels: Low under 2.5, Moderate 2.5-4.4, Elevated 4.5-6.4, High 6.5-8.9, Severe 9.0 and up.
 
-• PT confidence (playing time): 0-100 score from projected PA/IP volume, lineup slot, Depth Charts agreement, role, and injury risk. Tiers: High 72+, Moderate 52+, Low 35+, Speculative below 35. In ROS mode the volume thresholds scale down by the fraction of season remaining, so a July call-up is judged on remaining pace, not a full year.
-
-• Colors: green = positive / win, gold = fair or negligible, red = negative / loss. Per-category deltas are tinted by leverage: green means GAINABLE (a standings point is cheap in that category), gray means MAXED or PUNT (extra production there buys nothing). In the roster popup, a red row means the player is on the IL.
+• Colors: green = gain / win, gold = toss-up, red = loss. Per-category deltas are tinted by leverage: green means GAINABLE (a standings point is cheap in that category), gray means MAXED or PUNT. In the roster popup, a red row means the player is on the IL.
 """
 
 
@@ -71,7 +69,7 @@ def _color_ev(verdict: str) -> str:
         return POSITIVE
     if "loss" in v or "negative" in v:
         return RED
-    if "fair" in v or "negligible" in v or "neutral" in v:
+    if "fair" in v or "negligible" in v or "neutral" in v or "toss" in v:
         return GOLD
     return FG_DIM
 
@@ -236,6 +234,15 @@ def _trade_result_to_text(
     lines.append(f"Net SGP delta:   {sign}{trade['sgp_delta']:.2f} pts")
     sign = "+" if trade["unit_value_delta"] >= 0 else ""
     lines.append(f"Net unit delta:  {sign}{trade['unit_value_delta']:.1f} units")
+    wi = trade.get("what_if")
+    if wi and wi.get("delta_points") is not None:
+        b, a = wi.get("before") or {}, wi.get("after") or {}
+        lines.append(f"League what-if:  projected points {b.get('points')} -> {a.get('points')}"
+                     f"  ({wi['delta_points']:+.1f})")
+        if wi.get("partner_delta_points") is not None and trade.get("other_team"):
+            lines.append(f"  {trade['other_team']}: {wi['partner_delta_points']:+.1f} pts")
+        if wi.get("delta_p_first") is not None:
+            lines.append(f"  P(1st): {b.get('p_first')} -> {a.get('p_first')}")
     lines.extend(_marginal_lines(trade))
     lines.append(f"Verdict:         {trade['verdict']}")
 
@@ -359,7 +366,15 @@ class MovesTab(ctk.CTkFrame):
 
     def __init__(self, parent, **kwargs):
         super().__init__(parent, fg_color=BG_MAIN, corner_radius=0, **kwargs)
-        self._ros_var = ctk.BooleanVar(value=False)
+        # ROS mode on whenever the season is under way (2026 audit: the tab
+        # defaulted to preseason projections all season).
+        try:
+            _ensure_move_eval_path()
+            from move_value import in_season as _in_season
+            _ros_default = _in_season(current_year())
+        except Exception:
+            _ros_default = False
+        self._ros_var = ctk.BooleanVar(value=_ros_default)
         self._player_names: list[str] = []
         self._names_loaded = False
         self._build()
@@ -592,29 +607,18 @@ class MovesTab(ctk.CTkFrame):
                     use_ros         = use_ros,
                 )
                 text    = _result_to_text(result)
-                # Headline verdict reads from marginal standings points;
-                # EV units ride along as the price dimension.
-                ev = result.ev_units
-                mp = getattr(result, "marginal_pts", None)
-                sv = getattr(result, "standings_verdict", "N/A")
+                # Headline verdict: blended rest-of-season SGP; max bid and
+                # standings points ride along (2026 audit).
                 leverage = getattr(result, "cat_leverage", None)
                 sgp_total = result.sgp_delta.get("total_sgp_delta", 0.0)
+                verdict = f"{result.verdict}  ({sgp_total:+.1f} SGP"
+                if result.max_bid is not None:
+                    verdict += f" / max bid {result.max_bid}u"
+                mp = getattr(result, "marginal_pts", None)
                 if mp is not None:
-                    ev_part = ""
-                    if ev is not None:
-                        ev_sign = "+" if ev >= 0 else ""
-                        ev_part = f" / EV {ev_sign}{ev:.0f}u"
-                    verdict = f"{sv}  ({mp:+.1f} pts{ev_part})"
-                    color   = _color_ev(sv)
-                elif ev is not None:
-                    ev_sign = "+" if ev >= 0 else ""
-                    sgp_sign = "+" if sgp_total >= 0 else ""
-                    verdict = f"{result.ev_verdict}  ({ev_sign}{ev:.0f} units / {sgp_sign}{sgp_total:.1f} SGP)"
-                    color   = _color_ev(result.ev_verdict)
-                else:
-                    sgp_sign = "+" if sgp_total >= 0 else ""
-                    verdict = f"{sgp_sign}{sgp_total:.1f} SGP"
-                    color   = _color_ev(result.ev_verdict)
+                    verdict += f" / {mp:+.1f} standings pts"
+                verdict += ")"
+                color = _color_ev(result.verdict)
                 self.after(0, lambda: self._on_pickup_done(text, verdict, color, leverage))
             except Exception as exc:
                 msg = f"Error: {exc}"
@@ -1212,7 +1216,9 @@ class MovesTab(ctk.CTkFrame):
 
                 mm = result.get("my_marginal_pts")
                 base = result["verdict"].split("(")[0].strip()
-                if mm is not None:
+                if result.get("verdict_basis") == "forecast_what_if":
+                    verdict = result["verdict"]
+                elif mm is not None:
                     pm = result.get("partner_marginal_pts")
                     partner_part = f" / partner {pm:+.1f}" if pm is not None else ""
                     verdict = f"{base}  ({mm:+.1f} standings pts{partner_part})"

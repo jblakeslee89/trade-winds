@@ -692,12 +692,33 @@ def persist_balances(result: WeeklyResult,
                 log(f"(warn) could not clear pending trade units: {exc}")
 
     if snapshot:
-        try:
-            from forecast_snapshot import take_snapshot
-            take_snapshot(_result_year(result), note=f"weekly auto-run {result.week_label}",
-                          trades=result.extra_trade_players)
-            log("Forecast snapshot logged.")
-        except Exception as exc:
-            log(f"(warn) snapshot: {exc}")
+        take_weekly_snapshot(result, log=log)
 
     return cfg
+
+
+def take_weekly_snapshot(result: WeeklyResult, log=None) -> Path | None:
+    """Log a forecast snapshot for the week, or skip it with a warning.
+
+    Unattended: a broken input (empty roster scrape, stale or mismatched
+    standings and projection files, corrupt team line) skips the snapshot
+    instead of saving a bad one, and never takes the weekly email down.
+    """
+    log = log or _noop_log
+    try:
+        from forecast_snapshot import SnapshotSkipped, take_snapshot
+        from season_forecast import ForecastInputError
+    except Exception as exc:
+        log(f"(warn) snapshot unavailable: {exc}")
+        return None
+    try:
+        path = take_snapshot(_result_year(result),
+                             note=f"weekly auto-run {result.week_label}",
+                             trades=result.extra_trade_players)
+        log("Forecast snapshot logged.")
+        return path
+    except (ForecastInputError, SnapshotSkipped) as exc:
+        log(f"(warn) forecast snapshot SKIPPED: {exc}")
+    except Exception as exc:
+        log(f"(warn) snapshot: {exc}")
+    return None

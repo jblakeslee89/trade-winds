@@ -353,11 +353,21 @@ def _update_latest(records: list[AWBRecord]) -> None:
     print(f"[faab_scraper] Updated {latest_path} ({len(existing)} players)")
 
 
-def load_market_data(player_name: str) -> Optional[MarketData]:
-    """
-    Look up the latest FAAB market data for a player.
+# NFBC prices older than this (in NFBC weeks behind the newest week on file)
+# are ignored: the cache keeps every player's last price all season, so a
+# week-2 price could otherwise feed a September decision (2026 audit: 549 of
+# 722 entries were 4+ weeks stale).
+MARKET_MAX_AGE_WEEKS = 2
 
-    Returns None if no data is available.
+
+def load_market_data(player_name: str,
+                     max_age_weeks: int = MARKET_MAX_AGE_WEEKS) -> Optional[MarketData]:
+    """
+    Latest NFBC FAAB market price for a player, or None.
+
+    Exact (case- and accent-insensitive) name match only, and only when the
+    price is from the newest season on file and within `max_age_weeks` of
+    the newest NFBC week.
     """
     latest_path = FAAB_DIR / "faab_market_latest.json"
     if not latest_path.exists():
@@ -365,17 +375,21 @@ def load_market_data(player_name: str) -> Optional[MarketData]:
 
     with open(latest_path) as f:
         data = json.load(f)
+    if not data:
+        return None
 
-    key = player_name.lower().strip()
-    entry = data.get(key)
+    from projections import _normalize_input_name
+    by_norm = {_normalize_input_name(k): v for k, v in data.items()}
+    entry = by_norm.get(_normalize_input_name(player_name))
     if entry is None:
-        # Try partial match
-        for k, v in data.items():
-            if key in k or k in key:
-                entry = v
-                break
+        return None
 
-    if entry is None:
+    newest_year = max((v.get("year") or 0) for v in data.values())
+    newest_week = max((v.get("week") or 0) for v in data.values()
+                      if (v.get("year") or 0) == newest_year)
+    if (entry.get("year") or 0) != newest_year:
+        return None
+    if newest_week - (entry.get("week") or 0) > max_age_weeks:
         return None
 
     return MarketData(

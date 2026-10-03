@@ -1,7 +1,11 @@
 """
 forecast_quality.py — how good is the forecast, and how much should we round it?
 
-Three jobs, all of them things the 5 August 2026 deadline brief should have
+`empirical_band` gives the honest 80% range for a team's final points around
+its CURRENT standings total, fitted on 2026 errors. The dashboard leads with
+it; the model forecast is a secondary column.
+
+Three further jobs, all of them things the 5 August 2026 deadline brief should have
 done and did not:
 
 1. GRADE (`current_grade`). Score the saved snapshots against a reference
@@ -62,6 +66,44 @@ _SENTINELS = {
 # A team line this far below the league median in a counting category is
 # implausible for a 23-man roster and usually means missing ROS.
 _COUNTING_FLOOR_RATIO = 0.55
+
+
+# ---------------------------------------------------------------------------
+# 0. Empirical band around the current standings
+# ---------------------------------------------------------------------------
+
+# Fitted on the 2026 season (audit/2026/forecast, run_audit.py): the error of
+# "final points = current points" had RMSE = 17.9 * remaining_fraction ** 0.64
+# roto points per team. An 80% two-sided band is +/-1.28 RMSE. That gives
+# about +/-15 at mid-season, +/-10.6 with 30% left and +/-5.2 with 10% left.
+# The Monte Carlo's own band at Jul 4 was about +/-6.3, which is why the
+# dashboard leads with this band instead. One season, 12 teams: refit after
+# 2027.
+EMPIRICAL_RMSE_SCALE = 17.9
+EMPIRICAL_RMSE_EXPONENT = 0.64
+EMPIRICAL_BAND_Z80 = 1.28
+
+
+def empirical_band_halfwidth(remaining_fraction: float) -> float:
+    """80% half-width, in roto points, for a team's final total.
+
+    `remaining_fraction` is the share of the regular season still to play
+    (clamped to [0, 1]). Zero remaining means the standings are final.
+    """
+    try:
+        r = float(remaining_fraction)
+    except (TypeError, ValueError):
+        r = 1.0
+    r = min(max(r, 0.0), 1.0)
+    return EMPIRICAL_BAND_Z80 * EMPIRICAL_RMSE_SCALE * r ** EMPIRICAL_RMSE_EXPONENT
+
+
+def empirical_band(current_points: float,
+                   remaining_fraction: float) -> tuple[float, float]:
+    """(low, high) 80% range for a team's final points around its current total."""
+    hw = empirical_band_halfwidth(remaining_fraction)
+    p = float(current_points)
+    return (round(p - hw, 1), round(p + hw, 1))
 
 
 # ---------------------------------------------------------------------------

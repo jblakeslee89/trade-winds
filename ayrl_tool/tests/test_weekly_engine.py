@@ -331,3 +331,45 @@ class TestGoldenMay17:
     def test_verify_may17_script_passes(self, capsys):
         import verify_may17 as g
         assert g.main() == 0
+
+
+# ── Forecast snapshot (unattended path) ─────────────────────────────────────
+
+class _FakeResult:
+    window_start = datetime(2026, 8, 17)
+    week_label = "Aug 16"
+    extra_trade_players = []
+
+
+def test_weekly_snapshot_skips_on_bad_inputs(monkeypatch):
+    import forecast_snapshot
+    import season_forecast
+
+    def bad(*a, **k):
+        raise season_forecast.ForecastInputError("Bombers: 0 of 0 matched")
+    monkeypatch.setattr(forecast_snapshot, "take_snapshot", bad)
+    lines = []
+    assert weekly.take_weekly_snapshot(_FakeResult(), log=lines.append) is None
+    assert any("SKIPPED" in ln and "Bombers" in ln for ln in lines)
+
+    def stale(*a, **k):
+        raise forecast_snapshot.SnapshotSkipped("input dates failed: standings 90h old")
+    monkeypatch.setattr(forecast_snapshot, "take_snapshot", stale)
+    lines.clear()
+    assert weekly.take_weekly_snapshot(_FakeResult(), log=lines.append) is None
+    assert any("SKIPPED" in ln and "90h" in ln for ln in lines)
+
+
+def test_weekly_snapshot_logs_success(monkeypatch, tmp_path):
+    import forecast_snapshot
+
+    seen = {}
+
+    def ok(year, note="", trades=None, **k):
+        seen.update(year=year, note=note)
+        return tmp_path / "snap.json"
+    monkeypatch.setattr(forecast_snapshot, "take_snapshot", ok)
+    lines = []
+    assert weekly.take_weekly_snapshot(_FakeResult(), log=lines.append) == tmp_path / "snap.json"
+    assert seen == {"year": 2026, "note": "weekly auto-run Aug 16"}
+    assert "Forecast snapshot logged." in lines

@@ -15,6 +15,11 @@ Over the season these accumulate. At season end, feed the final standings to
 the finish (rank correlation + mean rank error). That error history is the raw
 material for a future correction layer — the "does the model learn?" piece.
 
+Every snapshot also records the simulation summary (widened p10/p90,
+P(1st)), the empirical band around current standings, input ages, roster
+counts and the mode, and archives a dated copy of the roster scrape under
+data/rosters/archive/.
+
 Nothing here changes the forecast; it only observes it.
 
 CLI:
@@ -37,6 +42,8 @@ if str(_ME_DIR) not in sys.path:
 
 SNAPSHOT_DIR = _ME_DIR / "data" / "forecast_snapshots"
 SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+ROSTER_DIR = _ME_DIR / "data" / "rosters"
+ROSTER_ARCHIVE_DIR = ROSTER_DIR / "archive"
 
 ALL_CATS = ["hr", "rbi", "r", "sb", "avg", "w", "k", "sv", "era", "whip"]
 
@@ -62,33 +69,107 @@ def _live_actual_standings(year: int) -> Optional[dict]:
         return None
 
 
+class SnapshotSkipped(RuntimeError):
+    """An unattended snapshot was refused because its inputs are not
+    trustworthy (stale or mismatched input dates, corrupt team lines)."""
+
+
+def _num(v) -> Optional[float]:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f
+
+
+def archive_roster_scrape(year: int, date_tag: str,
+                          rosters: Optional[dict] = None) -> Optional[Path]:
+    """
+    Keep a dated copy of the roster scrape the snapshot was built on.
+
+    Rosters are gitignored and the 2026 audit had to rebuild them from the
+    transaction log. Copies data/rosters/rosters_<year>.json to
+    data/rosters/archive/rosters_<year>_<date>.json; when no scrape exists
+    the `rosters` name map the run used is written instead. Returns the path
+    written, or None when there is nothing to archive.
+    """
+    src = ROSTER_DIR / f"rosters_{year}.json"
+    if src.exists():
+        payload = src.read_text()
+    elif rosters:
+        payload = json.dumps({"source": "forecast name map", "rosters": rosters}, indent=2)
+    else:
+        return None
+    ROSTER_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    out = ROSTER_ARCHIVE_DIR / f"rosters_{year}_{date_tag}.json"
+    out.write_text(payload)
+    return out
+
+
 def snapshot_from_run(year: int,
                       standings,
                       metadata: dict,
                       note: str = "",
                       actual_standings: Optional[dict] = None,
                       trades: Optional[list[dict]] = None,
-                      timestamp: Optional[str] = None) -> Path:
+                      timestamp: Optional[str] = None,
+                      rosters: Optional[dict] = None,
+                      archive_rosters: bool = True) -> Path:
     """
     Save a snapshot from a forecast that has ALREADY been computed.
 
-    `take_snapshot` re-runs the forecast, which means the file it saves is not
-    the run the caller is holding: two runs minutes apart can differ, and the
-    5 August 2026 brief ended up with no saved snapshot at all. This function
-    records exactly the run that was used, plus the quality metadata it was
-    graded with, so a brief is reproducible from its own file.
+    `take_snapshot` used to re-run the forecast and save its own copy, which
+    meant the file was not the run the caller was holding: two runs minutes
+    apart can differ, and the 5 August 2026 brief ended up with no saved
+    snapshot at all. This function records exactly the run that was used,
+    plus the quality metadata it was graded with, so a brief is reproducible
+    from its own file.
+
+    Per team it stores the model's expected points, the simulation's
+    widened p10/p90 (and the raw ones), P(1st) and P(Top3) when the
+    simulation ran, the current points with the empirical 80% band, and the
+    roster counts. The run block stores the mode, the input ages and the
+    bias / band settings. A dated copy of the roster scrape is archived
+    alongside (see archive_roster_scrape).
     """
     ts = timestamp or datetime.now().isoformat(timespec="seconds")
     if actual_standings is None:
         actual_standings = _live_actual_standings(year)
 
-    projected = [{
-        "team": r["team"],
-        "proj_rank": int(r["proj_rank"]),
-        "proj_points": float(r["total_points"]),
-        "cats": {c: float(r[c]) for c in ALL_CATS if c in r},
-    } for _, r in standings.iterrows()]
+    sim = metadata.get("simulation") or {}
+    sim_table = sim.get("table")
+    sim_by_team: dict = {}
+    if sim_table is not None and hasattr(sim_table, "iterrows"):
+        for _, s in sim_table.iterrows():
+            sim_by_team[str(s.get("team", "")).strip()] = s
+    band = (metadata.get("empirical_band") or {}).get("teams") or {}
+    counts = metadata.get("roster_counts") or {}
 
+    projected = []
+    for _, r in standings.iterrows():
+        team = str(r["team"])
+        entry = {
+            "team": team,
+            "proj_rank": int(r["proj_rank"]),
+            "proj_points": float(r["total_points"]),
+            "cats": {c: float(r[c]) for c in ALL_CATS if c in r},
+        }
+        s = sim_by_team.get(team.strip())
+        if s is not None:
+            entry["sim"] = {k: _num(s.get(k)) for k in
+                            ("exp_pts", "p10_pts", "p90_pts", "p10_pts_raw",
+                             "p90_pts_raw", "p_first", "p_top3", "mean_rank")
+                            if k in s}
+        b = band.get(team)
+        if b:
+            entry["current_points"] = b.get("points")
+            entry["current_rank"] = b.get("rank")
+            entry["band_80"] = [b.get("low"), b.get("high")]
+        if team in counts:
+            entry["roster_count"] = counts[team]
+        projected.append(entry)
+
+    inputs = metadata.get("input_dates") or {}
     doc = {
         "year": year,
         "captured_at": ts,
@@ -101,19 +182,41 @@ def snapshot_from_run(year: int,
         "run": {
             "mode":             metadata.get("mode"),
             "generated_at":     metadata.get("generated_at"),
+            "as_of":            metadata.get("as_of"),
             "scenario":         metadata.get("scenario"),
             "integrity":        metadata.get("integrity"),
             "accuracy":         metadata.get("accuracy"),
             "stability":        metadata.get("stability"),
             "league_drift":     metadata.get("league_drift"),
             "season_elapsed_fraction": metadata.get("season_elapsed_fraction"),
+            "input_dates":      inputs,
+            "standings_age_hours":   inputs.get("standings_age_hours"),
+            "steamer_ros_age_hours": inputs.get("steamer_ros_age_hours"),
+            "roster_counts":    counts,
+            "unmatched_players": metadata.get("unmatched_players"),
+            "empirical_band": {k: v for k, v in (metadata.get("empirical_band") or {}).items()
+                               if k != "teams"},
+            "ros_bias_correction": metadata.get("ros_bias_correction"),
+            "simulation_ran":   bool(sim_by_team),
+            "sim_band_inflation": sim.get("band_inflation"),
+            "simulation_error": sim.get("error"),
         },
     }
-    return _write_snapshot(doc, year, ts)
+    path = _write_snapshot(doc, year, ts)
+    if archive_rosters:
+        try:
+            arch = archive_roster_scrape(year, ts[:10], rosters)
+            if arch is not None:
+                doc["roster_archive"] = str(arch)
+                path.write_text(json.dumps(doc, indent=2))
+        except Exception as exc:
+            print(f"[snapshot] WARNING: roster archive failed: {exc}")
+    return path
 
 
 def _write_snapshot(doc: dict, year: int, ts: str) -> Path:
     """Write a snapshot document, suffixing rather than clobbering same-day runs."""
+    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
     date_tag = ts[:10]
     out = SNAPSHOT_DIR / f"forecast_{year}_{date_tag}.json"
     n = 1
@@ -130,51 +233,54 @@ def take_snapshot(
     note: str = "",
     trades: Optional[list[dict]] = None,
     timestamp: Optional[str] = None,
+    require_fresh_inputs: bool = True,
 ) -> Path:
     """
-    Capture the current forecast (and optional actual standings / context) to a
-    dated JSON file under data/forecast_snapshots/.
+    Run the forecast and save it to a dated JSON file under
+    data/forecast_snapshots/ (via snapshot_from_run, so the saved file is the
+    full record: simulation, empirical band, input ages, roster counts).
+
+    This is the unattended path (the weekly run calls it). It refuses to
+    save a run it cannot vouch for:
+      - season_forecast.ForecastInputError propagates (empty roster scrape,
+        missing category actuals in season, unmatched team names);
+      - SnapshotSkipped is raised when `require_fresh_inputs` and the input
+        date check failed (stale or mismatched standings / Steamer ROS), or
+        when the integrity check found a corrupt team line.
+    Callers that must not crash should catch both and log.
 
     Args:
         year:             season
         actual_standings: {team: {"rank": int, "points": float}} as of now.
-                          Optional but strongly recommended — it's what we
-                          calibrate against.
+                          Defaults to the live standings.
         note:             free-text context (e.g. "after Buxton/Sánchez trade").
         trades:           list of {acquired_by, player, from_team} dicts.
         timestamp:        ISO string; defaults to now.
 
     Returns the path written.
     """
-    from season_forecast import run_season_forecast
-
-    # Auto-capture live actual standings if the caller didn't supply them.
-    if actual_standings is None:
-        actual_standings = _live_actual_standings(year)
+    from season_forecast import load_fantasy_rosters, run_season_forecast
 
     standings, meta = run_season_forecast(year)
-    ts = timestamp or datetime.now().isoformat(timespec="seconds")
+    if standings is None or standings.empty:
+        raise SnapshotSkipped(f"forecast produced no table ({meta.get('error', 'unknown')})")
 
-    projected = []
-    for _, r in standings.iterrows():
-        projected.append({
-            "team": r["team"],
-            "proj_rank": int(r["proj_rank"]),
-            "proj_points": float(r["total_points"]),
-            "cats": {c: float(r[c]) for c in ALL_CATS if c in r},
-        })
+    inputs = meta.get("input_dates") or {}
+    if require_fresh_inputs and inputs and not inputs.get("ok", True):
+        raise SnapshotSkipped("input dates failed: " + "; ".join(inputs.get("warnings", [])))
+    integ = meta.get("integrity") or {}
+    if integ and not integ.get("ok", True):
+        raise SnapshotSkipped("corrupt team line(s): "
+                              + ", ".join(integ.get("corrupt_teams", [])))
 
-    doc = {
-        "year": year,
-        "captured_at": ts,
-        "note": note,
-        "trades": trades or [],
-        "blend_source": meta.get("batting_source", "?"),
-        "projected_standings": projected,
-        "actual_standings": actual_standings or {},
-    }
-
-    return _write_snapshot(doc, year, ts)
+    try:
+        rosters = load_fantasy_rosters(year)
+    except Exception:
+        rosters = None
+    return snapshot_from_run(year, standings, meta, note=note,
+                             actual_standings=actual_standings,
+                             trades=trades, timestamp=timestamp,
+                             rosters=rosters)
 
 
 def load_snapshots(year: int = current_year()) -> list[dict]:
