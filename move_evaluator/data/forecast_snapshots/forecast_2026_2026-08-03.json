@@ -1,0 +1,263 @@
+{
+  "year": 2026,
+  "captured_at": "2026-08-03T05:04:10",
+  "note": "weekly auto-run August 2",
+  "trades": [],
+  "blend_source": "steamer_ros",
+  "projected_standings": [
+    {
+      "team": "Big Reds Roids",
+      "proj_rank": 1,
+      "proj_points": 89.0,
+      "cats": {
+        "hr": 294.0,
+        "rbi": 1017.8,
+        "r": 1057.0,
+        "sb": 143.0,
+        "avg": 0.2486,
+        "w": 93.9,
+        "k": 1300.2,
+        "sv": 56.1,
+        "era": 3.777,
+        "whip": 1.191
+      }
+    },
+    {
+      "team": "Globetrotters",
+      "proj_rank": 2,
+      "proj_points": 88.0,
+      "cats": {
+        "hr": 244.1,
+        "rbi": 943.0,
+        "r": 1005.3,
+        "sb": 173.7,
+        "avg": 0.2524,
+        "w": 90.7,
+        "k": 1387.6,
+        "sv": 46.6,
+        "era": 3.601,
+        "whip": 1.213
+      }
+    },
+    {
+      "team": "Stompers",
+      "proj_rank": 3,
+      "proj_points": 83.0,
+      "cats": {
+        "hr": 254.0,
+        "rbi": 978.5,
+        "r": 1066.3,
+        "sb": 167.6,
+        "avg": 0.2605,
+        "w": 59.8,
+        "k": 916.0,
+        "sv": 98.6,
+        "era": 3.625,
+        "whip": 1.158
+      }
+    },
+    {
+      "team": "Trade Winds",
+      "proj_rank": 4,
+      "proj_points": 83.0,
+      "cats": {
+        "hr": 295.0,
+        "rbi": 990.8,
+        "r": 977.5,
+        "sb": 165.8,
+        "avg": 0.2588,
+        "w": 74.6,
+        "k": 1298.5,
+        "sv": 52.6,
+        "era": 3.505,
+        "whip": 1.232
+      }
+    },
+    {
+      "team": "Legacy",
+      "proj_rank": 5,
+      "proj_points": 79.0,
+      "cats": {
+        "hr": 290.9,
+        "rbi": 953.5,
+        "r": 998.7,
+        "sb": 115.6,
+        "avg": 0.2496,
+        "w": 81.8,
+        "k": 1412.9,
+        "sv": 46.0,
+        "era": 3.612,
+        "whip": 1.197
+      }
+    },
+    {
+      "team": "Gems",
+      "proj_rank": 6,
+      "proj_points": 76.0,
+      "cats": {
+        "hr": 324.6,
+        "rbi": 1000.4,
+        "r": 1101.6,
+        "sb": 166.7,
+        "avg": 0.2428,
+        "w": 89.3,
+        "k": 1333.1,
+        "sv": 6.0,
+        "era": 4.145,
+        "whip": 1.299
+      }
+    },
+    {
+      "team": "Boulders",
+      "proj_rank": 7,
+      "proj_points": 61.0,
+      "cats": {
+        "hr": 229.0,
+        "rbi": 828.8,
+        "r": 872.4,
+        "sb": 81.7,
+        "avg": 0.24,
+        "w": 81.3,
+        "k": 1318.0,
+        "sv": 58.4,
+        "era": 3.502,
+        "whip": 1.166
+      }
+    },
+    {
+      "team": "OGs",
+      "proj_rank": 8,
+      "proj_points": 58.0,
+      "cats": {
+        "hr": 238.5,
+        "rbi": 852.5,
+        "r": 947.5,
+        "sb": 227.6,
+        "avg": 0.2489,
+        "w": 80.1,
+        "k": 1266.9,
+        "sv": 40.3,
+        "era": 4.113,
+        "whip": 1.245
+      }
+    },
+    {
+      "team": "Yankees",
+      "proj_rank": 9,
+      "proj_points": 54.0,
+      "cats": {
+        "hr": 273.9,
+        "rbi": 936.5,
+        "r": 1010.0,
+        "sb": 122.5,
+        "avg": 0.2645,
+        "w": 62.8,
+        "k": 959.5,
+        "sv": 2.3,
+        "era": 4.165,
+        "whip": 1.256
+      }
+    },
+    {
+      "team": "Lancers",
+      "proj_rank": 10,
+      "proj_points": 50.0,
+      "cats": {
+        "hr": 242.5,
+        "rbi": 935.8,
+        "r": 930.0,
+        "sb": 151.9,
+        "avg": 0.2468,
+        "w": 78.1,
+        "k": 1272.2,
+        "sv": 52.2,
+        "era": 4.293,
+        "whip": 1.266
+      }
+    },
+    {
+      "team": "Hanover Shoes",
+      "proj_rank": 11,
+      "proj_points": 47.0,
+      "cats": {
+        "hr": 234.1,
+        "rbi": 939.0,
+        "r": 924.2,
+        "sb": 168.2,
+        "avg": 0.2515,
+        "w": 70.7,
+        "k": 1220.3,
+        "sv": 42.3,
+        "era": 4.299,
+        "whip": 1.332
+      }
+    },
+    {
+      "team": "Bombers",
+      "proj_rank": 12,
+      "proj_points": 12.0,
+      "cats": {
+        "hr": 214.0,
+        "rbi": 706.0,
+        "r": 683.0,
+        "sb": 78.0,
+        "avg": 0.0,
+        "w": 55.0,
+        "k": 893.0,
+        "sv": 29.0,
+        "era": 9.99,
+        "whip": 2.0
+      }
+    }
+  ],
+  "actual_standings": {
+    "Trade Winds": {
+      "rank": 1,
+      "points": 84.0
+    },
+    "Big Reds Roids": {
+      "rank": 2,
+      "points": 79.5
+    },
+    "Legacy": {
+      "rank": 3,
+      "points": 77.5
+    },
+    "Stompers": {
+      "rank": 4,
+      "points": 76.0
+    },
+    "Globetrotters": {
+      "rank": 5,
+      "points": 74.5
+    },
+    "Gems": {
+      "rank": 6,
+      "points": 73.0
+    },
+    "Bombers": {
+      "rank": 7,
+      "points": 69.5
+    },
+    "Boulders": {
+      "rank": 8,
+      "points": 57.0
+    },
+    "OGs": {
+      "rank": 9,
+      "points": 53.5
+    },
+    "Hanover Shoes": {
+      "rank": 10,
+      "points": 47.5
+    },
+    "Yankees": {
+      "rank": 11,
+      "points": 46.0
+    },
+    "Lancers": {
+      "rank": 12,
+      "points": 42.0
+    }
+  }
+}

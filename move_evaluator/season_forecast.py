@@ -1186,6 +1186,8 @@ _CBS_TO_INTERNAL = {
 
 # Approximate MLB regular-season window (used only to estimate the elapsed
 # fraction of the season for the AB/IP reconstruction below).
+ALL_CATS = ["hr", "rbi", "r", "sb", "avg", "w", "k", "sv", "era", "whip"]
+
 _SEASON_START = (3, 26)   # (month, day)
 _SEASON_END   = (9, 27)
 
@@ -2164,12 +2166,92 @@ def simulate_forecast_standings(
 # Main entry point
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Quality layer: league drift, accuracy grade, stability band, integrity
+# ---------------------------------------------------------------------------
+
+def _apply_rival_drift(team_stats: dict[str, dict], year: int,
+                       exclude: Optional[str] = None) -> tuple[dict, dict]:
+    """
+    Move every team except `exclude` forward by the measured league drift.
+
+    A scenario that changes our roster and freezes the other eleven overstates
+    the gain in any category the league is still buying. See league_drift.py
+    for what is measured and why only significant categories are applied.
+    """
+    try:
+        from league_drift import apply_drift, estimate_drift, weeks_remaining
+        drift = estimate_drift(year)
+        wks = weeks_remaining(year)
+        targets = [t for t in team_stats if t != exclude] if exclude else list(team_stats)
+        adjusted, applied = apply_drift(team_stats, wks, teams=targets,
+                                        drift=drift, year=year)
+        cats = applied.get("applied") or {}
+        print(f"[forecast] Rival drift applied over {applied['weeks']} week(s) to "
+              f"{applied['n_teams_moved']} team(s): "
+              + (", ".join(f"{c.upper()} {v:+g}" for c, v in cats.items()) or "nothing significant"))
+        return adjusted, applied
+    except Exception as exc:
+        warnings.warn(f"[forecast] Rival drift unavailable ({exc}); "
+                      "scoring against frozen rosters.", stacklevel=2)
+        return team_stats, {"error": str(exc)}
+
+
+def _quality_metadata(year: int, standings: pd.DataFrame) -> dict:
+    """
+    Accuracy grade, week-to-week stability band, league drift and an integrity
+    check on this run. Never raises: a missing quality layer must not take the
+    forecast down with it.
+    """
+    out: dict = {}
+    try:
+        from forecast_quality import (check_team_stats, current_grade,
+                                      grade_headline, projected_range,
+                                      stability_headline, weekly_stability)
+
+        grade = current_grade(year)
+        out["accuracy"] = grade
+        out["accuracy_headline"] = grade_headline(grade, year)
+
+        stab = weekly_stability(year)
+        out["stability"] = stab
+        out["stability_headline"] = stability_headline(stab, year)
+
+        # The range a brief should quote for each team, instead of a decimal.
+        if stab.get("available") and not standings.empty:
+            out["projected_ranges"] = {
+                str(r["team"]): projected_range(float(r["total_points"]), stab, year)
+                for _, r in standings.iterrows()
+            }
+
+        rows = {str(r["team"]): {c: r[c] for c in ALL_CATS if c in r}
+                for _, r in standings.iterrows()} if not standings.empty else {}
+        out["integrity"] = check_team_stats(rows)
+    except Exception as exc:
+        out["quality_error"] = str(exc)
+
+    try:
+        from league_drift import drift_headline, estimate_drift
+        d = estimate_drift(year)
+        out["league_drift"] = {c: v for c, v in d.items() if c != "_meta"}
+        out["league_drift_meta"] = d.get("_meta", {})
+        out["league_drift_headline"] = drift_headline(d, year)
+    except Exception as exc:
+        out["league_drift_error"] = str(exc)
+
+    return out
+
+
 def run_season_forecast(
     year: int,
     force_actuals: bool = False,
     injuries: bool = True,
     factor_noise: bool = True,
     bench_aware: bool = True,
+    rosters_override: Optional[dict[str, list[str]]] = None,
+    rival_drift: bool = False,
+    drift_exclude: Optional[str] = None,
+    snapshot_note: Optional[str] = None,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Run the full season forecast pipeline.
@@ -2183,10 +2265,25 @@ def run_season_forecast(
                              player's full-season (YTD+ROS) line. Used
                              preseason or when category actuals are missing.
 
+    Args (beyond the noise switches):
+        rosters_override: use these rosters instead of the saved ones. This is
+            how a scenario ("what if we added X and dropped Y") is scored
+            without duplicating the pipeline.
+        rival_drift: move the other teams' rest-of-season lines forward by the
+            measured league drift (see league_drift.py), so a scenario is not
+            scored against eleven frozen rosters. Off for the plain forecast,
+            which reports the drift as a diagnostic instead of applying it.
+        drift_exclude: the team whose roster change is already explicit; drift
+            is applied to everyone else. Ignored unless rival_drift is on.
+        snapshot_note: when set, the run is saved to data/forecast_snapshots/
+            before returning, and metadata["snapshot"] carries the path. Any
+            forecast quoted in a brief should pass this.
+
     Returns:
         (standings_df, metadata_dict)
         standings_df: one row per team, sorted by projected rank
-        metadata_dict: data freshness, unmatched counts, mode, etc.
+        metadata_dict: data freshness, unmatched counts, mode, accuracy grade,
+            week-to-week stability band, league drift, integrity check.
     """
     import sys
     if str(_ME_DIR) not in sys.path:
@@ -2194,13 +2291,14 @@ def run_season_forecast(
 
     from sgp_engine import load_or_compute_denominators
 
-    rosters = load_fantasy_rosters(year)
+    rosters = rosters_override if rosters_override is not None else load_fantasy_rosters(year)
     if not rosters:
         return pd.DataFrame(), {"error": "No roster file found."}
 
     print(f"[forecast] Loaded {len(rosters)} team rosters ({sum(len(v) for v in rosters.values())} total players)")
 
     mode        = "full_season_blend"
+    _drift_applied: dict = {}
     team_stats  = None
     batting_df  = pd.DataFrame()
     pitching_df = pd.DataFrame()
@@ -2228,6 +2326,9 @@ def run_season_forecast(
                 roster_hints=roster_hints,
                 unmatched_out=unmatched,
             )
+            if rival_drift:
+                ros_team, _drift_applied = _apply_rival_drift(
+                    ros_team, year, exclude=drift_exclude)
             combined = combine_actual_and_ros(actual_cats, ros_team, frac)
             if combined is not None:
                 team_stats = combined
@@ -2259,6 +2360,9 @@ def run_season_forecast(
             roster_hints=roster_hints,
             unmatched_out=unmatched,
         )
+        if rival_drift:
+            team_stats, _drift_applied = _apply_rival_drift(
+                team_stats, year, exclude=drift_exclude)
 
     print(f"[forecast] Computing forecast standings (mode: {mode})...")
     denoms = load_or_compute_denominators()
@@ -2317,6 +2421,42 @@ def run_season_forecast(
     except Exception as exc:
         warnings.warn(f"[forecast] Standings simulation failed: {exc}", stacklevel=2)
         metadata["simulation"] = {"error": str(exc)}
+
+    # Fix 1/2/3: what the league is doing, how accurate we have been, and how
+    # wide the band around a projected finish really is.
+    metadata["scenario"] = {
+        "rosters_overridden": rosters_override is not None,
+        "rival_drift": bool(rival_drift),
+        "drift_exclude": drift_exclude,
+        "drift_applied": _drift_applied,
+    }
+    metadata.update(_quality_metadata(year, standings))
+
+    integ = metadata.get("integrity") or {}
+    if integ and not integ.get("ok"):
+        warnings.warn(
+            "[forecast] INTEGRITY: corrupt team line(s) in this run: "
+            + ", ".join(integ.get("corrupt_teams", []))
+            + ". Category ranks for every other team are distorted; do not "
+              "quote this run.", stacklevel=2)
+
+    if metadata.get("accuracy_headline"):
+        print("[forecast] " + metadata["accuracy_headline"])
+    if metadata.get("stability_headline"):
+        print("[forecast] " + metadata["stability_headline"])
+    if metadata.get("league_drift_headline"):
+        print("[forecast] " + metadata["league_drift_headline"])
+
+    # Fix 4: anything quoted in a brief leaves a reproducible record behind.
+    if snapshot_note is not None:
+        try:
+            from forecast_snapshot import snapshot_from_run
+            path = snapshot_from_run(year, standings, metadata, note=snapshot_note)
+            metadata["snapshot"] = str(path)
+            print(f"[forecast] Snapshot saved: {path}")
+        except Exception as exc:
+            warnings.warn(f"[forecast] Snapshot failed: {exc}", stacklevel=2)
+            metadata["snapshot_error"] = str(exc)
 
     return standings, metadata
 

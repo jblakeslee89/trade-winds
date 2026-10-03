@@ -40,6 +40,89 @@ SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
 ALL_CATS = ["hr", "rbi", "r", "sb", "avg", "w", "k", "sv", "era", "whip"]
 
 
+def _live_actual_standings(year: int) -> Optional[dict]:
+    """Live CBS standings as {team: {rank, points}}, or None."""
+    try:
+        from scrape_standings import get_current_standings
+        live = get_current_standings(year)
+        if live.get("by_team"):
+            return {t: {"rank": v["rank"], "points": v["points"]}
+                    for t, v in live["by_team"].items()}
+    except Exception:
+        pass
+    # Fall back to the saved standings file rather than recording nothing:
+    # a snapshot with no reference ranking can never be graded.
+    try:
+        doc = json.loads(
+            (_ME_DIR / "data" / "league_history" / f"standings_{year}.json").read_text())
+        return {r["team"]: {"rank": r["rank"], "points": r.get("total_pts")}
+                for r in doc.get("standings", [])}
+    except Exception:
+        return None
+
+
+def snapshot_from_run(year: int,
+                      standings,
+                      metadata: dict,
+                      note: str = "",
+                      actual_standings: Optional[dict] = None,
+                      trades: Optional[list[dict]] = None,
+                      timestamp: Optional[str] = None) -> Path:
+    """
+    Save a snapshot from a forecast that has ALREADY been computed.
+
+    `take_snapshot` re-runs the forecast, which means the file it saves is not
+    the run the caller is holding: two runs minutes apart can differ, and the
+    5 August 2026 brief ended up with no saved snapshot at all. This function
+    records exactly the run that was used, plus the quality metadata it was
+    graded with, so a brief is reproducible from its own file.
+    """
+    ts = timestamp or datetime.now().isoformat(timespec="seconds")
+    if actual_standings is None:
+        actual_standings = _live_actual_standings(year)
+
+    projected = [{
+        "team": r["team"],
+        "proj_rank": int(r["proj_rank"]),
+        "proj_points": float(r["total_points"]),
+        "cats": {c: float(r[c]) for c in ALL_CATS if c in r},
+    } for _, r in standings.iterrows()]
+
+    doc = {
+        "year": year,
+        "captured_at": ts,
+        "note": note,
+        "trades": trades or [],
+        "blend_source": metadata.get("batting_source", "?"),
+        "projected_standings": projected,
+        "actual_standings": actual_standings or {},
+        # Provenance: what this run knew about itself when it was quoted.
+        "run": {
+            "mode":             metadata.get("mode"),
+            "generated_at":     metadata.get("generated_at"),
+            "scenario":         metadata.get("scenario"),
+            "integrity":        metadata.get("integrity"),
+            "accuracy":         metadata.get("accuracy"),
+            "stability":        metadata.get("stability"),
+            "league_drift":     metadata.get("league_drift"),
+            "season_elapsed_fraction": metadata.get("season_elapsed_fraction"),
+        },
+    }
+    return _write_snapshot(doc, year, ts)
+
+
+def _write_snapshot(doc: dict, year: int, ts: str) -> Path:
+    """Write a snapshot document, suffixing rather than clobbering same-day runs."""
+    date_tag = ts[:10]
+    out = SNAPSHOT_DIR / f"forecast_{year}_{date_tag}.json"
+    n = 1
+    while out.exists():
+        n += 1
+        out = SNAPSHOT_DIR / f"forecast_{year}_{date_tag}_{n}.json"
+    out.write_text(json.dumps(doc, indent=2))
+    return out
+
+
 def take_snapshot(
     year: int = 2026,
     actual_standings: Optional[dict] = None,
@@ -66,16 +149,7 @@ def take_snapshot(
 
     # Auto-capture live actual standings if the caller didn't supply them.
     if actual_standings is None:
-        try:
-            from scrape_standings import get_current_standings
-            live = get_current_standings(year)
-            if live.get("by_team"):
-                actual_standings = {
-                    t: {"rank": v["rank"], "points": v["points"]}
-                    for t, v in live["by_team"].items()
-                }
-        except Exception:
-            actual_standings = None
+        actual_standings = _live_actual_standings(year)
 
     standings, meta = run_season_forecast(year)
     ts = timestamp or datetime.now().isoformat(timespec="seconds")
@@ -99,15 +173,7 @@ def take_snapshot(
         "actual_standings": actual_standings or {},
     }
 
-    date_tag = ts[:10]
-    out = SNAPSHOT_DIR / f"forecast_{year}_{date_tag}.json"
-    # If multiple snapshots in one day, suffix to avoid clobbering.
-    n = 1
-    while out.exists():
-        n += 1
-        out = SNAPSHOT_DIR / f"forecast_{year}_{date_tag}_{n}.json"
-    out.write_text(json.dumps(doc, indent=2))
-    return out
+    return _write_snapshot(doc, year, ts)
 
 
 def load_snapshots(year: int = 2026) -> list[dict]:

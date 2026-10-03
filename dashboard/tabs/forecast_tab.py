@@ -208,6 +208,27 @@ class ForecastTab(ctk.CTkFrame):
         )
         self._fresh_lbl.pack(anchor="w", padx=30, pady=(0, 2))
 
+        # Accuracy / stability / drift line. Every forecast quoted anywhere
+        # carries its own live grade, so nobody reads a projected finish
+        # without seeing how well the model has actually been doing.
+        self._quality_var = ctk.StringVar(value="")
+        self._quality_lbl = ctk.CTkLabel(
+            self, textvariable=self._quality_var,
+            font=FONT_SMALL, text_color=FG_DIM, anchor="w", wraplength=920,
+            justify="left",
+        )
+        self._quality_lbl.pack(anchor="w", padx=30, pady=(0, 2))
+
+        # Integrity line: a corrupt team line distorts every other team's
+        # category ranks, so a bad run must never be quoted silently.
+        self._integrity_var = ctk.StringVar(value="")
+        self._integrity_lbl = ctk.CTkLabel(
+            self, textvariable=self._integrity_var,
+            font=FONT_SMALL, text_color=RED, anchor="w", wraplength=920,
+            justify="left",
+        )
+        self._integrity_lbl.pack(anchor="w", padx=30, pady=(0, 2))
+
         # Unmatched-player warning line (empty unless a run reports them)
         self._unmatched_var = ctk.StringVar(value="")
         self._unmatched_lbl = ctk.CTkLabel(
@@ -552,28 +573,50 @@ class ForecastTab(ctk.CTkFrame):
         threading.Thread(target=worker, daemon=True).start()
 
     def _take_snapshot(self):
-        """Capture a dated forecast + live-actual-standings snapshot for calibration."""
+        """
+        Save the forecast currently on screen, not a fresh one.
+
+        The old version called take_snapshot(), which re-ran the forecast and
+        therefore saved a DIFFERENT run from the one the user was looking at
+        and about to quote. Anything quoted has to leave behind the exact
+        numbers it was quoted from.
+        """
         try:
             year = int(self._year_var.get().strip())
         except ValueError:
             year = self._year
+
+        standings, meta = self._last_standings, self._last_metadata
+        if standings is None or not len(standings):
+            self._status_var.set(
+                "Run the forecast first — a snapshot records the run on screen.")
+            return
+
+        note = simpledialog.askstring(
+            "Snapshot note",
+            "What is this snapshot for? (e.g. 'deadline brief for Ken and Randy')",
+            parent=self,
+        )
+        if note is None:      # cancelled
+            return
+
         self._snap_btn.configure(state="disabled")
-        self._status_var.set("Saving snapshot (forecast + live standings)...")
+        self._status_var.set("Saving snapshot of the run on screen...")
 
         def worker():
             try:
                 _ensure_me_path()
                 import warnings
                 warnings.filterwarnings("ignore")
-                from forecast_snapshot import take_snapshot, calibration_report
-                path = take_snapshot(year)  # auto-captures live standings
-                rep = calibration_report(year)
-                last = rep["snapshots"][-1] if rep["snapshots"] else {}
-                corr = last.get("rank_corr")
-                mae = last.get("mean_abs_rank_err")
+                from forecast_snapshot import snapshot_from_run
+                path = snapshot_from_run(year, standings, meta, note=note or "")
                 msg = f"Snapshot saved: {Path(path).name}"
-                if corr is not None:
-                    msg += f"   (vs current standings: rank corr {corr}, mean |Δrank| {mae})"
+                acc = (meta.get("accuracy") or {})
+                if acc.get("available"):
+                    msg += (f"   (this run's record: typically off by "
+                            f"{acc['season_median_rank_err']} places, "
+                            f"{acc['beat_baseline_weeks']}/{acc['n_scored']} weeks "
+                            f"better than 'standings hold')")
                 self.after(0, lambda: self._status_var.set(msg))
             except Exception as exc:
                 err = str(exc)
@@ -684,6 +727,7 @@ class ForecastTab(ctk.CTkFrame):
             fresh_txt += "  ·  Threshold watch: " + "; ".join(bits)
 
         self._fresh_var.set(fresh_txt)
+        self._update_quality(meta)
 
         color = FG_DIM
         if ((act_age is not None and act_age > _ACTUALS_STALE_H)
@@ -693,6 +737,31 @@ class ForecastTab(ctk.CTkFrame):
                 or (st_age is not None and st_age > 2 * _STANDINGS_STALE_H)):
             color = RED
         self._fresh_lbl.configure(text_color=color)
+
+    def _update_quality(self, meta: dict):
+        """Accuracy grade, stability band, league drift and integrity."""
+        lines = [t for t in (meta.get("accuracy_headline"),
+                             meta.get("stability_headline"),
+                             meta.get("league_drift_headline")) if t]
+        self._quality_var.set("\n".join(lines))
+
+        acc = meta.get("accuracy") or {}
+        # Gold when the model has no demonstrated edge over "the table holds",
+        # or when this particular run is one of the season's worst.
+        bad = acc.get("available") and (not acc.get("has_skill")
+                                        or acc.get("latest_is_outlier"))
+        self._quality_lbl.configure(text_color=GOLD if bad else FG_DIM)
+
+        integ = meta.get("integrity") or {}
+        if integ and not integ.get("ok"):
+            teams = ", ".join(integ.get("corrupt_teams", []))
+            self._integrity_var.set(
+                f"DO NOT QUOTE THIS RUN — corrupt line(s) for {teams}. "
+                "Every other team's category ranks are distorted. Refresh the "
+                "data and re-run."
+            )
+        else:
+            self._integrity_var.set("")
 
     def _populate_trees(self, standings, meta: Optional[dict] = None):
         # Clear both trees

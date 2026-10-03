@@ -5,7 +5,7 @@ Five sub-tabs via CTkTabview, all driving the ONE shared engine in
 ayrl_tool/weekly.py (the same engine run_weekly_auto.py uses headless):
 
   - Run Weekly:     one-click preview -> QA gate -> confirm (generate,
-                    or generate + email to Ken), plus the Monday 4:00 AM
+                    or generate + email to Ken), plus the Monday 3:00 AM
                     launchd schedule toggle
   - Manual Range:   explicit from/to date range through the same engine
   - Pending Queues: editable manual-deposit and traded-units queues,
@@ -67,7 +67,7 @@ How the weekly run works:
 
 • "Generate + Email to Ken" writes the Excel file, emails it, and rolls balances forward for next week. "Generate Only" writes the file and rolls balances without emailing.
 
-• The Monday 4:00 AM toggle schedules the same run to happen automatically via launchd; it uses your Chrome CBS login, so stay signed in.
+• The Monday 3:00 AM toggle schedules the same run to happen automatically via launchd; it uses your Chrome CBS login, so stay signed in.
 
 The fee rules behind the sheet:
 
@@ -166,7 +166,7 @@ def _launchd_plist_xml() -> str:
         <key>Weekday</key>
         <integer>1</integer>
         <key>Hour</key>
-        <integer>4</integer>
+        <integer>3</integer>
         <key>Minute</key>
         <integer>0</integer>
     </dict>
@@ -484,7 +484,7 @@ class AyrlTab(ctk.CTkFrame):
         sch_row.pack(anchor="w", pady=(6, 0))
         self._sched_var = ctk.BooleanVar(value=_PLIST_PATH.exists())
         self._sched_switch = ctk.CTkSwitch(
-            sch_row, text="Run automatically every Monday 4:00 AM",
+            sch_row, text="Run automatically every Monday 3:00 AM",
             variable=self._sched_var,
             font=FONT_BODY, text_color=FG_PRIMARY,
             progress_color=POSITIVE,
@@ -983,13 +983,13 @@ class AyrlTab(ctk.CTkFrame):
         if _PLIST_PATH.exists():
             self._sched_label.configure(
                 text=f"Scheduled: {_PLIST_PATH}\n"
-                     f"Runs run_weekly_auto.py every Monday at 4:00 AM. "
+                     f"Runs run_weekly_auto.py every Monday at 3:00 AM. "
                      f"Log: {_AYRL_DIR / 'logs' / 'weekly-auto.log'}")
             self._sched_var.set(True)
         else:
             self._sched_label.configure(
                 text="Not scheduled. Turn the switch on to install a launchd "
-                     "job that runs the weekly report every Monday at 4:00 AM.")
+                     "job that runs the weekly report every Monday at 3:00 AM.")
             self._sched_var.set(False)
 
     def _toggle_schedule(self):
