@@ -1,0 +1,413 @@
+\documentclass[11pt,letterpaper]{article}
+
+% ---------------------------------------------------------------------------
+% Trade Winds 2026 Report Card
+% Build: latexmk -pdf report_card.tex
+% ---------------------------------------------------------------------------
+
+\usepackage[T1]{fontenc}
+\usepackage{newpxtext}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{microtype}
+\usepackage[margin=1in,headheight=14pt]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{array,booktabs,tabularx,longtable}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1B1F24}
+\definecolor{accent}{HTML}{1B3A5C}
+\definecolor{rule}{HTML}{9AA8B8}
+\definecolor{paper}{HTML}{F3F5F8}
+\definecolor{gA}{HTML}{2E7D4F}
+\definecolor{gB}{HTML}{6A9A3A}
+\definecolor{gC}{HTML}{B8860B}
+\definecolor{gD}{HTML}{C0622B}
+\definecolor{gF}{HTML}{B03030}
+
+\color{ink}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.25}
+\setlist{itemsep=2pt,topsep=4pt,leftmargin=1.4em}
+
+\titleformat{\section}{\sffamily\Large\bfseries\color{accent}}{}{0pt}{}[\vspace{-4pt}{\color{rule}\rule{\textwidth}{0.4pt}}]
+\titleformat{\subsection}{\sffamily\large\bfseries\color{accent}}{}{0pt}{}
+\titlespacing*{\section}{0pt}{18pt}{8pt}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[L]{\sffamily\footnotesize\color{rule}Trade Winds 2026 Report Card}
+\fancyhead[R]{\sffamily\footnotesize\color{rule}\thepage}
+
+\newcommand{\G}[2]{\textcolor{#1}{\sffamily\bfseries #2}}
+
+\newtcolorbox{keybox}{colback=paper,colframe=paper,boxrule=0pt,arc=0pt,
+  left=10pt,right=10pt,top=8pt,bottom=8pt}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+\begin{titlepage}
+\vspace*{1.2in}
+{\sffamily\small\color{accent}AYRL \quad Trade Winds \quad October 2026}\\[6pt]
+{\color{rule}\rule{\textwidth}{0.4pt}}\\[18pt]
+{\sffamily\fontsize{30}{36}\selectfont\bfseries How the Model Did}\\[8pt]
+{\sffamily\Large 2026 report card and the plan for 2027}\\[36pt]
+
+\begin{keybox}
+Trade Winds won the 2026 AYRL title with 88.0 points, ahead of Big Reds Roids
+(82.0) and Legacy (79.5). This report grades every part of the decision tool
+against what actually happened, and records what has already been changed for
+2027.
+\end{keybox}
+
+\vfill
+{\sffamily\small\color{rule}Sources: final CBS standings, all 833 league
+transactions, full-season Fangraphs stats, and every projection and forecast
+snapshot saved during the season. Detailed findings and scripts are in
+\texttt{move\_evaluator/audit/2026/}.}
+\end{titlepage}
+
+% ---------------------------------------------------------------------------
+\section{The short version}
+
+The foundation held up. The projection blend and the dollar-value method did
+as well as any alternative we could test them against, including the methods
+in the published research, so neither needs replacing.
+
+Most of what was built on top of that foundation did not help. The bid
+models, the playing-time confidence grades, the volatility discount, the
+position-scarcity bonuses, the forecast's simulated ranges and the agent-based
+league simulation all failed to beat simple rules once they were checked
+against the season. Several did worse than the simple rule.
+
+The title was won in season. Measured by what its drafted players produced,
+the Trade Winds draft ranked 7th of 12. The team finished first on 85
+pickups, 9 trades, cheap early FAAB bids and saves bought almost entirely off
+the waiver wire, worth about 23 standings points beyond what the drafted
+roster would have scored on its own. The move evaluator would have argued
+against about two thirds of those moves, and the moves were right more often
+than the tool.
+
+Every finding below has been addressed in code, and the changes are merged
+into the main branch. The 2027 work concentrated on the parts that matter
+most (playing time, the move evaluator, FAAB pricing) and removed about 4,900
+lines that added complexity without adding accuracy.
+
+% ---------------------------------------------------------------------------
+\section{How the grades were set}
+
+Each part of the tool was rebuilt as it stood on the day it was used (draft
+day, or the date of a move or forecast) and scored against the final results.
+Every grade compares the tool with a simple baseline, because a model only
+earns its place if it beats the obvious answer: ``assume current standings
+hold'' for the forecast, ``the typical winning bid is 2 to 3 units'' for
+bids, ``compare current pace'' for swaps.
+
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\G{gA}{A} & Beat the baseline clearly; keep as is.\\
+\G{gB}{B} & Sound, with a correctable flaw.\\
+\G{gC}{C} & No better than the baseline, or mixed.\\
+\G{gD}{D} & Worse than the baseline, or wrong in a way that cost decisions.\\
+\G{gF}{F} & Did nothing, or was broken.\\
+\end{tabularx}
+
+One caution applies throughout: this is one season and twelve teams. A
+difference of a few percent can be luck, and the report says so where it
+matters.
+
+% ---------------------------------------------------------------------------
+\section{Report card}
+
+{\small
+\rowcolors{2}{paper}{white}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{1.55in} c >{\raggedright\arraybackslash}p{2.35in} >{\raggedright\arraybackslash}p{1.6in}@{}}
+\toprule
+\rowcolor{white}\sffamily\bfseries Component & \sffamily\bfseries Grade & \sffamily\bfseries What the season showed & \sffamily\bfseries Status for 2027\\
+\midrule
+\endhead
+\multicolumn{4}{@{}l}{\sffamily\bfseries\color{accent} Projections}\\*
+Talent blend (ATC 45, Steamer 35, ZiPS 20) & \G{gA}{A} & Optimized weights gained under 0.3\% and did worse on held-out data & Kept\\
+Playing time (Depth Charts) & \G{gC}{C} & Top hitters got 87\% of projected plate appearances, top pitchers 78\% of innings & Replaced with ATC/Steamer average\\
+In-season rest-of-season projections & \G{gB}{B} & Beat every baseline; Steamer alone beat the three-file mix & Steamer-led; bias corrections added\\
+Playing-time confidence grades & \G{gF}{F} & Predicted nothing; ran backwards for hitters & Removed\\
+Injury model & \G{gC}{C} & Calibrated but weak (AUC 0.59); the draft board fed it zero history & Real history wired in\\
+\midrule
+\multicolumn{4}{@{}l}{\sffamily\bfseries\color{accent} Draft tool}\\*
+SGP dollar values, 67/33 split & \G{gB}{B} & No alternative method beat it; values too spread out at the top & Kept; spread compressed 25\%\\
+SGP denominators & \G{gC}{C} & Cache never refreshed; WHIP off by 21\%; old steals regime & Rebuilt from 2023 on, self-refreshing\\
+Volatility discount & \G{gF}{F} & Moved values 20 to 50 cents; no link to outcomes & Removed\\
+Position-scarcity bonuses & \G{gD}{D} & Made catcher values worse; broke the budget total & Removed\\
+Market price forecast & \G{gD}{D} & Summed to 131\% of the league's money & Rebuilt from 2025 price bands\\
+Draft log & \G{gF}{F} & 12 of 276 picks recorded, 5 with the wrong team & Counter, checks and CSV export\\
+\midrule
+\multicolumn{4}{@{}l}{\sffamily\bfseries\color{accent} In-season moves}\\*
+Swap verdict (add/drop) & \G{gD}{D} & Direction right 41 to 46\% of the time; current pace got 61\% & Rebuilt: projection blended with pace\\
+Default projection mode & \G{gF}{F} & Ran on preseason projections all season & Rest-of-season by default in season\\
+Marginal-points verdict & \G{gC}{C} & Right less often than plain SGP when they disagreed (29\% vs 45\%) & Moved to context\\
+Trade evaluator & \G{gC}{C} & Right on 4 of 9 Trade Winds trades & League what-if as headline\\
+Closer chart & \G{gB}{B} & Named the closer for 23 of 30 teams; never refreshed after July 3 & Roles move saves; age warning\\
+Strategy tab & \G{gB}{B} & Its ``price of the next point'' drove the deadline brief & Kept\\
+\midrule
+\multicolumn{4}{@{}l}{\sffamily\bfseries\color{accent} FAAB economics}\\*
+Bid prediction models & \G{gD}{D} & None beat ``2 to 3 units''; none saw a big bid coming & Replaced with past-bid table\\
+Unit value in move scoring & \G{gD}{D} & About 10 times too generous; ignored the calendar & Rebuilt: price falls through the season\\
+\midrule
+\multicolumn{4}{@{}l}{\sffamily\bfseries\color{accent} Season forecast}\\*
+Standings forecast & \G{gD}{D} & Less accurate than ``standings hold'' on 19 of 21 dates & Standings first, honest range\\
+Simulated ranges & \G{gF}{F} & 80\% ranges held 3 to 5 of 12 teams, not about 10 & Widened 2.2 times; empirical range leads\\
+Agent-based league simulation & \G{gC}{C} & No accuracy gain; lower title odds for the champion & Frozen\\
+Input checks & \G{gF}{F} & One empty roster scrape corrupted a whole week & Refuses bad inputs\\
+\midrule
+\multicolumn{4}{@{}l}{\sffamily\bfseries\color{accent} Operations}\\*
+Season rollover & \G{gF}{F} & Weekly email would have stopped in 2027 & Calendar-driven\\
+\bottomrule
+\end{longtable}
+}
+
+% ---------------------------------------------------------------------------
+\section{What actually won the league}
+
+\textbf{Draft value explained almost none of the final standings.} The tool's
+preseason value of each team's draft explained about 2\% of the differences in
+final points. What the drafted players went on to produce explained about
+half; the rest came from in-season management and luck. Stompers had the best
+draft by production and finished fifth. Trade Winds had the seventh best and
+finished first.
+
+\textbf{The stars underdelivered and the cheap picks carried the draft.} Witt,
+Tucker, Guerrero, Caminero and Skubal cost \$201 and returned about \$101 of
+value. Moreno, Caglianone and Burns (about \$4 to \$5 of preseason value each)
+each returned about \$19, and Canzone and Caballero, bought for \$1, returned
+about \$12 each.
+
+\textbf{Churn paid.} The players Trade Winds added outproduced the players it
+dropped by about 42 standings-gain points over the rest of the season, and
+trades added about 14 more. Across the league, fees paid after June 3
+correlated 0.69 with beating the June forecast.
+
+\textbf{Saves came off the wire.} Only 37\% of MLB saves went to Opening Day
+closers (historically 57 to 73\%). Trade Winds got 60 of its 62 saves from
+pitchers who were not closers on Opening Day.
+
+\textbf{Cheap, early FAAB bids were the best value in the league.} Trade Winds
+spent 61 units by the end of April and had the league's best FAAB return.
+Running dry in August cost almost nothing, because August units bought
+nothing for anyone.
+
+% ---------------------------------------------------------------------------
+\section{Projections}
+
+\subsection{What happened}
+The talent blend was right: refitting the weights on 2026 gained almost
+nothing and did worse on held-out data. Playing time was the weak link.
+Fangraphs Depth Charts gave the top 300 hitters about 58 too many plate
+appearances, and nearly all of the shortfall in counting stats (home runs at
+82\% of projection, strikeouts at 77\%) was playing time rather than talent.
+Steamer's own playing time came in almost exactly right for hitters. Two bugs
+also surfaced: the playing-time adjustment scaled hits but not at-bats, which
+inflated projected batting average, and the blend took player names from one
+system only, which hid most call-ups from the evaluator.
+
+\subsection{What we changed}
+\begin{itemize}
+\item Preseason playing time now comes from the ATC/Steamer average, which
+  lowered hitter value error about 8\% in testing.
+\item At-bats now scale with hits, and names coalesce across all systems (every
+  blended player now has a name, up from about 15\%).
+\item In-season projections lean on Steamer, with bias corrections from 2026:
+  hitting counting stats scaled by 0.96 (steals 0.93) and saves by 1.15.
+\item The playing-time confidence grades are gone.
+\end{itemize}
+
+\textbf{Not fixed:} pitcher innings. ATC and Steamer project innings about as
+high as Depth Charts, so top pitchers are still overprojected. A flat cut was
+not added because the evidence for its size is thin.
+
+% ---------------------------------------------------------------------------
+\section{Draft tool}
+
+\subsection{What happened}
+Star values were too high for two reasons that stack: inflated playing time,
+and a room that paid 20 to 36\% over value for the top 30 hitters. Hitters
+valued at \$31 or more returned about half their value; Judge cost \$50 and
+returned \$3. This is the winner's curse: in a twelve-team room, the winning
+bid usually belongs to whoever overestimated the player. Pitcher rankings
+barely predicted anything (rank correlation 0.08), and a third of all pitcher
+value came from players nobody drafted.
+
+\subsection{What we changed}
+\begin{itemize}
+\item Dollar values are pulled 25\% toward the average and renormalized to
+  \$3,120. Stars come down roughly 15 to 20\%; Judge goes from \$38 to \$32.
+\item Projected saves count at two thirds of face value.
+\item The forecast column now shows what the room will likely pay (Judge about
+  \$44), so the gap between value and price is visible at the table. The rule:
+  when the expected price is above value, let another team pay it.
+\item The volatility discount and scarcity bonuses are gone; the injury column
+  uses real injury history; denominators rebuild from 2023 on.
+\item The draft tracker shows ``X of 276 recorded,'' blocks impossible entries,
+  and a Check \& Export button lists anything to reconcile and writes the price
+  log next year's tuning needs. Saves are now crash-safe, and a self-test that
+  had been overwriting the real draft log was fixed.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{The move evaluator}
+
+\subsection{What happened}
+On the direction of a swap (is the player added better than the player
+dropped, going forward) the tool was right 41 to 46\% of the time. Comparing
+current pace was right 61\% of the time, the same rate as the manager. The
+tool also ran on preseason projections all season, because the in-season
+setting defaulted to off. The audit first blamed injured or demoted dropped
+players, but a check of what was knowable on each drop date found only 6\% of
+dropped players on the injured list or sent down. That explanation was mostly
+hindsight.
+
+\subsection{What we changed}
+\begin{itemize}
+\item The swap value blends the rest-of-season projection with current pace,
+  with the pace share growing as a player builds a sample (up to half at 100
+  plate appearances or 30 innings). On all 145 league swaps from 2026 this
+  raised the agreement with real outcomes from 0.06 to 0.26 on a 0-to-1 scale,
+  and to 0.39 before June.
+\item The headline reads Clear gain, Small gain, Toss-up, Small loss or Clear
+  loss. Standings points move to a context line.
+\item Rest-of-season projections are the default whenever the season is on.
+\item Closer roles now change projected saves directly, the first-in-line
+  bonus dropped from 2 units to 0.5, and a stale closer chart triggers a
+  warning.
+\item Trades re-run the whole league forecast with both rosters changed and
+  lead with that result, the method relied on at the deadline.
+\end{itemize}
+
+\textbf{Limit worth knowing:} swap direction remains hard to call. The best
+rule tested gets it right only 55 to 60\% of the time, so a Toss-up verdict
+means exactly that.
+
+% ---------------------------------------------------------------------------
+\section{FAAB economics}
+
+\subsection{What happened}
+No bid model beat the plain rule that a typical winning bid is 2 to 3 units,
+and none saw the big late bids coming. The value of a unit fell sharply
+through the season:
+
+\begin{center}
+\small
+\rowcolors{2}{paper}{white}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\rowcolor{white}\sffamily\bfseries Bid & \sffamily\bfseries Pickups & \sffamily\bfseries Extra SGP per unit\\
+\midrule
+\$1 & 65 & 0.45\\
+\$2 to \$4 & 86 & 0.11\\
+\$5 to \$9 & 39 & 0.09\\
+\$10 to \$19 & 18 & 0.04\\
+\$20 and up & 10 & 0.04\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Units spent before about Memorial Day returned 0.17 standings-gain points
+each; units spent after returned essentially nothing. The tool had valued a
+unit about ten times too generously and ignored the calendar.
+
+\subsection{What we changed}
+\begin{itemize}
+\item Each pickup shows a \textbf{max bid}: the player's edge over the best
+  free agent, divided by what a unit buys at that point in the season (about
+  0.15 through May, 0.05 in June and July, nothing after), capped at units on
+  hand.
+\item The bid models are replaced by the league's own record for that time of
+  year: share won for free, the typical paid bid, the 1-in-10 high bid, and
+  the biggest comparable bids. Likely competitors are ranked by units left.
+\item National FAAB market prices are ignored once more than two weeks old and
+  flag likely big bids at 10\% of budget or more.
+\end{itemize}
+
+\textbf{Spending plan for 2027:} about 60 to 70\% of units by Memorial Day,
+mostly in \$1 to \$5 bids, with about 15 held through July for a closer change.
+At 2026 rates, moving 40 units from August to April and May is worth about six
+standings points. The edge shrinks if the rest of the league starts doing the
+same.
+
+% ---------------------------------------------------------------------------
+\section{The season forecast}
+
+\subsection{What happened}
+Across the season the forecast was less accurate than assuming current
+standings would hold (7.1 points per team against 6.2), and its predicted
+movement up or down had no relationship with what happened. Its ``80\%
+likely'' ranges held only 3 to 5 of 12 teams. The simulation models luck
+within fixed rosters and cannot see trades, pickups, injuries or closer
+changes, which are what moved the standings. A failed roster scrape on August
+3 corrupted every team's line for that week. The preseason forecast was worse
+than predicting 65 points for every team.
+
+\subsection{What we changed}
+\begin{itemize}
+\item The forecast tab leads with current standings and a realistic range,
+  fitted on 2026: about $\pm$15 points at midseason, $\pm$11 with 30\% of the
+  season left, $\pm$5 with 10\% left. The model's projection sits beside it,
+  graded weekly against ``standings hold.''
+\item It refuses to run on bad inputs: an empty roster, missing standings, or
+  standings and projections more than a day apart.
+\item Simulated ranges are widened 2.2 times, and every weekly snapshot saves
+  what next year's audit needs, including a dated copy of the rosters.
+\item The agent-based simulation is frozen, off the weekly run and out of the
+  tab.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Cleanup and operations}
+
+\begin{itemize}
+\item The weekly Moves \& Money email had the 2026 season end hardcoded and
+  would have stopped in 2027. Season dates, the team list and the draft budget
+  now live in one settings file with a 2027 entry (Opening Day March 25, last
+  day September 26, draft March 27), and the job runs only during the season.
+\item The new-season balance reset now clears last year's \$25 first-pickup
+  flags, which would otherwise have undercharged every team's first pickup.
+\item About 4,900 lines were removed: the old standalone evaluator, the Roster
+  Audit tab, the bid model, the FAAB bid forecast and a duplicate standings
+  module.
+\item The test suite can no longer overwrite the real model files; 394 tests
+  pass across both packages.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Still open}
+
+\begin{itemize}
+\item \textbf{2026 auction prices.} CBS stores who drafted whom but not
+  prices. Ken's sheet, if it exists, is the best data for tuning the draft tool
+  to this room.
+\item \textbf{The 900-inning and 4,200 at-bat minimums.} Per team or
+  league-wide? The forecast had Trade Winds finishing near 910 innings, so it
+  matters.
+\item \textbf{2027 bylaws.} The 2027 settings copy the 2026 team list and
+  eligible MLB clubs until the bylaws confirm them. The MLB labor agreement
+  expires December 1, 2026, and the dates may need revisiting.
+\item \textbf{Injury model retrain} with 2026 outcomes before the draft.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Caveats}
+
+One season and twelve teams: effects of a few percent, or a dollar or two per
+player, are within luck. Rosters were not saved during the season, so
+midseason rosters were rebuilt from the transaction log (matching CBS for 10
+of 12 teams in July). Rest-of-season projections were saved only for April 27
+and July 1 and 3. CBS records only winning FAAB bids, which limits any bid
+model. The 2027 changes rest on 2026 evidence and should be re-scored next
+October with the same audit scripts.
+
+\end{document}
