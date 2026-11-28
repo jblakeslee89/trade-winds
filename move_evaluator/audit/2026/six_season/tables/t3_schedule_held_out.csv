@@ -1,0 +1,11 @@
+schedule,"held-out squared error, October step = 100",seasons with lower error than the October step,fitted,typical miss per unit by season and weeks-left band,mean miss per unit (realized minus schedule)
+flat,98.73058498245692,5.0,on the other five seasons,0.050414379024996,0.00015740426312897126
+"step, refit levels",98.78702391955817,5.0,on the other five seasons,0.05136231809796917,-0.0003230459531127416
+straight line through zero,98.82226917984346,6.0,on the other five seasons,0.04843858018198495,0.0056070769225257935
+straight line with a floor,98.80425946724236,5.0,on the other five seasons,0.05052554931136703,7.076782460308397e-05
+power curve,98.75890077631279,5.0,on the other five seasons,0.04974425413078633,-0.000181741036587218
+"anchors at 18 / 13 / 4 weeks, all three fitted",98.77512632620106,6.0,on the other five seasons,0.05009301838425974,5.586818522511069e-05
+"anchors, first kept at 0.15, later two fitted",100.03277725105725,3.0,on the other five seasons,0.07496000734815052,-0.047333173394017734
+October step (0.15 / 0.05 / 0),100.0,,no,0.07568103050563202,-0.04044146074096663
+"November anchors (0.15 at 18 weeks, 0.05 at 13, 0.02 at 4; floor 0.02)",100.01204939732844,4.0,no,0.0758295528151988,-0.05298945901096042
+A unit is worth nothing,99.57595522857308,3.0,no,0.06871868932904789,0.04989683068986134

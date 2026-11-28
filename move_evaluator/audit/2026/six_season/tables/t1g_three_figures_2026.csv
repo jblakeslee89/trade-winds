@@ -1,0 +1,5 @@
+estimate,result scored by,swaps of 0.25+ SGP,base rate,positive readings,positive reading right,negative readings,negative reading right
+"Audit's saved estimates, flat 50/50 blend","the audit (October denominators, its player matches)",119,0.6050420168067226,39,0.717948717948718,46,0.45652173913043476
+"Audit's saved estimates, flat 50/50 blend","this backtest (rebuilt denominators, corrected matches)",118,0.5508474576271186,35,0.6571428571428571,47,0.48936170212765956
+Tool's projection with this backtest's pace and the shipped ramp,this backtest,118,0.5508474576271186,29,0.6896551724137931,53,0.5094339622641509
+"Stand-in projection, shipped blend",this backtest,118,0.5508474576271186,37,0.6486486486486487,50,0.44

@@ -1,0 +1,17 @@
+measure,2021,2022,2023,2024,2025,2026,all
+AYRL teams,15,15,15,13,13,12,
+adds,381,416,402,396,355,374,2324
+paid adds,214,217,234,213,198,220,1296
+units bid,1142,1304,1455,1224,1279,1193,7597
+"swaps (1 add, 1 drop)",96,126,142,153,119,145,781
+adds with 2+ players moved (not paired),6,2,0,0,0,0,8
+swaps scored,96,126,142,153,119,145,781
+swaps of 0.25+ SGP,83,108,132,135,106,119,683
+players added or dropped,296,353,341,334,316,328,1968
+names with no MLB id,0,0,0,0,0,0,0
+matched by hand or search,4,5,1,6,5,4,25
+on another season's roster only,1,8,5,5,6,0,25
+add/drop rows scored,688,739,619,649,617,659,3971
+add/drop rows in log,688,739,619,649,617,659,3971
+rows with no MLB game that season,3,8,5,5,6,8,35
+rows with no 3-year history,89,121,93,85,82,77,547

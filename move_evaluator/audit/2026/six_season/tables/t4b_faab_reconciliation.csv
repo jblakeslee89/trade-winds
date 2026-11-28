@@ -1,0 +1,9 @@
+scoring,free-pickup yardstick,"2026, 18+ weeks left","2026, under 18 weeks","all six seasons, 18+ weeks left"
+This backtest's scoring,"separate rate per season, side, month (the audit's)",0.15955230986146904,-0.006399749383819017,0.07839543469807989
+This backtest's scoring,"the same, cells of 5+ pickups",0.08364580876796528,-0.006399749383819017,0.07237750630258757
+This backtest's scoring,month profile pooled over seasons,0.06077339410530729,0.02869804755979754,0.06540179620749664
+This backtest's scoring,one rate per season and side,0.031528760301577745,0.03510682414058031,0.03883473806427525
+"Audit-time scoring (old denominators, 5,500 AB / 1,440 IP, fallback baselines)","separate rate per season, side, month (the audit's)",0.14928020478506282,0.0015011142687796119,0.0787502910848402
+"Audit-time scoring (old denominators, 5,500 AB / 1,440 IP, fallback baselines)","the same, cells of 5+ pickups",0.07595785000271545,0.0015011142687796119,0.07208730875495423
+"Audit-time scoring (old denominators, 5,500 AB / 1,440 IP, fallback baselines)",month profile pooled over seasons,0.06096936506219396,0.033123272541493706,0.06642014780746637
+"Audit-time scoring (old denominators, 5,500 AB / 1,440 IP, fallback baselines)",one rate per season and side,0.031149942089934712,0.03961326635751854,0.03958275517443705
