@@ -347,19 +347,20 @@ def _p_to_label(p: float) -> str:
     return "Severe"
 
 
-# Fallback constants baked from the July 2026 fit (used when the artifact is
-# missing AND the caches cannot be read): stratified empirical rates by
-# prior-stint bucket x position group, and a coarse missed-fraction summary.
+# Fallback constants baked from the November 2026 fit on 2023-2026 (used when
+# the artifact is missing AND the caches cannot be read): stratified empirical
+# rates by prior-stint bucket x position group, and a coarse missed-fraction
+# summary. Refresh these whenever il_panel.train_and_save() is rerun.
 _DEFAULT_BUCKET_RATES = {
-    "P|0": 0.383, "P|1": 0.508, "P|2": 0.548,
-    "C|0": 0.311, "C|1": 0.385, "C|2": 0.650,
-    "B|0": 0.349, "B|1": 0.477, "B|2": 0.667,
+    "P|0": 0.394, "P|1": 0.495, "P|2": 0.536,
+    "C|0": 0.314, "C|1": 0.393, "C|2": 0.630,
+    "B|0": 0.351, "B|1": 0.479, "B|2": 0.615,
 }
-_DEFAULT_MF_MEAN = {"P": 0.43, "C": 0.25, "B": 0.32, "all": 0.38}
+_DEFAULT_MF_MEAN = {"P": 0.42, "C": 0.27, "B": 0.32, "all": 0.37}
 _DEFAULT_MF_Q = {
-    "all": [0.011, 0.054, 0.065, 0.081, 0.097, 0.118, 0.140, 0.161, 0.194,
-            0.226, 0.263, 0.312, 0.371, 0.435, 0.516, 0.605, 0.710, 0.812,
-            0.919, 1.0, 1.0],
+    "all": [0.005, 0.048, 0.070, 0.081, 0.102, 0.124, 0.145, 0.172, 0.199,
+            0.231, 0.269, 0.307, 0.350, 0.398, 0.473, 0.557, 0.661, 0.780,
+            0.898, 1.0, 1.0],
 }
 
 

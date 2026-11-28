@@ -110,8 +110,15 @@ def _mk_bat_loader(mapping):
     return lambda system: mapping.get(system, pd.DataFrame()).copy()
 
 
+# The machinery for mixing rates across feeds is tested with the weights the
+# tool used through October 2026. The shipped weights are Steamer alone (see
+# test_default_ros_weights_keep_steamer_lines below).
+MIXED_ROS_WEIGHTS = {"steamer_ros": 0.50, "zipsdc_ros": 0.30, "depthcharts_ros": 0.20}
+
+
 @pytest.fixture
 def ros_bat(monkeypatch):
+    monkeypatch.setattr(projections, "ROS_BLEND_WEIGHTS", MIXED_ROS_WEIGHTS)
     monkeypatch.setattr(projections, "_refresh_steamer_ros_if_stale", lambda *a, **k: None)
     monkeypatch.setattr(
         projections, "load_ros_batting_projections",
@@ -122,6 +129,7 @@ def ros_bat(monkeypatch):
 
 @pytest.fixture
 def ros_pit(monkeypatch):
+    monkeypatch.setattr(projections, "ROS_BLEND_WEIGHTS", MIXED_ROS_WEIGHTS)
     monkeypatch.setattr(projections, "_refresh_steamer_ros_if_stale", lambda *a, **k: None)
     monkeypatch.setattr(
         projections, "load_ros_pitching_projections",
@@ -452,3 +460,30 @@ def test_season_blend_passes_through_xsys_columns():
     out = projections.get_season_batting_blend(actuals, ros)
     assert out.iloc[0]["_xsys_sd_hr"] == pytest.approx(3.0)
     assert out.iloc[0]["_n_systems"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Shipped weights: Steamer alone for the line, all feeds for the spread
+# ---------------------------------------------------------------------------
+
+def test_default_ros_weights_keep_steamer_lines(monkeypatch):
+    assert projections.ROS_BLEND_WEIGHTS["steamer_ros"] == 1.0
+    assert not projections._ros_rates_are_mixed()
+    monkeypatch.setattr(projections, "_refresh_steamer_ros_if_stale", lambda *a, **k: None)
+    monkeypatch.setattr(
+        projections, "load_ros_batting_projections",
+        _mk_bat_loader({"steamer_ros": STEAMER_BAT, "zipsdc_ros": ZIPSDC_BAT}),
+    )
+    monkeypatch.setattr(
+        projections, "load_ros_pitching_projections",
+        _mk_bat_loader({"steamer_ros": STEAMER_PIT, "zipsdc_ros": ZIPSDC_PIT}),
+    )
+    bat = _row(projections._true_ros_batting(), "1")
+    for col in ("pa", "ab", "h", "hr", "r", "rbi", "sb", "avg"):
+        assert bat[col] == STEAMER_BAT.loc[0, col], col
+    # The second feed still counts toward coverage and the simulated spread.
+    assert bat["_n_systems"] == 2 and bat["_xsys_sd_hr"] > 0
+    pit = _row(projections._true_ros_pitching(), "1")
+    for col in ("ip", "w", "k", "sv", "er", "era", "whip"):
+        assert pit[col] == STEAMER_PIT.loc[0, col], col
+    assert pit["_n_systems"] == 2 and pit["_xsys_sd_k"] > 0

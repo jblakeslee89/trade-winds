@@ -52,9 +52,15 @@ Trade Winds/
     data_fetcher.py           Fangraphs, Statcast, MLB Stats API
     league_config.py          AYRL bylaws (teams, rosters, scoring)
     season_forecast.py        End-of-season projection
+    move_value.py             Swap value (projection + pace), FAAB unit price
+    weekly_capture.py         Weekly archive of inputs + scoring of every league move
     data/
       projections/            Fangraphs CSVs (ATC, Steamer, ZiPS, Depth Charts)
       league_history/         5 years of standings + SGP denominators
+                              move_eval_log.jsonl (your evaluations),
+                              move_scores_<year>.jsonl (every league move)
+      weekly/                 Dated weekly copies of projections, stats, rosters,
+                              standings and the closer chart (weekly_capture.py)
       draft_log/              Draft picks (JSON) + cheat sheet (XLSX)
       il_history/             MLB Stats API injury transactions
       rosters/                CBS-scraped team rosters

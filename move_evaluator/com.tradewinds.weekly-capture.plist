@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Weekly capture: saves the week's projections, stats, rosters, standings and
+  closer chart, then scores every league move (move_evaluator/weekly_capture.py).
+  Runs Monday 03:30, half an hour after the Moves & Money email. Outside the
+  season the script exits at once.
+
+  Install (once):
+    cp "move_evaluator/com.tradewinds.weekly-capture.plist" ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.tradewinds.weekly-capture.plist
+  Remove:
+    launchctl unload ~/Library/LaunchAgents/com.tradewinds.weekly-capture.plist
+    rm ~/Library/LaunchAgents/com.tradewinds.weekly-capture.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.tradewinds.weekly-capture</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/anaconda3/bin/python3</string>
+        <string>/Users/johnpb89/Claude Projects/Trade Winds/move_evaluator/weekly_capture.py</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/johnpb89/Claude Projects/Trade Winds/move_evaluator</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>1</integer>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/johnpb89/Claude Projects/Trade Winds/ayrl_tool/logs/weekly-capture.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/johnpb89/Claude Projects/Trade Winds/ayrl_tool/logs/weekly-capture.log</string>
+</dict>
+</plist>

@@ -67,6 +67,10 @@ def _get_injury_model():
 BASE_DIR  = Path(__file__).parent
 DATA_DIR  = BASE_DIR / "data"
 FAAB_SGP_LOG = DATA_DIR / "league_history" / "faab_sgp_log.jsonl"
+# One line per evaluation, with everything needed to re-score the verdict
+# later: both players, both halves of the blend, the weight, the price.
+# weekly_capture.py writes the same record shape for every league move.
+EVAL_LOG = DATA_DIR / "league_history" / "move_eval_log.jsonl"
 
 from league_config import MY_TEAM  # noqa: E402
 
@@ -112,6 +116,8 @@ class PlayerEval:
     value_sgp_by_cat:    dict            = field(default_factory=dict)
     pace_weight:         float           = 0.0
     ytd_sample:          float           = 0.0
+    ros_sgp:             Optional[float] = None   # projection half of the blend
+    pace_sgp:            Optional[float] = None   # current-pace half (None = no YTD line)
     status_flags:        list[str]       = field(default_factory=list)
 
 
@@ -158,6 +164,13 @@ class EvalResult:
     excess_sgp:          Optional[float]    = None  # player_in over best free alternative
     alt_value:           Optional[dict]     = None  # {"player", "value_sgp"}
     bid_reference:       Optional[dict]     = None  # move_value.bid_reference
+    # Free agents at player_in's side ranked by rest-of-season value, with
+    # player_in's place among them. Ranking pickups is where the tool has
+    # measured skill (Spearman 0.40 to 0.44 with results in 2026).
+    pickup_ranking:      list[dict]         = field(default_factory=list)
+    pickup_rank:         Optional[int]      = None  # 1 = better than every free agent listed
+    early_season:        bool               = False # edge estimates too weak to lead with
+    ytd_age_days:        Optional[int]      = None  # how stale the year-to-date stats are
 
 
 # ---------------------------------------------------------------------------
@@ -458,11 +471,18 @@ def _compute_closer_adjustment(closer_role: str, closer_rank: Optional[int],
     return adj
 
 
-def _sgp_verdict(total_sgp: Optional[float]) -> str:
+def _sgp_verdict(total_sgp: Optional[float], swap: bool = False) -> str:
     """Headline verdict on the blended rest-of-season SGP delta.
 
     About one SGP is one standings point. Realized swap results within
     +/-0.25 SGP were coin flips in 2026, so the neutral band is +/-0.3.
+
+    `swap` marks an add paired with a drop. For those a negative reading is
+    "Not confirmed", never a loss: on league swaps from 2021 to 2026 a
+    negative reading was right about half the time (54%), while 56% of all
+    swaps came out ahead (audit/2026/six_season). Managers drop players for
+    reasons the numbers do not carry. A straight drop or a trade keeps the
+    loss wording, because there the SGP given up is the whole question.
     """
     if total_sgp is None:
         return "N/A"
@@ -470,6 +490,8 @@ def _sgp_verdict(total_sgp: Optional[float]) -> str:
         return "Clear gain"
     if total_sgp >= 0.3:
         return "Small gain"
+    if total_sgp <= -0.3 and swap:
+        return "Not confirmed"
     if total_sgp <= -1.0:
         return "Clear loss"
     if total_sgp <= -0.3:
@@ -481,7 +503,7 @@ def _attach_value(p: "PlayerEval", use_ros: bool, year: int,
                   denominators: dict, today: Optional[_date] = None) -> None:
     """Fill p.value_sgp*: ROS line (injury-adjusted), closer role, pace blend."""
     from move_value import (apply_closer_role, blend_sgp, pace_ros_line,
-                            pace_weight, ytd_line)
+                            pace_weight, ytd_asof, ytd_line)
     from league_config import season_fraction_remaining
     today = today or _date.today()
     line = _scale_projection_to_adjusted_pt(
@@ -494,14 +516,19 @@ def _attach_value(p: "PlayerEval", use_ros: bool, year: int,
         ytd = ytd_line(p.name, p.side, year)
         p.ytd_sample = float((ytd or {}).get("pa" if p.side == "batting" else "ip", 0.0))
         w = pace_weight(p.side, p.ytd_sample)
-        pace = pace_ros_line(ytd, p.side, year, today)
+        pace = pace_ros_line(ytd, p.side, year, today, asof=ytd_asof(year, p.side))
     blended = blend_sgp(line, pace, w, p.side, denominators)
     p.pace_weight = w
     p.value_sgp = round(blended["total_sgp"], 3)
     p.value_sgp_by_cat = {k: v for k, v in blended.items() if k != "total_sgp"}
+    # Both halves of the blend are kept so a logged evaluation can be
+    # re-scored later with a different weight.
+    p.ros_sgp = round(blend_sgp(line, None, 0.0, p.side, denominators)["total_sgp"], 3)
+    p.pace_sgp = (round(blend_sgp(pace, None, 0.0, p.side, denominators)["total_sgp"], 3)
+                  if pace is not None else None)
     if w > 0 and pace is not None:
-        ros_total = blend_sgp(line, None, 0.0, p.side, denominators)["total_sgp"]
-        pace_total = blend_sgp(pace, None, 0.0, p.side, denominators)["total_sgp"]
+        ros_total = p.ros_sgp
+        pace_total = p.pace_sgp
         if ros_total > 1.0 and pace_total < 0.5 * ros_total:
             p.status_flags.append(
                 f"Producing well below projection: pace {pace_total:.1f} SGP rest of "
@@ -513,23 +540,23 @@ def _attach_value(p: "PlayerEval", use_ros: bool, year: int,
                 f"projection {ros_total:.1f}; pace weighs {w:.0%} in this verdict.")
 
 
-def _best_free_alternative(year: int, side: str, exclude: list[str],
-                           use_ros: bool, denominators: dict,
-                           top_n: int = 15) -> Optional[dict]:
-    """Best available free agent on the same side, valued like player_in.
+def _rank_free_agents(year: int, side: str, exclude: list[str],
+                      use_ros: bool, denominators: dict,
+                      top_n: int = 15) -> list[dict]:
+    """Free agents on one side, valued like player_in and sorted best first.
 
-    Takes the top `top_n` free agents by season SGP (standings_points
-    .get_fa_lines) and re-values each with the same ROS + pace blend.
-    Returns {"player", "value_sgp"} or None when the wire list is missing.
+    Takes the top free agents by season SGP (standings_points.get_fa_lines)
+    and re-values each with the same ROS + pace blend. Returns
+    [{"player", "value_sgp"}], empty when the wire list is missing.
     """
     try:
         import standings_points as _sp
         fa_hit, fa_pit = _sp.get_fa_lines(year)
     except Exception:
-        return None
+        return []
     pool = fa_hit if side == "batting" else fa_pit
     excl = {_normalize_input_name(n) for n in exclude if n}
-    best = None
+    ranked: list[dict] = []
     for fa in pool[:top_n * 2]:
         name = fa.get("_name", "")
         if not name or _normalize_input_name(name) in excl:
@@ -538,12 +565,28 @@ def _best_free_alternative(year: int, side: str, exclude: list[str],
         if pe is None or pe.side != side:
             continue
         _attach_value(pe, use_ros, year, denominators)
-        if best is None or (pe.value_sgp or 0) > best["value_sgp"]:
-            best = {"player": name, "value_sgp": pe.value_sgp or 0.0}
-        top_n -= 1
-        if top_n <= 0:
+        ranked.append({"player": name, "value_sgp": pe.value_sgp or 0.0})
+        if len(ranked) >= top_n:
             break
-    return best
+    ranked.sort(key=lambda r: -r["value_sgp"])
+    return ranked
+
+
+def _best_free_alternative(year: int, side: str, exclude: list[str],
+                           use_ros: bool, denominators: dict,
+                           top_n: int = 15) -> Optional[dict]:
+    """Best available free agent on the same side, or None when the wire
+    list is missing (see _rank_free_agents)."""
+    ranked = _rank_free_agents(year, side, exclude, use_ros, denominators, top_n)
+    return ranked[0] if ranked else None
+
+
+def _early_season(year: int) -> bool:
+    try:
+        from move_value import early_season
+        return bool(early_season(year))
+    except Exception:
+        return False
 
 
 def _resolve_use_ros(use_ros: Optional[bool], year: int) -> bool:
@@ -928,8 +971,111 @@ def _value_line(p: "PlayerEval") -> str:
     return f"  Rest-of-season value: {p.value_sgp:+.2f} SGP{pace}"
 
 
+def _verdict_note(result: EvalResult) -> str:
+    """One line on how far to trust a swap verdict, from the 2026 record."""
+    if not (result.player_in and result.player_out and result.move_type == "pickup"):
+        return ""
+    from move_value import (SWAP_BASE_RATE, SWAP_GAIN_HIT_RATE, SWAP_NEGATIVE_HIT_RATE,
+                            SWAP_RECORD_SPAN)
+    base = f"{SWAP_BASE_RATE:.0%} of league swaps came out ahead"
+    v = result.verdict
+    if "gain" in v.lower():
+        return (f"  On swaps from {SWAP_RECORD_SPAN} a positive reading was right "
+                f"{SWAP_GAIN_HIT_RATE:.0%} of the time ({base} overall).")
+    if v == "Not confirmed":
+        return (f"  The numbers do not back this swap. That is weak evidence against it: "
+                f"on swaps from {SWAP_RECORD_SPAN} a negative reading was right "
+                f"{SWAP_NEGATIVE_HIT_RATE:.0%} of the time, and {base} whatever the tool said.")
+    return f"  Too close to call. From {SWAP_RECORD_SPAN}, {base} whatever the tool said."
+
+
+def _ranking_lines(result: EvalResult) -> list[str]:
+    """Free agents at the same side, best first, and where player_in sits."""
+    rk = result.pickup_ranking
+    if not rk or not result.player_in:
+        return []
+    side = "hitters" if result.player_in.side == "batting" else "pitchers"
+    lines = [f"Best free {side} by rest-of-season SGP (ranking pickups is what the "
+             "tool does best):"]
+    lines.append("  " + "   ".join(
+        f"{i}. {r['player']} {r['value_sgp']:+.1f}" for i, r in enumerate(rk[:5], 1)))
+    p = result.player_in
+    if result.pickup_rank is not None and p.value_sgp is not None:
+        if result.pickup_rank == 1:
+            lines.append(f"  {p.name} ({p.value_sgp:+.1f}) rates above all of them.")
+        else:
+            lines.append(f"  {p.name} ({p.value_sgp:+.1f}) would rank #{result.pickup_rank} "
+                         "on this list.")
+    return lines
+
+
+def _bid_record_lines(result: EvalResult) -> list[str]:
+    ref = result.bid_reference
+    if not (ref and ref.get("n")):
+        return []
+    lines = [
+        f"Past AYRL winning bids this time of year: {ref['free_share']:.0%} of adds "
+        f"won at 0; paid adds median {ref['median']:.0f}u, 1 in 4 above "
+        f"{ref['p75']:.0f}u, 1 in 10 above {ref['p90']:.0f}u."]
+    if ref.get("slot_n"):
+        lines.append(f"  {ref['slot']} slot: median {ref['slot_median']:.0f}u, "
+                     f"1 in 10 above {ref['slot_p90']:.0f}u ({ref['slot_n']} paid adds)")
+    if ref.get("comps"):
+        comps = ", ".join(f"{n} {u}u ({y})" for n, u, y, _m in ref["comps"][:4])
+        lines.append(f"  Biggest comparable bids: {comps}")
+    nf = ref.get("nfbc_pct")
+    if nf is not None:
+        flag = ("  Likely a big bid: NFBC prices at 10%+ went for 20+ units in AYRL "
+                "most of the time." if nf >= 10 else "")
+        lines.append(f"  NFBC FAAB market (last 2 weeks): {nf:.0f}% of budget; AYRL "
+                     f"typically pays about 4 units more.{flag}")
+    return lines
+
+
+def _price_lines(result: EvalResult) -> list[str]:
+    if result.max_bid is None or not result.player_in:
+        return []
+    from move_value import (LAMBDA_FLOOR, LARGE_BID_RETURN, SMALL_BID_MAX,
+                            SMALL_BID_RETURN, SWAP_RECORD_SPAN)
+    lam = max(result.sgp_per_unit or 0.0, LAMBDA_FLOOR)
+    alt = result.alt_value
+    alt_str = (f"{alt['player']} ({alt['value_sgp']:+.2f} SGP, free)" if alt
+               else "no wire list on disk; compared with an empty slot")
+    lines = [f"Best free alternative: {alt_str}",
+             f"Edge over the free alternative: {result.excess_sgp:+.2f} SGP",
+             (f"A unit in a small early bid buys about {lam:.2f} SGP "
+              if lam >= 0.10 else
+              f"A unit buys about {lam:.2f} SGP at this point in the season ")
+             + f"(1 SGP ~ {1 / lam:.0f} units).",
+             f"Size of bid, {SWAP_RECORD_SPAN}: bids of 1 to {SMALL_BID_MAX} units returned "
+             f"{SMALL_BID_RETURN:.2f} SGP per unit, bids of {SMALL_BID_MAX + 1} or more "
+             f"{LARGE_BID_RETURN:.2f}, at any point in the season."]
+    planned = max(result.bid_cost or 0, result.max_bid or 0)
+    if planned > SMALL_BID_MAX:
+        lines.append(f"  A bid above {SMALL_BID_MAX} units is in the range that has returned "
+                     "little per unit; only bids of 20 or more bought clearly better players.")
+    if result.early_season:
+        lines.append(f"Computed max bid: {result.max_bid} units. Treat it as a rough guide "
+                     "before June: for 2026 paid adds before June 1 the edge estimate had "
+                     "no relationship with what the player produced. The record of past "
+                     "bids above is the better guide.")
+    else:
+        lines.append(f"Max bid worth making: {result.max_bid} units")
+    if result.bid_cost is not None and result.ev_units is not None:
+        sign = "+" if result.ev_units >= 0 else ""
+        lines.append(f"Your bid: {result.bid_cost} units  ({sign}{result.ev_units:.0f} "
+                     f"vs max)  [{result.ev_verdict}]")
+    return lines
+
+
 def _build_summary(result: EvalResult) -> list[str]:
     lines = []
+
+    # Lead with the pickup ranking: the one thing the tool measurably does well.
+    rank_lines = _ranking_lines(result)
+    if rank_lines:
+        lines.extend(rank_lines)
+        lines.append("")
 
     if result.player_in:
         p = result.player_in
@@ -950,6 +1096,9 @@ def _build_summary(result: EvalResult) -> list[str]:
     if total is not None:
         lines.append(f"Verdict: {result.verdict}  ({total:+.2f} SGP rest of season; "
                      "about 1 SGP = 1 standings point)")
+        note = _verdict_note(result)
+        if note:
+            lines.append(note)
     lines.append("Roto SGP delta by category:")
     lines.append(_format_sgp_line(result.sgp_delta, side))
 
@@ -981,46 +1130,13 @@ def _build_summary(result: EvalResult) -> list[str]:
             if tags:
                 lines.append(f"  Category leverage: {tags}")
 
-    # FAAB price
-    if result.max_bid is not None and result.player_in:
-        lines.append("")
-        lam = result.sgp_per_unit or 0.0
-        alt = result.alt_value
-        alt_str = (f"{alt['player']} ({alt['value_sgp']:+.2f} SGP, free)" if alt
-                   else "no wire list on disk; compared with an empty slot")
-        lines.append(f"Best free alternative: {alt_str}")
-        lines.append(f"Edge over the free alternative: {result.excess_sgp:+.2f} SGP")
-        if lam > 0:
-            lines.append(f"A unit buys about {lam:.2f} SGP at this point in the season "
-                         f"(1 SGP ~ {1 / lam:.0f} units).")
-        else:
-            lines.append("Units buy almost nothing this late in the season: spend them "
-                         "freely, but expect little from late call-ups.")
-        lines.append(f"Max bid worth making: {result.max_bid} units")
-        if result.bid_cost is not None and result.ev_units is not None:
-            sign = "+" if result.ev_units >= 0 else ""
-            lines.append(f"Your bid: {result.bid_cost} units  ({sign}{result.ev_units:.0f} "
-                         f"vs max)  [{result.ev_verdict}]")
-
-    ref = result.bid_reference
-    if ref and ref.get("n"):
-        lines.append("")
-        lines.append(
-            f"Past AYRL winning bids this time of year: {ref['free_share']:.0%} of adds "
-            f"won at 0; paid adds median {ref['median']:.0f}u, 1 in 4 above "
-            f"{ref['p75']:.0f}u, 1 in 10 above {ref['p90']:.0f}u.")
-        if ref.get("slot_n"):
-            lines.append(f"  {ref['slot']} slot: median {ref['slot_median']:.0f}u, "
-                         f"1 in 10 above {ref['slot_p90']:.0f}u ({ref['slot_n']} paid adds)")
-        if ref.get("comps"):
-            comps = ", ".join(f"{n} {u}u ({y})" for n, u, y, _m in ref["comps"][:4])
-            lines.append(f"  Biggest comparable bids: {comps}")
-        nf = ref.get("nfbc_pct")
-        if nf is not None:
-            flag = ("  Likely a big bid: NFBC prices at 10%+ went for 20+ units in AYRL "
-                    "most of the time." if nf >= 10 else "")
-            lines.append(f"  NFBC FAAB market (last 2 weeks): {nf:.0f}% of budget; AYRL "
-                         f"typically pays about 4 units more.{flag}")
+    # FAAB: the record of past bids and the computed price. Before June the
+    # record leads, because the edge estimate behind the price is weak then.
+    record, price = _bid_record_lines(result), _price_lines(result)
+    for block in ((record, price) if result.early_season else (price, record)):
+        if block:
+            lines.append("")
+            lines.extend(block)
 
     bidders = [o for o in result.opponent_impacts if o.likely_to_bid]
     if bidders:
@@ -1049,6 +1165,7 @@ def evaluate_move(
     active_teams:    Optional[list[str]] = None,
     year:            int = current_year(),
     use_ros:         Optional[bool] = None,
+    log:             bool = True,
 ) -> EvalResult:
     """
     Evaluate a single AYRL roster move.
@@ -1062,6 +1179,8 @@ def evaluate_move(
         year:            season year for data lookups
         use_ros:         ROS projections (True) or full-season (False);
                          None picks ROS whenever the season is under way
+        log:             append the full result to the evaluation log
+                         (data/league_history/move_eval_log.jsonl)
 
     Returns:
         EvalResult with full layered evaluation. The headline is `verdict`,
@@ -1134,6 +1253,22 @@ def evaluate_move(
         if _p is not None:
             _attach_value(_p, use_ros, year, denominators)
             warns.extend(f"{_p.name}: {f}" for f in _p.status_flags)
+    # Year-to-date stats feed the pace half of the blend. Say so when the
+    # file is behind (the download failed, or nothing has refreshed it).
+    ytd_age: Optional[int] = None
+    if use_ros and (p_in or p_out):
+        try:
+            from move_value import ytd_age_days as _ytd_age
+            ages = [_ytd_age(year, _p.side) for _p in (p_in, p_out) if _p is not None]
+            ages = [a for a in ages if a is not None]
+            ytd_age = max(ages) if ages else None
+            if ytd_age is None:
+                warns.append("No year-to-date stats on disk: values are projection only.")
+            elif ytd_age > 2:
+                warns.append(f"Year-to-date stats are {ytd_age} days behind; current pace "
+                             "is measured to that date.")
+        except Exception:
+            pass
     sgp_delta: dict[str, float] = {}
     if p_in or p_out:
         for _p, sign in ((p_in, 1.0), (p_out, -1.0)):
@@ -1159,9 +1294,15 @@ def evaluate_move(
     excess_sgp = None
     mbid = None
     ev_units = None
+    pickup_ranking: list[dict] = []
+    pickup_rank: Optional[int] = None
     if p_in is not None and move_type == "pickup":
-        alt_value = _best_free_alternative(
+        pickup_ranking = _rank_free_agents(
             year, p_in.side, [player_in_name, player_out_name], use_ros, denominators)
+        alt_value = pickup_ranking[0] if pickup_ranking else None
+        if pickup_ranking:
+            pickup_rank = 1 + sum(1 for r in pickup_ranking
+                                  if r["value_sgp"] > (p_in.value_sgp or 0.0))
         alt_sgp = max(0.0, alt_value["value_sgp"]) if alt_value else 0.0
         excess_sgp = round((p_in.value_sgp or 0.0) - alt_sgp, 3)
         units_left = (team_balances.get(MY_TEAM) or {}).get("units")
@@ -1324,12 +1465,18 @@ def evaluate_move(
         best_alternative    = best_alt,
         replacement_fills   = replacement_fills,
         cat_leverage        = cat_leverage,
-        verdict             = _sgp_verdict(sgp_delta.get("total_sgp_delta")) if sgp_delta else "N/A",
+        verdict             = (_sgp_verdict(sgp_delta.get("total_sgp_delta"),
+                                            swap=bool(p_in and p_out and move_type == "pickup"))
+                               if sgp_delta else "N/A"),
         sgp_per_unit        = lam,
         max_bid             = mbid,
         excess_sgp          = excess_sgp,
         alt_value           = alt_value,
         bid_reference       = bid_ref,
+        pickup_ranking      = pickup_ranking[:8],
+        pickup_rank         = pickup_rank,
+        early_season        = _early_season(year),
+        ytd_age_days        = ytd_age,
     )
 
     result.summary_lines = _build_summary(result)
@@ -1340,6 +1487,8 @@ def evaluate_move(
     # to find category-level market inefficiencies.
     if move_type == "pickup" and p_in and bid_cost is not None:
         _log_faab_sgp(result, year)
+    if log:
+        log_evaluation(result, year, source="evaluator")
 
     return result
 
@@ -1422,6 +1571,198 @@ def _log_faab_sgp(result: EvalResult, year: int) -> None:
             f.write(json.dumps(entry) + "\n")
     except Exception:
         pass  # never let logging break a move evaluation
+
+
+def _player_record(p: Optional[PlayerEval]) -> Optional[dict]:
+    if p is None:
+        return None
+
+    def _r(v, n=3):
+        return round(float(v), n) if v is not None else None
+
+    return {
+        "name": p.name, "side": p.side,
+        "value_sgp": _r(p.value_sgp), "ros_sgp": _r(p.ros_sgp), "pace_sgp": _r(p.pace_sgp),
+        "pace_weight": _r(p.pace_weight), "ytd_sample": _r(p.ytd_sample, 1),
+        "by_cat": {k: _r(v) for k, v in (p.value_sgp_by_cat or {}).items()},
+        "projected_pa": p.projected_pa, "projected_ip": _r(p.projected_ip, 1),
+        "adjusted_pa": p.adjusted_pa, "adjusted_ip": _r(p.adjusted_ip, 1),
+        "closer_role": p.closer_role or None, "closer_committee": bool(p.closer_committee),
+        "injury_risk": _r(p.injury_risk_score, 2), "il_stints": p.il_stints,
+        "flags": list(p.status_flags),
+    }
+
+
+def evaluation_record(result: EvalResult, year: int, source: str = "evaluator",
+                      **extra) -> dict:
+    """Everything needed to re-score an evaluation after the season.
+
+    `source` says who asked: "evaluator" for a move run in the dashboard,
+    "weekly" for a league transaction scored by weekly_capture.py. `extra`
+    carries the transaction's own facts (team, date, units paid).
+    """
+    from datetime import datetime as _dt
+    rec = {
+        "logged_at": _dt.now().isoformat(timespec="seconds"),
+        "year": year, "source": source,
+        "move_type": result.move_type, "projection_mode": result.projection_mode,
+        "in": _player_record(result.player_in),
+        "out": _player_record(result.player_out),
+        "sgp_delta": result.sgp_delta.get("total_sgp_delta") if result.sgp_delta else None,
+        "verdict": result.verdict,
+        "bid": result.bid_cost,
+        "sgp_per_unit": result.sgp_per_unit,
+        "max_bid": result.max_bid,
+        "excess_sgp": result.excess_sgp,
+        "best_free": result.alt_value,
+        "pickup_rank": result.pickup_rank,
+        "pickup_ranking": result.pickup_ranking[:5],
+        "marginal_pts": result.marginal_pts,
+        "early_season": result.early_season,
+        "ytd_age_days": result.ytd_age_days,
+        "warnings": list(result.warnings),
+    }
+    rec.update(extra)
+    return rec
+
+
+def log_evaluation(result: EvalResult, year: int, source: str = "evaluator",
+                   path: Optional[Path] = None, **extra) -> Optional[dict]:
+    """Append one evaluation_record line to the evaluation log.
+
+    Returns the record written, or None when writing failed. Logging never
+    breaks an evaluation.
+    """
+    try:
+        rec = evaluation_record(result, year, source, **extra)
+        out = Path(path) if path else EVAL_LOG
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with open(out, "a") as f:
+            f.write(json.dumps(rec, default=str) + "\n")
+        return rec
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# League-wide scoring (weekly_capture.py)
+# ---------------------------------------------------------------------------
+
+def league_move_context(year: int, use_ros: Optional[bool] = None) -> dict:
+    """Load once what score_league_move needs for a batch of moves."""
+    use_ros = _resolve_use_ros(use_ros, year)
+    denominators = load_or_compute_denominators()
+    batting_df  = _true_ros_batting()  if use_ros else get_blended_batting()
+    pitching_df = _true_ros_pitching() if use_ros else get_blended_pitching()
+    if not batting_df.empty and not pitching_df.empty:
+        unit_table = compute_all_unit_values(batting_df, pitching_df, denominators, year=year)
+    else:
+        unit_table = pd.DataFrame()
+    return {
+        "year": year, "use_ros": use_ros, "denominators": denominators,
+        "nfbc_df": _load_nfbc_adp_cache(), "il_summary": _load_il_summary(year),
+        "unit_table": unit_table,
+        "ranking": {},          # side -> ranked free agents, filled on first use
+    }
+
+
+def score_league_move(
+    player_in_name:  Optional[str] = None,
+    player_out_name: Optional[str] = None,
+    units_paid:      Optional[int] = None,
+    tx_date:         Optional[_date] = None,
+    context:         Optional[dict] = None,
+    year:            Optional[int] = None,
+) -> EvalResult:
+    """
+    Value any team's add, drop or swap the way evaluate_move values yours.
+
+    Same player values, verdict, free-agent ranking and unit price. Left out
+    are the parts tied to Trade Winds: marginal standings points, your units
+    on hand (the max bid is not capped), your IL slots and the bidder list.
+    Values are as of today's projection and year-to-date files; the unit
+    price is taken at `tx_date`.
+
+    A player missing from the projections comes back as None on the result,
+    with a warning, so the caller can still log the move.
+    """
+    ctx = context or league_move_context(year or current_year())
+    year = ctx["year"]
+    use_ros, den = ctx["use_ros"], ctx["denominators"]
+    warns: list[str] = []
+
+    def _player(name: Optional[str]) -> Optional[PlayerEval]:
+        if not name:
+            return None
+        pe = evaluate_player(name, all_unit_values=ctx["unit_table"], nfbc_df=ctx["nfbc_df"],
+                             il_summary=ctx["il_summary"], denominators=den,
+                             use_ros=use_ros, year=year)
+        if pe is None:
+            warns.append(f"'{name}' not found in projection data.")
+            return None
+        _attach_value(pe, use_ros, year, den)
+        warns.extend(f"{pe.name}: {f}" for f in pe.status_flags)
+        return pe
+
+    p_in, p_out = _player(player_in_name), _player(player_out_name)
+
+    sgp_delta: dict[str, float] = {}
+    for _p, sign in ((p_in, 1.0), (p_out, -1.0)):
+        if _p is None:
+            continue
+        for c, v in _p.value_sgp_by_cat.items():
+            sgp_delta[c] = round(sgp_delta.get(c, 0.0) + sign * v, 3)
+    if p_in or p_out:
+        sgp_delta["total_sgp_delta"] = round(
+            (p_in.value_sgp if p_in else 0.0) - (p_out.value_sgp if p_out else 0.0), 3)
+
+    from move_value import max_bid as _max_bid, sgp_per_unit as _sgp_per_unit
+    from move_value import early_season as _early, ytd_age_days as _ytd_age
+    lam = _sgp_per_unit(year, tx_date)
+    ranking: list[dict] = []
+    rank = alt = excess = mbid = ev_units = None
+    if p_in is not None:
+        if p_in.side not in ctx["ranking"]:
+            ctx["ranking"][p_in.side] = _rank_free_agents(year, p_in.side, [], use_ros, den)
+        me = _normalize_input_name(p_in.name)
+        ranking = [r for r in ctx["ranking"][p_in.side]
+                   if _normalize_input_name(r["player"]) != me]
+        if ranking:
+            alt = ranking[0]
+            rank = 1 + sum(1 for r in ranking if r["value_sgp"] > (p_in.value_sgp or 0.0))
+        alt_sgp = max(0.0, alt["value_sgp"]) if alt else 0.0
+        excess = round((p_in.value_sgp or 0.0) - alt_sgp, 3)
+        mbid = _max_bid(excess, lam, None)
+        if units_paid is not None:
+            ev_units = float(mbid - units_paid)
+
+    ages = [a for a in (_ytd_age(year, q.side) for q in (p_in, p_out) if q is not None)
+            if a is not None] if use_ros else []
+    is_swap = bool(p_in and p_out)
+    result = EvalResult(
+        move_type        = "pickup" if (p_in or player_in_name) else "drop",
+        player_in        = p_in,
+        player_out       = p_out,
+        sgp_delta        = sgp_delta,
+        bid_cost         = units_paid,
+        unit_value_in    = p_in.unit_value if p_in else 0.0,
+        unit_value_out   = p_out.unit_value if p_out else 0.0,
+        ev_units         = ev_units,
+        ev_verdict       = _ev_verdict(ev_units),
+        projection_mode  = "ros" if use_ros else "full_season",
+        warnings         = warns,
+        verdict          = (_sgp_verdict(sgp_delta.get("total_sgp_delta"), swap=is_swap)
+                            if sgp_delta else "N/A"),
+        sgp_per_unit     = lam,
+        max_bid          = mbid,
+        excess_sgp       = excess,
+        alt_value        = alt,
+        pickup_ranking   = ranking[:8],
+        pickup_rank      = rank,
+        early_season     = bool(_early(year, tx_date)),
+        ytd_age_days     = max(ages) if ages else None,
+    )
+    return result
 
 
 def trade_what_if(year: int, your_players_out: list[str],

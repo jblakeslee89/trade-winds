@@ -827,16 +827,30 @@ def apply_ip_adjustment(
 # ---------------------------------------------------------------------------
 # ROS (Rest of Season) projection blending
 # ---------------------------------------------------------------------------
-# ATC does not publish ROS projections. We use three systems:
-#   Steamer ROS (steamerr)      50% — best in-season updating
-#   ZiPS+DC ROS (zipsdc)        30% — ZiPS with Depth Charts playing time
-#   Depth Charts ROS (fangraphsdc) 20% — playing-time PA/IP source
+# ATC does not publish ROS projections. Three feeds are loaded:
+#   Steamer ROS (steamerr)         true rest-of-season lines, updated daily
+#   ZiPS+DC ROS (zipsdc)           full-season-shaped lines
+#   Depth Charts ROS (fangraphsdc) full-season-shaped lines
+#
+# Rates come from Steamer alone. Until November 2026 the rates were blended
+# 50 / 30 / 20. The 2026 audit scored both at three dates (Apr 27, Jul 1,
+# Jul 3): Steamer alone had 2 to 4% lower player-value error for hitters and
+# pitchers each time, and 6 to 14% lower error on saves (audit/2026/
+# projections/tables/q3_snapshot_accuracy.md). The other two feeds stay
+# loaded because their disagreement with Steamer sets the forecast's
+# simulated spread (_xsys_sd_*). To go back to a blend, give them weight
+# here; nothing else needs to change.
 
 ROS_BLEND_WEIGHTS: dict[str, float] = {
-    "steamer_ros":      0.50,
-    "zipsdc_ros":       0.30,
-    "depthcharts_ros":  0.20,
+    "steamer_ros":      1.00,
+    "zipsdc_ros":       0.00,
+    "depthcharts_ros":  0.00,
 }
+
+
+def _ros_rates_are_mixed() -> bool:
+    """True when more than one ROS feed carries weight in the rate blend."""
+    return sum(1 for w in ROS_BLEND_WEIGHTS.values() if w > 0) > 1
 
 # The season blend (get_season_blended_*) relies on Steamer ROS being current.
 # Auto-refresh it from Fangraphs when the file is older than this many hours so
@@ -922,7 +936,8 @@ def blend_batting_ros(
     """
     Load and blend ROS batting projections.
 
-    Uses ROS_BLEND_WEIGHTS (Steamer 50%, ZiPS+DC 30%, Depth Charts 20%).
+    Uses ROS_BLEND_WEIGHTS (Steamer alone since November 2026; equal weights
+    over whatever is loaded if Steamer is missing).
     Behaviour is identical to blend_batting() but loads ROS files.
     """
     if systems is None:
@@ -1220,7 +1235,7 @@ def get_blended_pitching(ip_adjust: bool = True) -> pd.DataFrame:
 def get_blended_batting_ros(pa_adjust: bool = True) -> pd.DataFrame:
     """
     Return PA-adjusted blended ROS batting projections.
-    Blend: Steamer ROS 50%, ZiPS+DC 30%, Depth Charts ROS 20%.
+    Blend: ROS_BLEND_WEIGHTS (Steamer ROS alone since November 2026).
     Falls back to get_blended_batting() if no ROS files are present.
     """
     df = blend_batting_ros()
@@ -1798,6 +1813,12 @@ def _true_ros_batting() -> pd.DataFrame:
             )
             out[col] = np.where(cond & ~np.isnan(new_vals), new_vals, orig)
 
+        # With Steamer carrying all the weight there is nothing to overwrite:
+        # every player keeps his exact Steamer line, and the other feeds only
+        # contribute the _xsys_sd_* and _n_systems columns set above.
+        if not _ros_rates_are_mixed():
+            return out
+
         # Overwrite only where >= 2 systems cover the stat; Steamer-only
         # players keep their exact Steamer values.
         for cat in ("hr", "r", "rbi", "sb", "bb", "so", "ab"):
@@ -1884,6 +1905,9 @@ def _true_ros_pitching() -> pd.DataFrame:
                 else np.full(len(out), np.nan)
             )
             out[col] = np.where(cond & ~np.isnan(new_vals), new_vals, orig)
+
+        if not _ros_rates_are_mixed():
+            return out
 
         # Overwrite only where >= 2 systems cover the stat; Steamer-only
         # players keep their exact Steamer values.

@@ -40,13 +40,15 @@ _MOVE_EVAL_DIR = Path(__file__).parent.parent.parent / "move_evaluator"
 _MOVES_EXPLAINER = """\
 • SGP (standings gain points): how much a player moves you across the 10 roto categories. About 1.0 SGP is roughly one standings point.
 
-• Rest-of-season value: the player's SGP for the rest of the season. In season it blends the rest-of-season projection with his current pace; the pace weight grows with his sample and tops out at 50% (100 PA or 30 IP). In 2026 this blend called swaps better than the projection alone: projections keep rating players who are being dropped for a reason. Closer roles move projected saves (listed closers averaged about 24 saves a season, first in line about 4).
+• Best free hitters / pitchers: the free agents at the same side ranked by rest-of-season value, and where your pickup sits among them. This comes first because ranking pickups is what the tool does best (in 2026 its ranking tracked results at 0.40 to 0.44 on a 0-to-1 scale).
 
-• Verdict: in minus out, in rest-of-season SGP. Clear gain at +1.0 or more, Small gain +0.3 to +1.0, Toss-up within 0.3, and the losses mirror. A swap within 0.3 SGP was a coin flip in 2026.
+• Rest-of-season value: the player's SGP for the rest of the season. In season it blends the rest-of-season projection with his current pace; the pace weight grows with his sample and tops out at 75% (100 PA or 30 IP). Pace is measured to the last day the year-to-date stats cover, and a warning shows when those stats are more than two days behind. Closer roles move projected saves (listed closers averaged about 24 saves a season, first in line about 4).
+
+• Verdict: in minus out, in rest-of-season SGP. Clear gain at +1.0 or more, Small gain +0.3 to +1.0, Toss-up within 0.3. For a swap, a reading of -0.3 or worse shows as Not confirmed and never as a loss. On 683 league swaps from 2021 to 2026 a positive reading was right 64% of the time and a negative one 54%, while 56% of all swaps came out ahead whatever the tool said: managers drop players for reasons the numbers do not carry. A straight drop still shows Small loss or Clear loss.
 
 • Standings context: the same move scored against today's projected final table. Useful near the deadline and in September; earlier, the table moves too much to lead with it (in 2026 it was right less often than plain SGP).
 
-• Max bid: the player's edge over the best free agent at the same side, divided by what a FAAB unit buys at this point in the season, capped at your units. A unit bought about 0.15 SGP through May, 0.05 in June and July, and nothing measurable from August on, so the same player is worth a bigger bid in April than in July.
+• Max bid: the player's edge over the best free agent at the same side, divided by what a FAAB unit buys at this point in the season, capped at your units. The price is 0.15 SGP per unit through May, slides to 0.02 over June to August and stays there, so the max bid changes a little each day. Read 0.15 as what a unit buys in a small early bid: across all early bids from 2021 to 2026 the average was 0.065. Size of bid mattered more than timing. Bids of 1 to 4 units returned 0.14 SGP per unit and bids of 5 or more returned 0.02, and only bids of 20 or more bought clearly better players. Before June the banner shows the typical past bid in place of the max bid: for 2026 paid adds before June 1, the edge estimate had no relationship with what the player went on to produce.
 
 • Past winning bids: the AYRL record for this time of year (share won for free, median, the 1-in-4 and 1-in-10 levels, and the biggest comparable bids). No model forecast bids better than this record in 2021-2026, and none saw the big call-up bids coming.
 
@@ -54,7 +56,7 @@ _MOVES_EXPLAINER = """\
 
 • Injury risk: score driven by IL history (stints and days), age, position, and workload. Labels: Low under 2.5, Moderate 2.5-4.4, Elevated 4.5-6.4, High 6.5-8.9, Severe 9.0 and up.
 
-• Colors: green = gain / win, gold = toss-up, red = loss. Per-category deltas are tinted by leverage: green means GAINABLE (a standings point is cheap in that category), gray means MAXED or PUNT. In the roster popup, a red row means the player is on the IL.
+• Colors: green = gain / win, gold = toss-up or not confirmed, red = loss. Per-category deltas are tinted by leverage: green means GAINABLE (a standings point is cheap in that category), gray means MAXED or PUNT. In the roster popup, a red row means the player is on the IL.
 """
 
 
@@ -67,6 +69,8 @@ def _color_ev(verdict: str) -> str:
     v = verdict.lower()
     if "gain" in v or "positive" in v or "win" in v:
         return POSITIVE
+    if "not confirmed" in v:
+        return GOLD
     if "loss" in v or "negative" in v:
         return RED
     if "fair" in v or "negligible" in v or "neutral" in v or "toss" in v:
@@ -416,7 +420,7 @@ class MovesTab(ctk.CTkFrame):
         # Verdict banner color key (applies to both sub-tabs)
         Legend(self, [
             (POSITIVE, "Positive / Win"),
-            (GOLD, "Fair value"),
+            (GOLD, "Fair value / Not confirmed"),
             (RED, "Negative / Loss"),
         ]).pack(anchor="w", padx=30, pady=(0, 12))
 
@@ -570,7 +574,15 @@ class MovesTab(ctk.CTkFrame):
                 leverage = getattr(result, "cat_leverage", None)
                 sgp_total = result.sgp_delta.get("total_sgp_delta", 0.0)
                 verdict = f"{result.verdict}  ({sgp_total:+.1f} SGP"
-                if result.max_bid is not None:
+                rank = getattr(result, "pickup_rank", None)
+                if rank is not None:
+                    verdict += f" / #{rank} vs free agents"
+                ref = getattr(result, "bid_reference", None) or {}
+                if getattr(result, "early_season", False) and ref.get("n"):
+                    # Before June the record of past bids is the better guide.
+                    typical = ref.get("slot_median") or ref.get("median") or 0
+                    verdict += f" / typical bid {typical:.0f}u"
+                elif result.max_bid is not None:
                     verdict += f" / max bid {result.max_bid}u"
                 mp = getattr(result, "marginal_pts", None)
                 if mp is not None:

@@ -20,6 +20,7 @@ import time
 import warnings
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 import requests
@@ -699,64 +700,152 @@ def fetch_fg_leaders_actuals(stats: str, year: int, qual) -> pd.DataFrame:
     return df
 
 
-def fetch_fangraphs_batting_actuals(
-    year: int = current_year(),
-    min_pa: int = 50,
-    force: bool = False,
-) -> pd.DataFrame:
+# Qualifier the cache files carried before November 2026, when the fetch
+# itself applied the minimum. Files written since then hold every player and
+# record `_qual` = 0; the minimum is applied when the file is read.
+_LEGACY_ACTUALS_QUAL = {"bat": 50.0, "pit": 10.0}
+
+
+def _actuals_cache_meta(path: Path, stats: str) -> tuple[float, Optional[datetime]]:
+    """(qualifier the cached file was fetched with, when it was fetched).
+
+    Reads the `_qual` and `_fetched_at` columns written by `_fetch_actuals`;
+    files without them fall back to the legacy qualifier and the file's
+    modification time.
     """
-    Fetch Fangraphs batting stats for a full season (or YTD for the current year).
+    qual = _LEGACY_ACTUALS_QUAL[stats]
+    fetched: Optional[datetime] = None
+    try:
+        head = pd.read_csv(path, nrows=1)
+        if "_qual" in head.columns and len(head):
+            qual = float(head["_qual"].iloc[0])
+        if "_fetched_at" in head.columns and len(head):
+            fetched = datetime.fromisoformat(str(head["_fetched_at"].iloc[0]))
+    except Exception:
+        pass
+    if fetched is None:
+        try:
+            fetched = datetime.fromtimestamp(path.stat().st_mtime)
+        except OSError:
+            fetched = None
+    return qual, fetched
 
-    Uses pybaseball.batting_stats(year, qual=min_pa). Results cached at
-    data/actuals/batting_{year}.csv.
 
-    Args:
-        year:   season year (e.g. 2025)
-        min_pa: minimum PA qualifier to include (default 50 — keeps part-timers
-                for better calibration coverage)
-        force:  re-download even if cache exists
+def actuals_fetched_at(year: int, stats: str) -> Optional[datetime]:
+    """When the cached year-to-date file for `stats` ("bat" or "pit") was
+    fetched, or None when there is no file. The stats in it run through the
+    day before."""
+    path = ACTUALS_DIR / f"{'batting' if stats == 'bat' else 'pitching'}_{year}.csv"
+    if not path.exists():
+        return None
+    return _actuals_cache_meta(path, stats)[1]
 
-    Returns:
-        Normalized DataFrame with canonical column names.
+
+def _actuals_cache_usable(path: Path, year: int, stats: str, min_qual: float) -> bool:
+    """The cache can answer this request: it exists, it covers players down
+    to `min_qual`, and it is either recent or final (fetched after the
+    season's last day, so nothing more will change)."""
+    if not path.exists():
+        return False
+    qual, fetched = _actuals_cache_meta(path, stats)
+    if qual > float(min_qual):
+        return False
+    if fetched is None:
+        return False
+    try:
+        from league_config import season_dates
+        if fetched.date() > season_dates(year)[1]:
+            return True
+    except Exception:
+        pass
+    return (datetime.now() - fetched).total_seconds() / 3600.0 < ACTUALS_MAX_AGE_HOURS
+
+
+def _apply_actuals_min(df: pd.DataFrame, col: str, min_qual: float) -> pd.DataFrame:
+    if not min_qual or col not in df.columns:
+        return df
+    return df[pd.to_numeric(df[col], errors="coerce").fillna(0) >= float(min_qual)]
+
+
+def _fetch_actuals(stats: str, year: int, min_qual: float, force: bool) -> pd.DataFrame:
+    """Shared engine for the batting and pitching year-to-date fetches.
+
+    The download always asks Fangraphs for every player (qualifier 0) and the
+    cache keeps them all; `min_qual` is applied to what is returned. Before
+    November 2026 the minimum was applied at download, so the move evaluator's
+    pace blend never saw a call-up or an April reliever (audit/2026/
+    POST_FIX_REVIEW.md).
     """
-    cache_path = ACTUALS_DIR / f"batting_{year}.csv"
+    side = "batting" if stats == "bat" else "pitching"
+    vol_col = "PA" if stats == "bat" else "IP"
+    aliases = _BATTING_ACTUALS_ALIASES if stats == "bat" else _PITCHING_ACTUALS_ALIASES
+    cache_path = ACTUALS_DIR / f"{side}_{year}.csv"
 
-    if _cache_is_fresh(cache_path) and not force:
-        print(f"[actuals] Loading cached batting actuals: {cache_path}")
-        df = pd.read_csv(cache_path)
-        return _normalize_actuals_cols(df, _BATTING_ACTUALS_ALIASES)
+    def _ret(df: pd.DataFrame) -> pd.DataFrame:
+        return _normalize_actuals_cols(_apply_actuals_min(df, vol_col, min_qual), aliases)
+
+    if not force and _actuals_cache_usable(cache_path, year, stats, min_qual):
+        print(f"[actuals] Loading cached {side} actuals: {cache_path}")
+        return _ret(pd.read_csv(cache_path))
 
     # Primary source: modern Fangraphs leaders JSON API.
-    print(f"[actuals] Fetching {year} Fangraphs batting stats (min PA={min_pa})...")
-    df = fetch_fg_leaders_actuals("bat", year, qual=min_pa)
+    print(f"[actuals] Fetching {year} Fangraphs {side} stats (all players)...")
+    df = fetch_fg_leaders_actuals(stats, year, qual=0)
 
     # Fallback: pybaseball (scrapes the retired leaders-legacy page; may 403).
     if df is None or df.empty:
         try:
             import pybaseball
             pybaseball.cache.enable()
-            df = pybaseball.batting_stats(year, qual=min_pa)
+            df = (pybaseball.batting_stats(year, qual=0) if stats == "bat"
+                  else pybaseball.pitching_stats(year, qual=0))
+            if stats == "pit" and df is not None and "IP" in df.columns:
+                df["IP"] = df["IP"].map(_ip_notation_to_decimal)
         except ImportError:
-            warnings.warn("[actuals] pybaseball not installed; FG API returned nothing.", stacklevel=2)
+            warnings.warn("[actuals] pybaseball not installed; FG API returned nothing.", stacklevel=3)
         except Exception as exc:
-            warnings.warn(f"[actuals] batting_stats({year}) fallback failed: {exc}", stacklevel=2)
+            warnings.warn(f"[actuals] {side}_stats({year}) fallback failed: {exc}", stacklevel=3)
 
     if df is None or df.empty:
         # Last resort: a stale cache beats falling back to preseason projections.
         if cache_path.exists():
-            warnings.warn("[actuals] Re-fetch failed; using stale batting cache.", stacklevel=2)
-            return _normalize_actuals_cols(pd.read_csv(cache_path), _BATTING_ACTUALS_ALIASES)
+            warnings.warn(f"[actuals] Re-fetch failed; using stale {side} cache.", stacklevel=3)
+            return _ret(pd.read_csv(cache_path))
         warnings.warn(
-            f"[actuals] No batting data returned for {year}. "
+            f"[actuals] No {side} data returned for {year}. "
             "Season may not have started yet.",
-            stacklevel=2,
+            stacklevel=3,
         )
         return pd.DataFrame()
 
     df["_year"] = year
+    df["_qual"] = 0
+    df["_fetched_at"] = datetime.now().isoformat(timespec="seconds")
     df.to_csv(cache_path, index=False)
-    print(f"[actuals] Saved {len(df)} batters to {cache_path}")
-    return _normalize_actuals_cols(df, _BATTING_ACTUALS_ALIASES)
+    print(f"[actuals] Saved {len(df)} {'batters' if stats == 'bat' else 'pitchers'} to {cache_path}")
+    return _ret(df)
+
+
+def fetch_fangraphs_batting_actuals(
+    year: int = current_year(),
+    min_pa: int = 50,
+    force: bool = False,
+) -> pd.DataFrame:
+    """
+    Fangraphs batting stats for a full season (or YTD for the current year),
+    cached at data/actuals/batting_{year}.csv.
+
+    Args:
+        year:   season year (e.g. 2025)
+        min_pa: minimum PA to include in what is returned (default 50 keeps
+                part-timers for calibration; pass 0 for every player). The
+                cache itself always holds every player.
+        force:  re-download even if the cache is usable
+
+    Returns:
+        Normalized DataFrame with canonical column names.
+    """
+    return _fetch_actuals("bat", year, min_pa, force)
 
 
 def fetch_fangraphs_pitching_actuals(
@@ -765,56 +854,20 @@ def fetch_fangraphs_pitching_actuals(
     force: bool = False,
 ) -> pd.DataFrame:
     """
-    Fetch Fangraphs pitching stats for a full season (or YTD for the current year).
-
-    Uses pybaseball.pitching_stats(year, qual=min_ip). Results cached at
-    data/actuals/pitching_{year}.csv.
+    Fangraphs pitching stats for a full season (or YTD for the current year),
+    cached at data/actuals/pitching_{year}.csv. IP is stored as true decimal
+    innings (79.333, not Fangraphs' 79.1).
 
     Args:
         year:   season year
-        min_ip: minimum IP qualifier (default 10 — keeps relievers)
-        force:  re-download even if cache exists
+        min_ip: minimum IP to include in what is returned (default 10 keeps
+                relievers; pass 0 for every pitcher)
+        force:  re-download even if the cache is usable
 
     Returns:
         Normalized DataFrame with canonical column names.
     """
-    cache_path = ACTUALS_DIR / f"pitching_{year}.csv"
-
-    if _cache_is_fresh(cache_path) and not force:
-        print(f"[actuals] Loading cached pitching actuals: {cache_path}")
-        df = pd.read_csv(cache_path)
-        return _normalize_actuals_cols(df, _PITCHING_ACTUALS_ALIASES)
-
-    # Primary source: modern Fangraphs leaders JSON API.
-    print(f"[actuals] Fetching {year} Fangraphs pitching stats (min IP={min_ip})...")
-    df = fetch_fg_leaders_actuals("pit", year, qual=min_ip)
-
-    # Fallback: pybaseball (scrapes the retired leaders-legacy page; may 403).
-    if df is None or df.empty:
-        try:
-            import pybaseball
-            pybaseball.cache.enable()
-            df = pybaseball.pitching_stats(year, qual=min_ip)
-        except ImportError:
-            warnings.warn("[actuals] pybaseball not installed; FG API returned nothing.", stacklevel=2)
-        except Exception as exc:
-            warnings.warn(f"[actuals] pitching_stats({year}) fallback failed: {exc}", stacklevel=2)
-
-    if df is None or df.empty:
-        # Last resort: a stale cache beats falling back to preseason projections.
-        if cache_path.exists():
-            warnings.warn("[actuals] Re-fetch failed; using stale pitching cache.", stacklevel=2)
-            return _normalize_actuals_cols(pd.read_csv(cache_path), _PITCHING_ACTUALS_ALIASES)
-        warnings.warn(
-            f"[actuals] No pitching data returned for {year}.",
-            stacklevel=2,
-        )
-        return pd.DataFrame()
-
-    df["_year"] = year
-    df.to_csv(cache_path, index=False)
-    print(f"[actuals] Saved {len(df)} pitchers to {cache_path}")
-    return _normalize_actuals_cols(df, _PITCHING_ACTUALS_ALIASES)
+    return _fetch_actuals("pit", year, min_ip, force)
 
 
 # ---------------------------------------------------------------------------

@@ -81,7 +81,11 @@ _SEASON_START_MD = (3, 15)   # reference date: just before opening day
 _SEASON_END_MD   = (9, 28)
 
 # Panel / training configuration.
-TRAIN_YEARS   = [2023, 2024, 2025]   # full 2-year feature lookback available
+# Seasons with a full two-year feature lookback. 2026 was added in November
+# 2026 (the 2026 audit scored the 2023-25 fit on it out of sample: AUC 0.586).
+# Add each finished season in the fall, after refreshing its player list:
+#   fetch_season_players(year, force=True); train_and_save()
+TRAIN_YEARS   = [2023, 2024, 2025, 2026]
 FETCH_YEARS   = list(range(2021, current_year() + 1))
 
 # Inference probability clamp (full or partial window).
