@@ -1,3 +1,8 @@
 _cache/
 cache/
 _cache_run.log
+
+# Pages saved from a logged-in CBS session. They carry session tokens and
+# account details, so they stay on this machine. The audit scripts that read
+# raw/cbs_draft_results_2026.html need a local copy.
+raw/
